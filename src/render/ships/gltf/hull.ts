@@ -15,7 +15,7 @@ export interface HullUniforms {
 let grain: THREE.DataTexture | null = null;
 
 /** Tiling 256 px sheet: rg a fine bump slope (scratches and orange peel), b a gloss mottle. */
-function grainTexture(): THREE.DataTexture {
+export function grainTexture(): THREE.DataTexture {
   if (grain) return grain;
   const n = 256;
   const h = new Float32Array(n * n);
@@ -71,7 +71,7 @@ function grainTexture(): THREE.DataTexture {
   return grain;
 }
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
 float vh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);

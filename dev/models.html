@@ -122,7 +122,7 @@ await models.preloadShipModels();
 const list = [];
 for (const team of [0, 1]) {
   for (const cls of ['interceptor', 'fighter', 'bomber']) if (models.hasShipModel(cls, team)) list.push([`${models.FACTION[team]}-${cls}`, () => models.buildShipModelGltf(cls, team)]);
-  if (models.hasCapitalModel?.(team)) list.push([`${models.FACTION[team]}-capital`, () => models.buildCapitalModelGltf(team, models.gallerySpecs?.() ?? [])]);
+  if (models.hasCapitalModel?.(team)) list.push([`${models.FACTION[team]}-capital`, () => models.buildCapitalModelGltf(team, models.gallerySpecs?.(team) ?? [])]);
 }
 for (const [n] of list) $('pick').add(new Option(n, n));
 

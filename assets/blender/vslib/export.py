@@ -186,12 +186,12 @@ def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=
     return info
 
 
-def write(root, name, quality=86):
+def write(root, name, quality=86, **extra):
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name + '.glb')
     bpy.ops.object.select_all(action='DESELECT')
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_image_format='WEBP',
                               export_image_quality=quality, export_yup=True, export_apply=False,
                               export_tangents=False, export_extras=True, export_animations=False,
-                              export_cameras=False, export_lights=False, export_attributes=False)
+                              export_cameras=False, export_lights=False, export_attributes=False, **extra)
     return path

@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SHIP_STATS } from '../../../shared/ships';
-import type { ShipClassId, Team } from '../../../shared/types';
-import type { ShipModel } from '../index';
+import type { HardpointState, ShipClassId, Team } from '../../../shared/types';
+import type { CapitalModel, ShipModel } from '../index';
+import { buildCapitalFrom } from './capital';
 import { buildFx, type EngineSpec, type LampSpec } from './fx';
 import { hullMaterial } from './hull';
+
+export { gallerySpecs } from './capital';
 
 // Ship models built by assets/blender and stored as public/models/*.glb.
 // Call preloadShipModels() once before the first build call; after that builds
@@ -23,7 +26,7 @@ let loading: Promise<void> | null = null;
 export function preloadShipModels(): Promise<void> {
   loading ??= (async () => {
     const loader = new GLTFLoader();
-    const names = FACTION.flatMap((f) => CLASSES.map((c) => `${f}-${c}`));
+    const names = FACTION.flatMap((f) => [...CLASSES, 'capital'].map((c) => `${f}-${c}`));
     await Promise.all(
       names.map(async (name) => {
         try {
@@ -41,6 +44,16 @@ export function preloadShipModels(): Promise<void> {
 
 export function hasShipModel(cls: ShipClassId, team: Team): boolean {
   return templates.has(`${FACTION[team]}-${cls}`);
+}
+
+export function hasCapitalModel(team: Team): boolean {
+  return templates.has(`${FACTION[team]}-capital`);
+}
+
+export function buildCapitalModelGltf(team: Team, hardpoints: readonly HardpointState[]): CapitalModel {
+  const template = templates.get(`${FACTION[team]}-capital`);
+  if (!template) throw new Error(`Capital model ${FACTION[team]}-capital is not loaded: await preloadShipModels() first`);
+  return buildCapitalFrom(template, team, ENGINE_TINT[team], hardpoints);
 }
 
 function prepare(scene: THREE.Group): void {
