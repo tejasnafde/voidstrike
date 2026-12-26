@@ -79,8 +79,89 @@ float vnoise(vec3 x) {
              mix(mix(vh(i + vec3(0,0,1)), vh(i + vec3(1,0,1)), f.x), mix(vh(i + vec3(0,1,1)), vh(i + vec3(1,1,1)), f.x), f.y), f.z);
 }`;
 
+export const HITS = 8;
+
+/**
+ * Battle damage around a few hit points: a hole that shows the frames, a torn bright
+ * rim, scorch, and soot drawn aft by the airless wash of the ship's own thrust.
+ * uScale is the size of one frame bay relative to a fighter's.
+ * Sets gScorch, gHole, gRim, gGlow; needs vHull, uHits, uDamage, uTime, uScale and NOISE.
+ */
+export const DAMAGE = /* glsl */ `
+uniform vec4 uHits[${HITS}];
+uniform float uScale;
+float gScorch = 0.0, gHole = 0.0, gRim = 0.0;
+vec3 gGlow = vec3(0.0);
+vec3 battleDamage(vec3 color) {
+  if (uDamage < 0.02) return color;
+  vec3 p = vHull / uScale;
+  float coarse = vnoise(p * 3.1), fine = vnoise(p * 11.0);
+  float heat = 0.0;
+  for (int i = 0; i < ${HITS}; i++) {
+    if (uHits[i].w <= 0.0) continue;
+    // Hits land one after another as the hull goes.
+    float on = smoothstep(0.08 + 0.095 * float(i), 0.2 + 0.095 * float(i), uDamage);
+    if (on <= 0.0) continue;
+    vec3 d = vHull - uHits[i].xyz;
+    float r = uHits[i].w * (0.55 + 0.45 * on);
+    if (d.z < -r * 2.2 || d.z > r * 9.0) continue;
+    float q = length(d) / r + (coarse - 0.5) * 0.55 + (fine - 0.5) * 0.28;
+    gHole = max(gHole, smoothstep(0.5, 0.44, q) * on);
+    gRim = max(gRim, smoothstep(0.42, 0.52, q) * smoothstep(0.7, 0.56, q) * on);
+    float scorch = smoothstep(1.55, 0.5, q);
+    float t = max(d.z, 0.0) / (r * 8.0);
+    float side = length(d.xy) / (r * (0.62 + t * 0.9));
+    float trail = smoothstep(1.0, 0.0, t) * smoothstep(1.0, 0.25, side + (vnoise(p * vec3(7.0, 7.0, 0.7)) - 0.5) * 0.9) * step(0.0, d.z);
+    gScorch = max(gScorch, max(scorch * 0.95, trail * 0.82) * on);
+    float beat = vh(vec3(float(i), floor(uTime * 13.0), 2.0));
+    heat = max(heat, smoothstep(0.95, 0.2, q) * on * (0.45 + 0.55 * beat));
+  }
+  gHole *= smoothstep(0.12, 0.3, uDamage);
+  // Inside: frames and stringers over the dark.
+  vec3 g = abs(fract(p * vec3(3.4, 3.4, 2.6)) - 0.5);
+  float ribs = max(smoothstep(0.36, 0.42, g.z), smoothstep(0.4, 0.45, max(g.x, g.y)) * 0.7);
+  vec3 inside = mix(vec3(0.006), vec3(0.16, 0.145, 0.13), ribs);
+  color *= 1.0 - 0.12 * uDamage;
+  color = mix(color, color * 0.07 + vec3(0.006, 0.005, 0.0045), gScorch);
+  color = mix(color, vec3(0.42, 0.39, 0.36) * (0.5 + 0.7 * fine), gRim * 0.75);
+  color = mix(color, inside, gHole);
+  // Heat in the hole, live wires that spit now and then.
+  float bad = smoothstep(0.25, 0.75, uDamage);
+  gGlow = vec3(2.6, 0.5, 0.06) * gHole * (1.0 - ribs) * heat * smoothstep(0.35, 0.8, coarse) * bad;
+  vec3 cell = floor(p * 16.0);
+  float wire = step(0.965, vh(cell + 0.5)) * step(0.86, vh(cell + floor(uTime * 17.0) * 0.37));
+  gGlow += vec3(3.4, 4.2, 6.0) * wire * max(gHole, gRim * 0.6) * bad;
+  return color;
+}`;
+
+/** Points on the hull that take the hits: spread out, and away from the cockpit if one is given. */
+export function pickHits(mesh: THREE.Mesh, radius: number, count: number, seed: number, avoid?: THREE.Box3): THREE.Vector4[] {
+  const pos = mesh.geometry.getAttribute('position');
+  let s = seed * 7919 + 17;
+  const rnd = (): number => (s = (s * 16807) % 2147483647) / 2147483647;
+  const out: THREE.Vector4[] = [];
+  const p = new THREE.Vector3();
+  for (let k = 0; k < count; k++) {
+    let best = -1;
+    let pick = new THREE.Vector3();
+    for (let t = 0; t < 24; t++) {
+      p.fromBufferAttribute(pos, Math.floor(rnd() * pos.count));
+      if (avoid?.distanceToPoint(p)! < radius * 1.3) continue;
+      const near = out.reduce((m, h) => Math.min(m, Math.hypot(h.x - p.x, h.y - p.y, h.z - p.z)), 1e9);
+      const score = out.length ? near : rnd();
+      if (score > best) {
+        best = score;
+        pick = p.clone();
+      }
+    }
+    out.push(new THREE.Vector4(pick.x, pick.y, pick.z, radius * (0.75 + 0.6 * rnd())));
+  }
+  while (out.length < HITS) out.push(new THREE.Vector4());
+  return out;
+}
+
 /** One material per ship, so damage and throttle differ; all share one compiled program. */
-export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Color, engines: THREE.Vector4[], detail = 70): { material: THREE.MeshStandardMaterial; uniforms: HullUniforms } {
+export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Color, engines: THREE.Vector4[], hits: THREE.Vector4[], detail = 70): { material: THREE.MeshStandardMaterial; uniforms: HullUniforms } {
   const material = source.clone();
   const list = engines.slice(0, 4);
   while (list.length < 4) list.push(new THREE.Vector4(0, 0, 1e6, 0.001));
@@ -91,7 +172,7 @@ export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Col
     uEngineTint: { value: tint },
     uEngines: { value: list },
   };
-  const extra = { uGrain: { value: grainTexture() }, uDetail: { value: detail } };
+  const extra = { uGrain: { value: grainTexture() }, uDetail: { value: detail }, uHits: { value: hits }, uScale: { value: 1 } };
   material.envMapIntensity = 1;
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, extra);
@@ -107,9 +188,9 @@ uniform float uTime, uDamage, uPower, uDetail;
 uniform vec3 uEngineTint;
 uniform vec4 uEngines[4];
 uniform sampler2D uGrain;
-float gScorch = 0.0, gEmber = 0.0;
 vec3 gGrain = vec3(0.0);
-${NOISE}`,
+${NOISE}
+${DAMAGE}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -117,19 +198,11 @@ ${NOISE}`,
 {
   gGrain = texture2D(uGrain, vMapUv * uDetail).xyz - vec3(0.5);
   diffuseColor.rgb *= 1.0 + gGrain.z * 0.16;
-  if (uDamage > 0.02) {
-    float a = vnoise(vHull * 0.9) * 0.55 + vnoise(vHull * 2.7 + 4.0) * 0.3 + vnoise(vHull * 9.0) * 0.15;
-    float edge = 1.0 - uDamage * 0.4;
-    gScorch = smoothstep(edge - 0.14, edge + 0.03, a + 0.14);
-    float core = smoothstep(edge + 0.0, edge + 0.09, a + 0.05);
-    float lines = smoothstep(0.05, 0.0, abs(vnoise(vHull * 5.0) * 0.7 + vnoise(vHull * 17.0) * 0.3 - 0.5)) * vnoise(vHull * 11.0 + 7.0);
-    gEmber = core * lines * (0.55 + 0.45 * sin(uTime * 7.0 + a * 40.0)) * smoothstep(0.25, 0.7, uDamage);
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.07, 0.06, 0.055), gScorch * 0.93);
-  }
+  diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gGrain.z * 0.22 + gScorch * 0.35, 0.05, 1.0);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - gScorch * 0.8;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gGrain.z * 0.22 + gScorch * 0.35 - gRim * 0.4, 0.05, 1.0);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor * (1.0 - gScorch * 0.8), 0.9, gRim * 0.7);')
       .replace(
         'mapN.xy *= normalScale;',
         'mapN.xy *= normalScale;\nmapN.xy += gGrain.xy * 0.16;',
@@ -148,7 +221,7 @@ for (int i = 0; i < 4; i++) {
   float inside = smoothstep(1.13, 1.02, q) * smoothstep(-0.9 * r, -0.2 * r, d.z);
   totalEmissiveRadiance += mix(uEngineTint, vec3(1.0), 0.25 * exp(-max(d.z, 0.0) / r * 2.0)) * inside * exp(-max(d.z, 0.0) / r * 1.5) * uPower * 1.7 * (0.3 + diffuseColor.r);
 }
-totalEmissiveRadiance += vec3(3.0, 0.55, 0.06) * gEmber;`,
+totalEmissiveRadiance = totalEmissiveRadiance * (1.0 - gHole) + gGlow;`,
       );
   };
   material.customProgramCacheKey = () => 'voidstrike-hull';

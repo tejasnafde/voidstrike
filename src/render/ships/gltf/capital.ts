@@ -3,7 +3,7 @@ import { CAPITAL_HARDPOINTS, HANGAR } from '../../../shared/map';
 import type { HardpointState, Team } from '../../../shared/types';
 import type { CapitalModel } from '../index';
 import { buildFx, type LampSpec, type ShipFx } from './fx';
-import { grainTexture, NOISE } from './hull';
+import { DAMAGE, grainTexture, NOISE, pickHits } from './hull';
 
 // A capital ship: one hull mesh, one node per hardpoint, effects. The hull shader
 // adds what tiling sheets cannot hold: hangar light, burner light, battle damage.
@@ -28,11 +28,13 @@ interface Uniforms {
   uShield: { value: number };
 }
 
-function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color): THREE.MeshStandardMaterial {
+function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[]): THREE.MeshStandardMaterial {
   const m = source.clone();
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared, {
       uGrain: { value: grainTexture() },
+      uHits: { value: hits },
+      uScale: { value: 14 },
       uTint: { value: tint },
       uLight: { value: light },
       uRole: { value: ['mount', 'hull', 'engine', 'shieldgen'].indexOf(role) },
@@ -53,8 +55,8 @@ uniform int uRole;
 uniform vec3 uTint, uLight, uBay, uBayAt;
 uniform vec2 uBurner;
 uniform sampler2D uGrain;
-float gScorch = 0.0, gEmber = 0.0;
-${NOISE}`,
+${NOISE}
+${DAMAGE}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -65,24 +67,17 @@ ${NOISE}`,
   diffuseColor.rgb *= 1.0 + g * 0.2;
   // Broad fading, so the tiling sheet never reads as a repeat from far away.
   diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vHull * vec3(0.021, 0.034, 0.013) + 3.0);
-  if (uDamage > 0.02) {
-    float a = vnoise(vHull * 0.035) * 0.55 + vnoise(vHull * 0.11 + 4.0) * 0.3 + vnoise(vHull * 0.4) * 0.15;
-    float edge = 1.0 - uDamage * 0.42;
-    gScorch = smoothstep(edge - 0.1, edge + 0.05, a + 0.12);
-    float lines = smoothstep(0.06, 0.0, abs(vnoise(vHull * 0.3) * 0.7 + vnoise(vHull * 1.1) * 0.3 - 0.5));
-    gEmber = smoothstep(edge, edge + 0.09, a + 0.04) * lines * (0.6 + 0.4 * sin(uTime * 5.0 + a * 40.0)) * smoothstep(0.2, 0.7, uDamage);
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.08, 0.07, 0.065), gScorch * 0.92);
-  }
+  if (uRole == 1) diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gScorch * 0.35, 0.05, 1.0);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 {
   // Rooms go dark, a few at a time, as the ship is shot up.
   float room = vh(floor(vHull / vec3(5.0, 4.0, 7.0)) + 0.5);
-  totalEmissiveRadiance *= 1.9 * step(uDamage * 0.75, room) * (1.0 - gScorch);
+  totalEmissiveRadiance *= 1.9 * step(uDamage * 0.75, room) * (1.0 - gScorch) * (1.0 - gHole);
   if (uRole == 1) {
     vec3 q = vHull - uBayAt;
     vec3 out3 = max(abs(q) - uBay - vec3(0.4), 0.0);
@@ -100,7 +95,7 @@ ${NOISE}`,
     float core = smoothstep(10.5, 9.0, length(vHull.xz)) * smoothstep(-8.0, -6.0, vHull.y) * smoothstep(14.5, 13.0, vHull.y);
     totalEmissiveRadiance = totalEmissiveRadiance * 0.4 + uTint * core * uShield * (1.1 + 0.35 * sin(vHull.y * 1.4 - uTime * 5.0));
   }
-  totalEmissiveRadiance += vec3(3.0, 0.6, 0.08) * gEmber;
+  totalEmissiveRadiance += gGlow;
 }`,
       );
   };
@@ -113,6 +108,11 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
   scene.updateMatrixWorld(true);
   const ship = scene.children[0] ?? scene;
   const shared: Uniforms = { uTime: { value: 0 }, uDamage: { value: 0 }, uPower: { value: 0.5 }, uShield: { value: 1 } };
+  const skin = ship.children.find((c) => c.name === 'lod1');
+  let sample: THREE.Mesh | null = null;
+  skin?.traverse((c) => { if (!sample && c instanceof THREE.Mesh) sample = c; });
+  const hits = sample ? pickHits(sample, 13, 8, team + 3) : [];
+  while (hits.length < 8) hits.push(new THREE.Vector4());
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const paint = (o: THREE.Object3D, role: Role): void =>
     o.traverse((c) => {
@@ -120,7 +120,7 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
       const source = c.material as THREE.MeshStandardMaterial;
       const key = `${role}:${source.name}`;
       let m = materials.get(key);
-      if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team])));
+      if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team], hits)));
       c.material = m;
       c.castShadow = c.receiveShadow = true;
     });

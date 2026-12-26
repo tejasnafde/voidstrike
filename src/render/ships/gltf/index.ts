@@ -5,7 +5,7 @@ import type { HardpointState, ShipClassId, Team } from '../../../shared/types';
 import type { CapitalModel, ShipModel } from '../index';
 import { buildCapitalFrom } from './capital';
 import { buildFx, type EngineSpec, type LampSpec } from './fx';
-import { hullMaterial } from './hull';
+import { hullMaterial, pickHits } from './hull';
 
 export { gallerySpecs } from './capital';
 
@@ -22,6 +22,7 @@ const LOD_DISTANCE = 260;
 
 const templates = new Map<string, THREE.Group>();
 let loading: Promise<void> | null = null;
+let settled = false;
 
 export function preloadShipModels(): Promise<void> {
   loading ??= (async () => {
@@ -38,8 +39,18 @@ export function preloadShipModels(): Promise<void> {
         }
       }),
     );
+    settled = true;
   })();
   return loading;
+}
+
+/** Calls back once a load in progress ends. Returns a cancel function. */
+export function whenShipModelsLoad(done: () => void): () => void {
+  let live = !settled;
+  if (live) void loading?.then(() => live && done());
+  return () => {
+    live = false;
+  };
 }
 
 export function hasShipModel(cls: ShipClassId, team: Team): boolean {
@@ -117,8 +128,12 @@ export function buildShipModelGltf(cls: ShipClassId, team: Team): ShipModel {
     }
   }
 
+  const cockpit = glass ? new THREE.Box3().setFromObject(glass) : undefined;
+  const hits = pickHits(low ?? meshes[0]!, cls === 'bomber' ? 1.05 : 0.75, 6, 1 + Math.floor(Math.random() * 9999), cockpit);
+  // The flames the model names burn out of real holes.
+  fires.slice(0, 2).forEach((f, i) => hits[i * 2 + 1]!.set(f.x, f.y, f.z, hits[i * 2 + 1]!.w));
   const source = meshes[0]!.material as THREE.MeshStandardMaterial;
-  const { material, uniforms } = hullMaterial(source, tint, engines.map((e) => new THREE.Vector4(e.pos.x, e.pos.y, e.pos.z, e.radius)));
+  const { material, uniforms } = hullMaterial(source, tint, engines.map((e) => new THREE.Vector4(e.pos.x, e.pos.y, e.pos.z, e.radius)), hits);
   for (const m of meshes) {
     m.material = material;
     m.castShadow = m.receiveShadow = true;

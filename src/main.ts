@@ -2,6 +2,7 @@ import { createAudio } from './audio';
 import { createInput, rumbleFor } from './input';
 import { net } from './net';
 import { createRenderer } from './render';
+import { preloadShipModels } from './render/ships';
 import type { FrameResult, GameSession } from './shared/types';
 import { createUI } from './ui';
 
@@ -9,6 +10,8 @@ import { createUI } from './ui';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 
+// Not awaited: the title shows at once and ships change over when their files arrive.
+void preloadShipModels();
 const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
