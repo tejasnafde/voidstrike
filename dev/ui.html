@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voidstrike UI review</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #ui { position: fixed; inset: 0; pointer-events: none; }
+      /* Review tools, not part of the game. */
+      #review { position: fixed; right: 12px; bottom: 12px; width: 190px; font: 13px/1.3 system-ui, sans-serif; color: #111; }
+      #review button, #review label { display: block; box-sizing: border-box; width: 100%; padding: 5px 9px; border: 0; border-top: 1px solid #bbb; background: #fff; color: #111; font: inherit; text-align: left; cursor: pointer; }
+      #review button:hover { background: #ffe9a8; }
+      #review select { float: right; font: inherit; max-width: 96px; }
+      #review-list { margin-bottom: 6px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <div id="ui"></div>
+    <script type="module" src="/src/ui/dev/main.ts"></script>
+  </body>
+</html>
