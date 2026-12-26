@@ -107,12 +107,12 @@ vec3 battleDamage(vec3 color) {
     if (d.z < -r * 2.2 || d.z > r * 9.0) continue;
     float q = length(d) / r + (coarse - 0.5) * 0.55 + (fine - 0.5) * 0.28;
     gHole = max(gHole, smoothstep(0.5, 0.44, q) * on);
-    gRim = max(gRim, smoothstep(0.42, 0.52, q) * smoothstep(0.7, 0.56, q) * on);
-    float scorch = smoothstep(1.55, 0.5, q);
+    gRim = max(gRim, smoothstep(0.42, 0.5, q) * smoothstep(0.62, 0.52, q) * on);
+    float scorch = smoothstep(2.4, 0.7, q + (fine - 0.5) * 0.2);
     float t = max(d.z, 0.0) / (r * 8.0);
-    float side = length(d.xy) / (r * (0.62 + t * 0.9));
+    float side = length(d.xy) / (r * (1.05 + t * 1.1));
     float trail = smoothstep(1.0, 0.0, t) * smoothstep(1.0, 0.25, side + (vnoise(p * vec3(7.0, 7.0, 0.7)) - 0.5) * 0.9) * step(0.0, d.z);
-    gScorch = max(gScorch, max(scorch * 0.95, trail * 0.82) * on);
+    gScorch = max(gScorch, max(scorch * 0.95, trail * 0.93) * on);
     float beat = vh(vec3(float(i), floor(uTime * 13.0), 2.0));
     heat = max(heat, smoothstep(0.95, 0.2, q) * on * (0.45 + 0.55 * beat));
   }
@@ -123,11 +123,12 @@ vec3 battleDamage(vec3 color) {
   vec3 inside = mix(vec3(0.006), vec3(0.16, 0.145, 0.13), ribs);
   color *= 1.0 - 0.12 * uDamage;
   color = mix(color, color * 0.07 + vec3(0.006, 0.005, 0.0045), gScorch);
-  color = mix(color, vec3(0.42, 0.39, 0.36) * (0.5 + 0.7 * fine), gRim * 0.75);
+  color = mix(color, vec3(0.2, 0.18, 0.165) * (0.3 + 1.1 * fine), gRim * 0.8);
   color = mix(color, inside, gHole);
   // Heat in the hole, live wires that spit now and then.
   float bad = smoothstep(0.25, 0.75, uDamage);
-  gGlow = vec3(2.6, 0.5, 0.06) * gHole * (1.0 - ribs) * heat * smoothstep(0.35, 0.8, coarse) * bad;
+  float deep = vnoise(p * 7.0 + vec3(0.0, uTime * 0.6, 0.0));
+  gGlow = mix(vec3(0.5, 0.045, 0.004), vec3(2.6, 0.75, 0.14), pow(deep, 4.0)) * gHole * (1.0 - ribs) * heat * smoothstep(0.45, 0.8, deep) * bad;
   vec3 cell = floor(p * 16.0);
   float wire = step(0.965, vh(cell + 0.5)) * step(0.86, vh(cell + floor(uTime * 17.0) * 0.37));
   gGlow += vec3(3.4, 4.2, 6.0) * wire * max(gHole, gRim * 0.6) * bad;
@@ -146,7 +147,7 @@ export function pickHits(mesh: THREE.Mesh, radius: number, count: number, seed: 
     let pick = new THREE.Vector3();
     for (let t = 0; t < 24; t++) {
       p.fromBufferAttribute(pos, Math.floor(rnd() * pos.count));
-      if (avoid?.distanceToPoint(p)! < radius * 1.3) continue;
+      if (avoid?.distanceToPoint(p)! < radius * 2.4) continue;
       const near = out.reduce((m, h) => Math.min(m, Math.hypot(h.x - p.x, h.y - p.y, h.z - p.z)), 1e9);
       const score = out.length ? near : rnd();
       if (score > best) {

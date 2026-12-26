@@ -106,6 +106,7 @@ def main(name, build, paint, **kw):
     from . import export
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     size = int(args[0]) if args else 1024
+    kw.setdefault('out_size', int(args[1]) if len(args) > 1 else 1024)      # texture size in the file
     export.reset()
     ship = build()
     assert ship.name == name

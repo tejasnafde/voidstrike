@@ -119,7 +119,7 @@ def peak_mb():
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576)
 
 
-def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=1.6, bevel=0.018, limit=13600):
+def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=1.6, bevel=0.018, limit=13600, out_size=None):
     """The whole back half of the pipeline for a fighter."""
     from . import paint
     t0 = time.time()
@@ -143,7 +143,8 @@ def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=
     painter_fn(p)
     maps = p.finish()
     with tempfile.TemporaryDirectory() as tmp:
-        mat = material('hull', maps, tmp, {'emit': 1024})
+        o = min(size, out_size or size)
+        mat = material('hull', maps, tmp, {'base': o, 'normal': o, 'orm': o, 'emit': min(o, 1024)})
         body.data.materials.clear()
         body.data.materials.append(mat)
         low = body.copy()

@@ -42,7 +42,7 @@ def build():
     s = C.Capital('umbra-capital', 77)
 
     # Split prow: two unequal rams with a gun-deck of machinery between them.
-    for q, z0, w, tint in ((-1, -399, 13, STEEL), (1, -374, 10, RUST)):
+    for q, z0, w, tint in ((-1, -400, 13, STEEL), (1, -374, 10, RUST)):
         x = q * (34 - w)
         pts = lambda k: (x + q * (1 - k) * 4)
         for a, b, ha, hb in ((z0, z0 + 26, 5, 15), (z0 + 26, -262, 15, 23)):
@@ -66,7 +66,7 @@ def build():
     star = [('plate', 14, 0), ('machinery', 9, 4, SHADE), ('plate', 12, 0), ('decks', 12, 1), ('vents', 6, 2), ('plate', 25, 0), ('decks', 12, .8), ('plate', 6, 0)]
     port = [('plate', 14, 0), ('machinery', 10, 9, SHADE), ('rib', 2, 0), ('machinery', 10, 9, SHADE), ('rib', 2, 0), ('machinery', 10, 9, SHADE), ('rib', 2, 0), ('decks', 12, 5), ('plate', 16, 0), ('decks', 12, .8), ('plate', 6, 0)]
     fore = C.section(fw, -48, 48, star, port, top=[('plate', 14, 0), ('machinery', 14, 4, SHADE), ('plate', 30, 0, RUST), ('pipes', 6, 2, SHADE), ('plate', 26, 0)], bottom=[('machinery', 20, 3, DARK), ('plate', 40, 0), ('machinery', 20, 3, DARK)])
-    s.sweep(fore, [(-268, .74, .68), (-250, .78, .74), (-249.9, .9, .88), (-205, .94, .92), (-204.9, 1, 1), (-131, 1, 1)], cap=(True, False))
+    s.sweep(fore, [(-268, .74, .68), (-250, .78, .74), (-249.9, .9, .88), (-205, .94, .92), (-204.9, 1, 1), (-134.6, 1, 1)], cap=(True, False))
     slabs(s, 1, 65, -30, 4, (-202, -180, -164, -138), 3.5, 3)
     slabs(s, 1, 65, 8, 29, (-200, -170, -136), 3, 4)
     slabs(s, -1, 65, -32, -12, (-202, -176, -150, -134), 3, 5)
@@ -84,7 +84,7 @@ def build():
         w = shape((36, 99), (60, 99), (60.5, 88), (72, 86)) if up > 0 else shape((-72, 86), (-60.5, 88), (-60, 99), (-36, 99))
         side = [('hazard', 2, 0), ('machinery', 9, 4, SHADE), ('plate', 13, 0), ('decks', 12, 0)]
         lid = [('plate', 30, 0), ('machinery', 14, 4, SHADE), ('plate', 40, 0, RUST), ('pipes', 6, 2, SHADE), ('plate', 32, 0), ('machinery', 20, 4, SHADE), ('plate', 30, 0)]
-        sec = C.section(w, 36, 72, side, top=lid) if up > 0 else C.section(w, -72, -36, side[::-1], bottom=lid)
+        sec = C.section(w, 36, 72, side, top=lid, bottom=[(None, 1, 0)]) if up > 0 else C.section(w, -72, -36, side[::-1], bottom=lid, top=[(None, 1, 0)])
         s.sweep(sec, [(-133, 1, 1), (53, 1, 1)], cy=36 * up, clutter=1.2)
         for q in (-1, 1):
             slabs(s, q, 97.2, 47 * up - 6.5, 47 * up + 6.5, (-131, -98, -72, -30, 6, 28, 51), 2.6, 9 + q + up)
@@ -94,12 +94,12 @@ def build():
         for z in (-110, 4):
             s.truss((-84, 75 * up, z), (84, 75 * up, z), 4, 20, 0.8, 0.5)
     for q in (-1, 1):
-        for z in (-136, 56):
+        for z in (-138, 58):
             s.box((q * 84, 0, z), (30, 74, 11), side='machinery', tint=SHADE, bottom=True)
             s.box((q * 96, 0, z), (7, 74, 14), side='rib', tint=RED if q * z > 0 else 0.7, bottom=True)
             for y in (-24, 0, 24):
                 s.lamp((q * 101, y, z), '#ff6a30', 0.8, 0.1 * (y + 24) / 8, 1.4)
-    C.hangar(s, sheets.UMBRA['warm'], RED, 6)
+    C.hangar(s, RED, 6)
 
     # Aft hull: broad citadel, cargo modules on the port flank, armour on the other.
     aw = shape((-62, 70), (-44, 91), (26, 91), (27, 80), (62, 74))
@@ -107,7 +107,7 @@ def build():
     port = [('plate', 18, 0), ('machinery', 10, 12, SHADE), ('rib', 2, 12), ('machinery', 10, 12, SHADE), ('rib', 2, 12), ('machinery', 10, 12, SHADE), ('rib', 2, 12), ('machinery', 10, 12, SHADE), ('decks', 12, 6), ('plate', 13, 0), ('decks', 12, .8), ('vents', 6, 1), ('plate', 7, 0), ('decks', 10, .8)]
     aft = C.section(aw, -62, 62, star, port, top=[('plate', 30, 0), ('machinery', 16, 5, SHADE), ('plate', 50, 0), ('machinery', 10, 4, SHADE), ('plate', 42, 0, RUST)],
                     bottom=[('machinery', 24, 4, DARK), ('plate', 26, 0), ('pipes', 6, 2, DARK), ('plate', 40, 0), ('machinery', 24, 4, DARK)])
-    s.sweep(aft, [(51, 1, 1), (276, 1, 1), (276.1, .93, .92), (328, .90, .88)], cap=(False, True))
+    s.sweep(aft, [(54.6, 1, 1), (276, 1, 1), (276.1, .93, .92), (328, .90, .88)], cap=(False, True))
     slabs(s, 1, 89.5, -40, -14, (60, 92, 118, 124), 3.5, 21)
     slabs(s, 1, 89.5, 2, 25, (60, 84, 122), 3.5, 22)
     slabs(s, -1, 79, 30, 58, (56, 88, 104, 150, 190, 236, 272), 3, 23)
@@ -141,13 +141,13 @@ def build():
     s.box((-23, 120, 172), (4, 60, 16), side='pipes', tint=SHADE)
     s.frame_box((0, 104, 134), (17, 0, 0), (0, 20, 0), (0, 0, 2.4), tint=RUST, taper=.9)
     s.box((-4, 157, 162), (70, 5, 42), side='machinery', tint=SHADE, bottom=True)
-    C.stack(s, -10, 160, 158, [('plate', 5, 41, 23, .9), ('decks', 12, 38, 22, 1.0), ('plate', 6, 41, 24, STEEL)])
+    C.stack(s, -10, 160, 157, [('plate', 4, 41, 23, .9), ('decks', 12, 38, 22, 1.0), ('plate', 3, 41, 24, STEEL)])
     s.box((0, 172, 139), (36, 16, 8), side='machinery', tint=SHADE, bottom=True)
     s.truss((31, 168, 158), (51, 168, 158), 9, 3, 1.0, 0.5)
     s.box((46, 169, 160), (10, 18, 26), side='vents', tint=0.8, bottom=True)
-    for x, h, w in ((-48, 20, 1.0), (-40, 12, .7), (-22, 9, .8), (12, 23, 1.1), (47, 15, .8)):
-        s.mast((x, 178 if x < 40 else 177, 172), h, w, 4, lamp=('#ff3020', 0.5, x * .02, 1.6) if abs(x) in (48, 12) else None)
-    s.spins['dish'] = ((-8, 181, 158), -0.35)
+    for x, h, w in ((-48, 8.5, .8), (-40, 6, .6), (-22, 7, .6), (12, 8.5, .8), (47, 6.5, .6)):
+        s.mast((x, 175.8 if x < 40 else 177.5, 172), h, w, 4, lamp=('#ff3020', 0.5, x * .02, 1.6) if abs(x) in (48, 12) else None)
+    s.spins['dish'] = ((-8, 176, 158), -0.35)
 
     for x in (-62, 0, 62):
         s.rod([(31, 320), (31, 338), (26, 342), (26, 364), (0, 364)], (x, 0, 0), (0, 0, 1), 16, kinds=['machinery', 'plate', 'machinery', 'plate'], tint=0.8)

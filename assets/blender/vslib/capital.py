@@ -167,7 +167,7 @@ class Capital:
         for s0, s1 in zip(st[:-1], st[1:]):
             for i in range(n):
                 q, r = sec[i], sec[(i + 1) % n]
-                if math.hypot(q[0] - r[0], q[1] - r[1]) < 1e-4:
+                if q[2] is None or math.hypot(q[0] - r[0], q[1] - r[1]) < 1e-4:
                     continue
                 a, b, c, d = at(s0, q), at(s0, r), at(s1, r), at(s1, q)
                 ph = phase[i] + s0[0] / M
@@ -368,78 +368,74 @@ def barbette(s, x, y, z, up, depth, r=12.5, tint=0.85):
 
 # ---------------------------------------------------------------- shared rooms
 
-def hangar(s, warm, accent, seed):
-    """The inside of the fly-through bay: x -100..100, y -36..36, z -130..50."""
+def hangar(s, accent, seed):
+    """
+    The fly-through bay. The sim says x -100..100, y -36..36, z -130..50 is clear, so
+    everything here is recessed: walls, galleries, cranes and stores sit behind those planes.
+    """
     r = random.Random(seed)
-    X, Y, Z0, Z1 = 97, 36, -130, 50
-    for z, d in ((Z0, 1), (Z1, -1)):          # end walls, seven storeys
-        y = -Y
+    X, Y, Z0, Z1, D = 97, 36, -130, 50, 4.4
+    for z, d in ((Z0, 1), (Z1, -1)):          # end walls, seven storeys, set back D metres
+        back, y = z - d * D, -Y
         for kind, h in (('hangar', 14), ('rib', 2), ('decks', 12), ('machinery', 10), ('light', 2), ('doors', 6), ('decks', 12), ('vents', 6), ('pipes', 6), ('light', 2)):
-            a, b = (X, y, z), (-X, y, z)
-            if d > 0:
+            a, b = (-X, y, back), (X, y, back)
+            if d < 0:
                 a, b = b, a
-            t = (a[0], y + h, z), (b[0], y + h, z)
-            s.wall(a, b, t[1], t[0], kind, 1.0)
+            s.wall(a, b, (b[0], y + h, back), (a[0], y + h, back), kind, 1.0)
             if kind in ('machinery', 'pipes'):
                 s.clutter(a, np.subtract(b, a), (0, h, 0), kind, 0.7, up=(0, 0, d))
-            if kind == 'doors':
-                s.rail([(-X, y + 1.2, z + d * 1.6), (X, y + 1.2, z + d * 1.6)])
-                s.box((0, y + 0.9, z + d * 1.0), (2 * X, 0.5, 2.0), tint=0.6, bottom=True)
+            if kind in ('doors', 'decks'):      # a gallery with its rail
+                s.box((0, y + 0.3, z - d * D * 0.52), (2 * X, 0.5, D * 0.94), tint=0.6, bottom=True)
+                s.rail([(-X, y + 0.5, z - d * 0.3), (X, y + 0.5, z - d * 0.3)], gap=6)
             y += h
-        for x in np.arange(-90, 91, 30):       # wall frames
-            s.box((x, 0, z + d * 1.4), (3, 72, 2.8), side='rib', tint=0.8)
-    # Deck: plating, a lit centre line each way, hazard borders, pads.
-    n = 0.12
-    s.wall((-100, -Y, Z1), (100, -Y, Z1), (100, -Y, Z0), (-100, -Y, Z0), 'plate', 0.62)
-    s.wall((-100, Y, Z0), (100, Y, Z0), (100, Y, Z1), (-100, Y, Z1), 'plate', 0.5)
-    strip = lambda x0, z0, x1, z1, kind, t=1.0: s.wall((x0, -Y + n, z1), (x1, -Y + n, z1), (x1, -Y + n, z0), (x0, -Y + n, z0), kind, t)
-    for z in (Z0 + 7, Z1 - 9):
+        for x in np.arange(-90, 91, 30):       # wall frames, flush with the clear plane
+            s.box((x, 0, z - d * (D / 2 + 0.1)), (3, 72, D), side='rib', tint=0.8)
+        with s.near():                          # stores and tugs parked in the wall bays
+            x = -92
+            while x < 88:
+                w, h = r.uniform(2.5, 7), r.uniform(1.6, 4.5)
+                if r.random() < 0.7:
+                    s.box((x + w / 2, -Y + h / 2, z - d * D * 0.55), (w, h, D * r.uniform(0.5, 0.8)), side=r.choice(['plate', 'vents', 'machinery']),
+                          tint=r.choice([0.8, 0.5, accent, (0.55, 0.3, 0.2), (0.35, 0.42, 0.45)]))
+                x += w + r.uniform(0.6, 6)
+    # Deck: plating just under the clear space, painted lines just above the plating.
+    F, n = -Y - 0.3, 0.12
+    s.wall((-100, F, Z1 + D), (100, F, Z1 + D), (100, F, Z0 - D), (-100, F, Z0 - D), 'plate', 0.62)
+    strip = lambda x0, z0, x1, z1, kind, t=1.0: s.wall((x0, F + n, z1), (x1, F + n, z1), (x1, F + n, z0), (x0, F + n, z0), kind, t)
+    for z in (Z0 + 3, Z1 - 5):
         strip(-100, z, 100, z + 2, 'hazard')
     for z in (-72, -8):
         strip(-100, z - 0.6, 100, z + 0.6, 'light')
     for x in (-99, 97):
-        s.wall((x + 2, -Y + n, Z1), (x + 2, -Y + n, Z0), (x, -Y + n, Z0), (x, -Y + n, Z1), 'hazard')
+        s.wall((x + 2, F + n, Z1), (x + 2, F + n, Z0), (x, F + n, Z0), (x, F + n, Z1), 'hazard')
     with s.near():
         for x, z in ((0, -40), (-66, -104), (-66, 24), (66, -104), (66, 24)):     # landing rings
+            q = lambda t, R: (x + R * math.cos(t), F + n * 1.5, z + R * math.sin(t))
             for k in range(32):
                 if k % 8 == 7:
                     continue
                 a, b = 2 * PI * k / 32, 2 * PI * (k + 1) / 32
-                q = lambda t, R: (x + R * math.cos(t), -Y + n * 1.5, z + R * math.sin(t))
                 s.face([q(b, 13), q(a, 13), q(a, 14), q(b, 14)], 'plate', accent)
                 s.face([q(b, 9), q(a, 9), q(a, 9.3), q(b, 9.3)], 'plate', 0.25)
         for x in np.arange(-94, 95, 9.4):       # taxi dashes
-            s.face([(x, -Y + n, -39.5), (x + 5, -Y + n, -39.5), (x + 5, -Y + n, -40.5), (x, -Y + n, -40.5)], 'plate', accent)
-    # Ceiling: deep beams, light bars between them, a travelling crane on rails.
-    for x in np.arange(-88, 89, 22):
-        s.box((x, Y - 2, -40), (3.2, 4, 180), side='rib', bottom=True, tint=0.7)
-        if x < 88:
-            for z in (-105, -62, -18, 25):
-                s.wall((x + 7, Y - 0.6, z - 14), (x + 7, Y - 0.6, z + 14), (x + 15, Y - 0.6, z + 14), (x + 15, Y - 0.6, z - 14), 'light', 1.0)
-                s.wall((x + 15, Y - 0.6, z - 14), (x + 15, Y - 0.6, z + 14), (x + 7, Y - 0.6, z + 14), (x + 7, Y - 0.6, z - 14), 'light', 1.0)
-    for z in (-124, 44):
-        s.box((0, Y - 6, z), (194, 2, 2), bottom=True, tint=accent)
-    for x, z in ((38, -70), (-52, 10)):
-        s.truss((x, Y - 7, -124), (x, Y - 7, 44), 4, 21, 0.7, accent)
-        with s.near():
-            s.box((x, Y - 10, z), (7, 4, 8), side='machinery', bottom=True, tint=accent)
-            for q in (-1, 1):
-                s.beam((x + q, Y - 12, z), (x + q, Y - 22, z), 0.25, tint=0.3)
-            s.box((x, Y - 23, z), (4, 1.6, 2), bottom=True, tint=accent)
-    # Stores, tugs and gangways along the walls, clear of the flight path.
-    with s.near():
-        for z, d in ((Z0 + 4.5, 1), (Z1 - 4.5, -1)):
-            x = -92
-            while x < 90:
-                w, h = r.uniform(2.5, 7), r.uniform(1.6, 4.5)
-                if r.random() < 0.7:
-                    s.box((x + w / 2, -Y + h / 2, z + d * r.uniform(-1, 1)), (w, h, r.uniform(2, 4)), side=r.choice(['plate', 'vents', 'machinery']),
-                          tint=r.choice([0.8, 0.5, accent, (0.55, 0.3, 0.2), (0.35, 0.42, 0.45)]))
-                x += w + r.uniform(0.6, 6)
-        for x, z in ((-20, -118), (52, 36), (84, -112)):
-            s.box((x, -Y + 1.4, z), (3, 1.6, 5.5), tint=accent)
-            s.box((x, -Y + 2.8, z - 1.2), (2.4, 1.4, 2), tint=0.35)
-    _ = warm
+            s.face([(x, F + n, -39.5), (x + 5, F + n, -39.5), (x + 5, F + n, -40.5), (x, F + n, -40.5)], 'plate', accent)
+    # Overhead: a ceiling set back 7 m, beams and light bars flush, cranes stowed between the beams.
+    T = Y + 7
+    s.wall((-97, T, Z0 - D), (97, T, Z0 - D), (97, T, Z1 + D), (-97, T, Z1 + D), 'plate', 0.5)
+    for q in (-1, 1):
+        s.box((q * 98, Y + 3.6, (Z0 + Z1) / 2), (3, 7, Z1 - Z0 + 2 * D), side='rib', bottom=True, tint=0.7)
+    for k, x in enumerate(np.arange(-88, 89, 22)):
+        s.box((x, Y + 3.6, -40), (3.2, 7, 188), side='rib', bottom=True, tint=0.7)
+        if x > 80:
+            continue
+        s.clutter((x + 2, T, Z0), (18, 0, 0), (0, 0, Z1 - Z0), 'pipes', 0.35, 0.8, up=(0, -1, 0), size=(1, 6, 1.6))
+        for z in (-105, -62, -18, 25):
+            y = T - 2.2
+            s.box((x + 11, y + 0.5, z), (9, 1, 29), tint=0.5)
+            s.wall((x + 7, y, z - 14), (x + 15, y, z - 14), (x + 15, y, z + 14), (x + 7, y, z + 14), 'light', 1.0)
+        if k in (2, 5):
+            s.truss((x + 11, Y + 2.4, Z0), (x + 11, Y + 2.4, Z1), 4, 21, 0.7, accent)
+            s.box((x + 11, Y + 2.6, -80 + 20 * k), (8, 4.6, 9), side='machinery', bottom=True, tint=accent)
 
 
 def turret(s, heavy, accent):
@@ -480,7 +476,7 @@ def shieldgen(s, accent, dark):
 
 def nozzle(s, accent, dark, blunt):
     """Main engine bell, origin at the hardpoint (z 392). Core face at z -14."""
-    s.rod([(24, -40), (28.5, -34), (29.5, -16), (28.4, -14), (28.4, -6), (29.6, -4), (28.6 if not blunt else 29.6, 18), (26.6, 29.8 if not blunt else 24), (25.0, 29.8 if not blunt else 24), (24.4, 14), (22, -8), (21, -14), (0, -14)],
+    s.rod([(24, -40), (28.5, -34), (29.5, -16), (28.4, -14), (28.4, -6), (29.6, -4), (28.6 if not blunt else 29.6, 18 if not blunt else 26), (26.6, 29.8), (25.0, 29.8), (24.4, 14), (22, -8), (21, -14), (0, -14)],
           (0, 0, 0), (0, 0, 1), 36, kinds=['plate', 'vents', 'plate', 'machinery', 'plate', 'vents', 'plate', 'plate', 'rib', 'rib', 'plate', 'plate'], tint=dark)
     n = 12 if not blunt else 8
     for k in range(n):
@@ -503,7 +499,7 @@ def bridge(s, accent):
     s.box((0, -2.2, -10), (33, 0.5, 4), tint=0.7, bottom=True)
     s.rail([(-16, -2, -11.8), (16, -2, -11.8)], gap=3)
     for x in (-9, 9):
-        s.mast((x, 7.6, 4), 9, 0.35, 2)
+        s.mast((x, 7.6, 4), 4, 0.3, 1)
     s.rod([(2.4, 0), (2.4, 1), (1.6, 2.6), (0, 3.2)], (0, 7.8, 2), (0, 1, 0), 12, tint=0.7)
 
 
@@ -593,9 +589,33 @@ def tris(faces):
     return sum(len(f[0]) - 2 for f in faces)
 
 
+def check(s):
+    """The model must agree with src/shared/map.ts: overall size, and a hangar with nothing in it."""
+    lo, hi = np.full(3, 1e9), np.full(3, -1e9)
+
+    def grow(faces, pos, turn=1):
+        nonlocal lo, hi
+        p = np.concatenate([f[0] for f in faces]) * (turn, turn, 1) + pos
+        lo, hi = np.minimum(lo, p.min(0)), np.maximum(hi, p.max(0))
+    grow(s.parts['body'].f, (0, 0, 0))
+    for kind, pos, up in HARDPOINTS:
+        grow(s.parts[kind].f, pos, up)
+    for name, (pos, _) in s.spins.items():
+        grow(s.parts[name].f, pos)
+    size = hi - lo
+    print('SIZE', np.round(size, 1).tolist(), 'from', np.round(lo, 1).tolist(), 'to', np.round(hi, 1).tolist(), flush=True)
+    a, b = np.array([-104, -36, -130]) + (0, .02, .02), np.array([104, 36, 50]) - (0, .02, .02)
+    bad = [f for f in s.parts['body'].f if (f[0].min(0) < b).all() and (f[0].max(0) > a).all()]
+    for f in bad[:8]:
+        print('WARN in the hangar:', np.round(f[0].min(0), 1).tolist(), np.round(f[0].max(0), 1).tolist())
+    assert not bad, f'{len(bad)} faces inside the clear hangar'
+    assert (abs(size - (416, 284, 822)) < 3).all(), 'overall size differs from CAPITAL_SIZE'
+
+
 def finish(s, pal, seed, size, first_id):
     """Paint the sheets, build the meshes, place the hardpoints, write the GLB."""
     t0 = time.time()
+    check(s)
     link = bpy.context.scene.collection.objects.link
     with tempfile.TemporaryDirectory() as tmp:
         mats = []
@@ -637,9 +657,6 @@ def finish(s, pal, seed, size, first_id):
         for name, pos, props in s.empties:
             put(name, None, pos, **props)
         path = export.write(root, s.name, 84, export_vertex_color='NAME', export_vertex_color_name='Color')
-    lo = np.min([f[0].min(0) for f in body], 0)
-    hi = np.max([f[0].max(0) for f in body], 0)
-    print('SIZE body from', np.round(lo, 1).tolist(), 'to', np.round(hi, 1).tolist())
     print('DONE', json.dumps(dict(name=s.name, triangles=total, lod_triangles=tris(far), bytes=os.path.getsize(path), seconds=round(time.time() - t0), peak_mb=export.peak_mb())), flush=True)
 
 

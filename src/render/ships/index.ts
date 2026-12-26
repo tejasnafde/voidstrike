@@ -4,7 +4,7 @@ import type { HardpointState, ShipClassId, Team } from '../../shared/types';
 import { fighter } from './fighters';
 import { capital, equipment, mount } from './capitals';
 import { finish, plumes } from './finish';
-import { buildShipModelGltf, hasShipModel, whenShipModelsLoad } from './gltf';
+import { buildCapitalModelGltf, buildShipModelGltf, hasCapitalModel, hasShipModel, whenShipModelsLoad } from './gltf';
 export { preloadShipModels } from './gltf';
 export { previewMounts } from './capitals';
 
@@ -104,6 +104,8 @@ function codeShip(cls: ShipClassId, team: Team): ShipModel & { root: THREE.LOD }
 }
 
 export function buildCapitalModel(team: Team, hardpoints: readonly HardpointState[]): CapitalModel {
+  // Chosen once: the fleet copies a capital ship as soon as it has it, so no change in place.
+  if (hasCapitalModel(team)) return buildCapitalModelGltf(team, hardpoints);
   const skin = finish(team, true);
   const root = new THREE.Mesh(capital(team).geometry(), skin.material);
   const gear = equipment(skin.material);

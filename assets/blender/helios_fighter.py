@@ -9,7 +9,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vslib import export, kit  # noqa: E402
+from vslib import kit, style  # noqa: E402
 from vslib.geo import PI, Loft, Ship  # noqa: E402
 
 NAME = 'helios-fighter'
@@ -249,7 +249,4 @@ def np_frac(a):
 
 
 if __name__ == '__main__':
-    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    size = int(args[0]) if args else 1024
-    export.reset()
-    export.finish_ship(build(), paint, size=size, samples=24 if size > 1024 else 8)
+    style.main('helios-fighter', build, lambda p, ship: paint(p))

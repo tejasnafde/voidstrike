@@ -4,7 +4,7 @@ Blender Python scripts are the source; `public/models/*.glb` is their committed
 output. The game builds without Blender.
 
 - One model: `assets/blender/run.sh helios_fighter [texture size]`
-- All: `npm run build:models`, or name some: `npm run build:models -- helios_fighter --size 2048`
+- All: `npm run build:models`, or name some: `npm run build:models -- helios_fighter`
 - `guard.sh` refuses to start when the load is 5 or more for Blender (6 for the browser), swap is above 3300 MB, or
   another model build or screenshot run is going. `run.sh` runs Blender on two
   threads at background priority and kills it above 1500 MB or after 8 minutes
@@ -28,3 +28,9 @@ output. The game builds without Blender.
 
 Bakes are cached in the temp folder while the mesh is unchanged, so a paint
 change rebuilds in about 40 seconds.
+
+Bakes run at the first size given and the file holds the second: `run.sh helios_fighter 2048 1024`.
+Fighters ship 1024 px maps: side by side with 2048 they differ only in a cockpit close-up.
+Capital ships use no bake: `helios_capital.py` and `umbra_capital.py` paint two tiling sheets
+(`vslib/sheets.py`) and `vslib/capital.py` stops the build if anything enters the clear hangar
+or the overall size leaves `CAPITAL_SIZE`. `shoot-game.mjs` takes screenshots of the real game.
