@@ -15,7 +15,7 @@ export interface StickTuning {
  *
  * aim (right stick): inner 0.10 covers the rest drift of worn Xbox and DualSense
  * sticks (typically 0.03 to 0.08) without eating fine aim. outer 0.94 because many
- * pads never report 1.0 on the diagonals. centre 0.38: half stick gives about 27%
+ * pads never report 1.0 on the diagonals. centre 0.38: half stick gives about 25%
  * of the turn rate, so tracking a target 1 km out needs no trembling thumb, while
  * the last third of travel climbs steeply to the full rate.
  *
