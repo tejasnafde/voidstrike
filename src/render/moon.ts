@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { createBoulders } from './boulders';
 import { bakeCube, blit, fullscreenMaterial } from './fullscreen';
 import { CUBE_DIR, NOISE } from './glsl';
-import { HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
+import { FILL_COLOR, HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
 import type { Quality } from './quality';
 import { MOON_MACRO_GLSL, WORLD } from './worldMap';
 
@@ -57,7 +58,12 @@ float relief(vec3 d){
   h += (rough - .45) * 7. + fbm(p / 120., 5) * 4.;
   // Gullies and slumps on canyon walls and crater rims.
   float k = 25.; float sl = length(vec2(macro(R * dot(d, uT) + k, R * dot(d, uB)), macro(R * dot(d, uT), R * dot(d, uB) + k)) - macro(R * dot(d, uT), R * dot(d, uB))) / k;
-  h += n * smoothstep(.35, 1.3, sl) * ((ridged(p / 260. + 9., 5) - .5) * 34. + fbm(p / 60., 4) * 12.);
+  float wall = n * smoothstep(.35, 1.3, sl);
+  h += wall * ((ridged(p / 260. + 9., 5) - .5) * 30. + (ridged(p / 90. + 2., 4) - .5) * 15.);
+  // Beds of harder rock stand out as ledges: the wall climbs in steps, not in one ramp.
+  float bed = h / 26. + .7 * gnoise(p / 700.) + .12 * gnoise(p / 60.);
+  float fr = fract(bed);
+  h += wall * 13. * (smoothstep(.30, .72, fr) - fr);
   return h;
 }`;
 
@@ -86,27 +92,35 @@ vec4 A(vec3 d){
   if (dot(d, uUp) > .5 && max(abs(q.x), abs(q.y)) < .99) return textureLod(uPatchA, q * .5 + .5, 0.);
   return textureLod(uCubeA, d, 0.);
 }
+// Smooth height for the shadow march: plain bilinear steps along a wall show up as teeth.
+float smoothH(vec3 d){
+  vec2 q = vec2(dot(d, uT), dot(d, uB)) * R / ${(PATCH_SIZE / 2).toFixed(1)};
+  if (dot(d, uUp) <= .5 || max(abs(q.x), abs(q.y)) >= .98) return textureLod(uCubeA, d, 0.).w;
+  vec2 size = vec2(textureSize(uPatchA, 0)), x = (q * .5 + .5) * size - .5, i = floor(x), f = x - i;
+  vec2 w0 = (1. - f) * (1. - f) * (1. - f) / 6., w1 = (4. - 6. * f * f + 3. * f * f * f) / 6., w3 = f * f * f / 6., w2 = 1. - w0 - w1 - w3;
+  vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = (i - .5 + w1 / g0) / size, h1 = (i + 1.5 + w3 / g1) / size;
+  return g0.y * (g0.x * textureLod(uPatchA, h0, 0.).w + g1.x * textureLod(uPatchA, vec2(h1.x, h0.y), 0.).w)
+       + g1.y * (g0.x * textureLod(uPatchA, vec2(h0.x, h1.y), 0.).w + g1.x * textureLod(uPatchA, h1, 0.).w);
+}
 void main(){
   vec2 q = vUv * 2. - 1.;
   vec3 d = uPatch ? patchDir(q) : cubeDir(uFace, q);
   vec4 a = A(d);
   vec3 p = d * R;
-  // Sun shadow: march towards the light and keep the narrowest clearance as penumbra.
-  float vis = 1.;
-  // On a wall one texel spans many metres of height: widen the edge to keep it smooth.
-  float up = max(dot(a.xyz, d), .2), wide = 3. + 26. * sqrt(max(1. - up * up, 0.)) / up;
+  // Sun shadow, kept as a height: the level this column must rise above to see the sun.
+  // Unlike a lit-or-not mask it interpolates cleanly, so shadow edges on walls stay smooth.
+  float level = -900.;
   if (dot(d, uSun) > -.05) {
-    vec3 o = d * (R + a.w + 1.5);
+    vec3 o = d * (R + a.w);
     float s = 9.;
     for (int i = 0; i < 170; i++) {
       vec3 x = o + uSun * s; float l = length(x);
-      float c = l - R - A(x / l).w;
-      vis = min(vis, .5 + c / (s * .045 + wide));
-      if (vis < 0. || l - R > 700.) break;
+      float rise = l - R - a.w;
+      level = max(level, smoothH(x / l) - rise);
+      if (rise > 900.) break;
       s += 4. + s * .003;
     }
-  }
-  vis = clamp(vis, 0., 1.);
+  } else level = 900.;
   // Sky openness from the relief around the point.
   vec3 t = normalize(cross(abs(d.y) < .9 ? vec3(0,1,0) : vec3(1,0,0), d)); vec3 b = cross(d, t);
   float occ = 0.;
@@ -118,8 +132,20 @@ void main(){
   float maria = smoothstep(-.12, .30, fbm(d * 2.6 + 8., 6));
   float slope = 1. - dot(a.xyz, d);
   float fresh = smoothstep(.02, .30, slope);
-  float alb = mix(.062, .150, maria) + .04 * fbm(p / 260., 6) + .05 * fresh;
-  outColor = vec4(alb * 2., vis, ao, .5 + .5 * fbm(d * 9. + 2., 5));
+  float alb = mix(.050, .150, maria) + .05 * fbm(p / 260., 6) + .05 * fresh;
+  if (uPatch) {
+    vec2 g = vec2(dot(d, uT), dot(d, uB)) * R;
+    for (int i = 0; i < NK; i++) {
+      vec2 e = vec2(g.x, abs(g.y)) - uCrater[i].xy; float r = length(e) / uCrater[i].z;
+      // Old floors flooded dark; every third crater is young, with bright streaks thrown far out.
+      alb *= mix(1., .62, smoothstep(.72, .5, r));
+      if (i % 3 != 0) continue;
+      float an = atan(e.y, e.x);
+      float streak = pow(clamp(.5 + .9 * gnoise(vec3(cos(an) * 5., sin(an) * 5., float(i) * 3.)) + .5 * gnoise(vec3(cos(an) * 17., sin(an) * 17., r * .8)), 0., 1.), 2.2);
+      alb += (.16 * streak * smoothstep(5.5, 1.1, r) + .05 * smoothstep(1.7, 1., r)) * smoothstep(.75, 1., r);
+    }
+  }
+  outColor = vec4(alb * 2., level, ao, .5 + .5 * fbm(d * 9. + 2., 5));
 }`;
 
 /** Tiling close-up of regolith: normal.xy, height, tone. */
@@ -205,7 +231,7 @@ void main(){
   vec4 pa = texture(uPatchA, pc.xy), pb = texture(uPatchB, pc.xy);
   a = mix(a, pa, pc.z); b = mix(b, pb, pc.z);
   vec3 n = normalize(a.xyz);
-  float alb = b.r * .5;
+  float alb = b.r * .42;
   // Bedrock layers show where the ground is steep.
   float steep = smoothstep(.12, .45, 1. - dot(n, d));
   // Walls need their own projection: the ground plane smears on them.
@@ -216,7 +242,12 @@ void main(){
   vec4 bed = texture(uDetail, vec2((wp.x + wp.y) / 2600., a.w / 210.));
   float kw = steep * (1. - smoothstep(1500., 6000., vDist));
   alb *= 1. + steep * ((bed.z - .52) * 1.3 + (bed.w - .5) * .4) + kw * ((r1.z - .5) * .9 + (r2.z - .5) * .6);
-  vec3 wn = (uT * wx + uB * wz) * ((r1.x - .5) * 1.7 + (r2.x - .5) * 1.1) + d * ((r1.y - .5) * 1.7 + (r2.y - .5) * 1.1);
+  vec3 wn = (uT * wx + uB * wz) * ((r1.x - .5) * 1.7 + (r2.x - .5) * 1.5) + d * ((r1.y - .5) * 1.7 + (r2.y - .5) * 1.5);
+  // Grit on the wall at arm's length.
+  float kf = kw * (1. - smoothstep(80., 420., vDist));
+  vec4 r3 = texture(uDetail, wp.xz / vec2(9., 7.)) * wx + texture(uDetail, wp.yz / vec2(9., 7.)) * wz;
+  wn += ((uT * wx + uB * wz) * (r3.x - .5) + d * (r3.y - .5)) * .9 * kf / max(kw, 1e-3);
+  alb *= 1. + (r3.z - .5) * .7 * kf;
   n = normalize(n + wn * kw);
   // Close-up relief at three scales on the plane that faces us best.
   vec3 p = d * R; vec3 w = abs(d);
@@ -226,31 +257,34 @@ void main(){
   vec4 d1 = texture(uDetail, uv / 610.), d2 = texture(uDetail, mat2(.8,-.6,.6,.8) * uv / 97.), d3 = texture(uDetail, mat2(.6,.8,-.8,.6) * uv / 14.);
   float k1 = 1. - smoothstep(2500., 9000., vDist), k2 = 1. - smoothstep(500., 2200., vDist), k3 = 1. - smoothstep(60., 380., vDist);
   vec2 dn = (d1.xy - .5) * 1.5 * k1 + (d2.xy - .5) * 1.3 * k2 + (d3.xy - .5) * .9 * k3;
+  vec4 d4 = texture(uDetail, mat2(.6,.8,-.8,.6) * uv / 2.7); float k4 = 1. - smoothstep(12., 80., vDist);
+  dn += (d4.xy - .5) * .8 * k4;
   dn *= 1. - steep * .85;
   n = normalize(n + tx * dn.x + ty * dn.y);
-  alb *= 1. + (d1.w - .5) * .30 * k1 + (d2.z - .5) * .5 * k2 + (d3.w - .5) * .35 * k3;
+  alb *= 1. + (d1.w - .5) * .30 * k1 + (d2.z - .5) * .5 * k2 + (d3.w - .5) * .35 * k3 + (d4.z - .5) * .4 * k4;
   vec3 v = -normalize(vView);
   float mu0 = max(dot(n, uSun), 0.), mu = max(dot(n, v), 0.);
   // Lunar regolith is flat and back-scattering: Lommel-Seeliger with a surge towards the sun.
   float g = dot(v, uSun);
   float ls = 2. * mu0 / (mu0 + mu + .12);
   float phase = .62 + .45 * pow(max(g, 0.), 4.);
-  float vis = b.g * smoothstep(-.02, .03, dot(d, uSun));
+  float soft = mix(24., 3.5, pc.z) + vDist * .0012;
+  float vis = smoothstep(-soft, soft, a.w - b.g) * smoothstep(-.02, .03, dot(d, uSun));
   vec3 tint = mix(vec3(1.04, .985, .90), vec3(.93, .98, 1.03), b.a);
   vec3 key = uSunColor * mix(mu0, ls * .62, .6) * phase * vis;
   vec3 fill = uBounce * (max(dot(n, uBounceDir) * .6 + .4, 0.)) * b.b;
   // Light that sunlit ground throws back onto shadowed walls.
-  fill += uSunColor * .028 * b.b * max(dot(n, -reflect(uSun, d)) * .5 + .5, 0.) * smoothstep(-.05, .2, dot(d, uSun));
+  fill += uSunColor * .040 * b.b * max(dot(n, -reflect(uSun, d)) * .5 + .5, 0.) * smoothstep(-.05, .2, dot(d, uSun));
   vec3 col = alb * tint * (key + fill) / 1.1;
   float f = 1. - exp(-pow(vDist * uHazeD * .55, 2.));
   col = mix(col, uHaze * 1.4, f * .8);
   outColor = vec4(col, 1.);
 }`;
 
-const bounceColor = new THREE.Color(0.052, 0.040, 0.027);
+const bounceColor = FILL_COLOR.clone().multiplyScalar(0.30);
 
 export interface Moon {
-  object: THREE.Mesh;
+  object: THREE.Group;
   detail: THREE.Texture;
   update(camera: THREE.PerspectiveCamera): void;
   dispose(): void;
@@ -269,9 +303,9 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
     new THREE.WebGLCubeRenderTarget(size, { type, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 
   const patchA = target(q.moonPatch, THREE.HalfFloatType);
-  const patchB = target(q.moonPatch, THREE.UnsignedByteType);
+  const patchB = target(q.moonPatch, THREE.HalfFloatType);
   const cubeA = cube(q.moonFace, THREE.HalfFloatType);
-  const cubeB = cube(q.moonFace, THREE.UnsignedByteType);
+  const cubeB = cube(q.moonFace, THREE.HalfFloatType);
   const detail = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
 
   const a = fullscreenMaterial(BAKE_A, { ...macro, ...frame, uFace: { value: 0 }, uPatch: { value: true }, uEps: { value: PATCH_SIZE / q.moonPatch } });
@@ -327,8 +361,11 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
       uBounceDir: { value: giantDir }, uBounce: { value: bounceColor }, uHaze: { value: HAZE_COLOR }, uHazeD: { value: HAZE_DENSITY },
     },
   });
-  const object = new THREE.Mesh(geometry, material);
-  object.frustumCulled = false;
+  const ground = new THREE.Mesh(geometry, material);
+  ground.frustumCulled = false;
+  const boulders = createBoulders(SAMPLE, material.uniforms, q);
+  const object = new THREE.Group();
+  object.add(ground, boulders.object);
 
   const center = new THREE.Vector3(...WORLD.moon.center);
   const frustum = new THREE.Frustum();
@@ -389,6 +426,7 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
       count = 0;
       for (let f = 0; f < 6; f++) visit(f, -1, -1, 2, 0);
       geometry.instanceCount = count;
+      boulders.update(cam);
       nodes.needsUpdate = true;
       morphs.needsUpdate = true;
     },
@@ -396,6 +434,7 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
       for (const t of [patchA, patchB, cubeA, cubeB, detail]) t.dispose();
       geometry.dispose();
       material.dispose();
+      boulders.dispose();
     },
   };
 }

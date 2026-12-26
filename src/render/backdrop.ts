@@ -149,9 +149,9 @@ void main(){
     float s = -dot(n, uGAxis) / dot(uSun, uGAxis);
     float sh = 0.;
     if (s > 0.) sh = ringLod(length(n + uSun * s)).a;
-    vec3 body = alb * uSunColor * lit * dusk * (1. - .80 * sh) * .80;
+    vec3 body = alb * uSunColor * lit * dusk * (1. - .80 * sh) * .62;
     // Haze thickens towards the lit limb.
-    body = mix(body, vec3(.66, .62, .54) * .42 * smoothstep(-.12, .5, mu0), pow(1. - mu, 3.) * .75);
+    body = mix(body, vec3(.50, .58, .64) * .40 * smoothstep(-.12, .5, mu0), pow(1. - mu, 3.) * .75);
     sunClear = 1. - cover;
     col = mix(col, body, cover);
   }
@@ -159,7 +159,7 @@ void main(){
   if (b > 0. && rel > 1. - px) {
     vec3 n = normalize(d * b - uGDir);
     float a = exp(-(rel - 1.) * 170.) * smoothstep(-.25, .45, dot(n, uSun));
-    col += vec3(.60, .62, .56) * a * .17 * (1. - cover);
+    col += vec3(.36, .58, .84) * a * .26 * (1. - cover);
   }
   float den = dot(d, uGAxis);
   float tr = dot(uGDir, uGAxis) / den;

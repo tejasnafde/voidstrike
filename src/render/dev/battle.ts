@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CapitalState, FrameResult, ProjectileState, ShipClassId, ShipState, SimEvent, Team, WorldState } from '../../shared/types';
+import { EVADE } from '../../shared/ships';
 import { moonHeight, rng, vec, WORLD } from '../worldMap';
 
 // A scripted dogfight with no sim: five pairs chase each other on fixed curves
@@ -104,7 +105,8 @@ export class FakeBattle {
     const ev = this.evading.get(s.id);
     if (ev) {
       ev.left -= dt;
-      const k = 1 - Math.max(0, ev.left) / 0.55;
+      s.evadeTime = Math.max(0, ev.left);
+      const k = 1 - s.evadeTime / EVADE.time;
       this.q.multiply(ROLL.setFromAxisAngle(Z, -ev.dir * TAU * k * k * (3 - 2 * k)));
       if (ev.left <= 0) this.evading.delete(s.id);
     }
@@ -278,7 +280,7 @@ export class FakeBattle {
     this.events.push({ type: 'impact', kind: 'laser', pos: this.near(this.ship(0), 8, -4, -70) });
   }
   evade(dir: -1 | 1): void {
-    this.evading.set(0, { left: 0.55, dir });
+    this.evading.set(0, { left: EVADE.time, dir });
     this.events.push({ type: 'evade', shipId: 0, dir });
   }
   cripple(): void {

@@ -24,6 +24,8 @@ export class ShipView {
   readonly velocity = new THREE.Vector3();
   evadeLeft = 0;
   boosting = false;
+  /** 0 cruising .. 1 boosting, eased, for the exhaust. */
+  burn = 0;
   hullFrac = 1;
   throttle = 0;
   /** Countdown to the next damage spark burst. */
@@ -38,7 +40,7 @@ export class ShipView {
   cut(): void {
     for (const t of this.trails) t.active = false;
     this.tips[0].active = this.tips[1].active = this.smoke.active = false;
-    this.evadeLeft = 0;
+    this.evadeLeft = this.burn = 0;
     this.sparkIn = 0;
   }
 }

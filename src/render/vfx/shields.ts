@@ -32,7 +32,7 @@ void main(){
   float cells = texture(uNoise, vec2(an * 2., th * .45 - age * .35)).y;
   float fine = texture(uNoise, vec2(an * 5., th * 1.1 + age * .2)).z;
   float front = 1. - pow(1. - age, 2.);
-  float ring = exp(-pow((th - front * 1.05) / (.028 + .05 * age), 2.));
+  float ring = exp(-pow((th - front * 1.05) / (.018 + .035 * age), 2.));
   float ring2 = exp(-pow((th - front * .62) / (.02 + .04 * age), 2.)) * .3;
   // Thin discharge lines that run out behind the front, not a filled bubble.
   float line = smoothstep(.80, .97, cells) * (.4 + fine);
@@ -41,7 +41,7 @@ void main(){
   float rim = pow(1. - abs(dot(normalize(vNW), normalize(vW))), 2.5);
   float shell = rim * (1. - rim * .8) * .22 * pow(1. - age, 2.) * exp(-th * 1.6);
   float k = ((ring + ring2) * (.35 + fine) + web) * (1. - smoothstep(.75, 1.25, th)) * pow(1. - age, 1.3);
-  outColor = vec4(vTint.rgb * (k * 1.25 + shell) + (vTint.rgb * .5 + .5) * spot, 0.);
+  outColor = vec4(vTint.rgb * (k * .62 + shell) + (vTint.rgb * .5 + .5) * spot * .7, 0.);
 }`;
 
 /** Impact ripples on an ellipsoid shell that travels with the ship. */

@@ -5,6 +5,7 @@ import { createRenderer } from '..';
 import { buildCapitalModel, buildShipModel } from '../ships';
 import { FakeBattle, moonPoint } from './battle';
 import { placeholderModels } from './placeholders';
+import { SimMatch } from './simMatch';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -68,6 +69,9 @@ const renderer = createRenderer(canvas, {
   },
 });
 let battle = new FakeBattle();
+/** A real bots-only match, when it is the one on screen. The effect keys only drive the scripted battle. */
+let match: SimMatch | null = params.has('sim') ? new SimMatch() : null;
+let follow = 0;
 
 /** Whichever flagship the current view can see. */
 const nearCapital = (): number => (view === 'photo' && spot === 1 ? 1 : 0);
@@ -89,14 +93,16 @@ const KEYS: [key: string, label: string, run: () => void][] = [
   ['X', 'Take damage', () => battle.hurtMe()],
   ['Z', 'Cripple, repair', () => battle.cripple()],
   ['C', 'Next view: chase, spectate, scenery, hangar', () => { const all: View[] = ['chase', 'spectate', 'photo', 'hangar']; view = all[(all.indexOf(view) + 1) % 4]!; spotTime = 0; }],
-  ['N', 'Next scenery or hangar ship', () => {
+  ['M', 'Scripted battle, real bots match', () => { match = match ? null : new SimMatch(); follow = 0; }],
+  ['N', 'Next scenery, hangar ship or bot', () => {
     if (view === 'hangar') { const all: ShipClassId[] = ['interceptor', 'fighter', 'bomber']; const i = all.indexOf(cls); cls = all[(i + 1) % 3]!; if (i === 2) team = team === 0 ? 1 : 0; }
+    else if (view === 'chase') follow = (follow + 1) % 10;
     else { view = 'photo'; spot = (spot + 1) % SPOTS.length; spotTime = 0; }
   }],
   ['F', 'Guns on, off', () => { battle.autoFire = !battle.autoFire; }],
   ['G', 'Quality tier', () => { const all: Settings['quality'][] = ['low', 'medium', 'high']; quality = all[(all.indexOf(quality) + 1) % 3]!; saveSettings({ quality }); }],
   ['P', 'Pause', () => { paused = !paused; }],
-  ['R', 'Restart', () => { battle.revive(); battle = new FakeBattle(); }],
+  ['R', 'Restart', () => { if (match) { match = new SimMatch(match.seed + 1); return; } battle.revive(); battle = new FakeBattle(); }],
   ['H', 'Hide this list', () => { document.body.classList.toggle('bare'); }],
 ];
 for (const [key, label, run] of KEYS) {
@@ -125,8 +131,9 @@ resize();
 
 function step(dt: number): void {
   if (view === 'hangar') { renderer.renderMenu({ cls, team }, dt); return; }
-  battle.step(dt);
-  renderer.renderMatch(battle.frame(), view === 'spectate' ? null : 0, dt);
+  const source = match ?? battle;
+  source.step(dt);
+  renderer.renderMatch(source.frame(), view === 'spectate' ? null : follow, dt);
 }
 
 let last = performance.now();
@@ -141,7 +148,8 @@ function loop(now: number): void {
     shown = now;
     const name = view === 'photo' ? SPOTS[spot]!.name : view === 'hangar' ? 'Hangar' : view === 'chase' ? 'Chase camera' : 'Spectate';
     const i = renderer.gl.info.render;
-    status.textContent = `${name}   ${(1000 / ms).toFixed(0)} fps   ${quality} x${renderer.scale.toFixed(2)}   ${i.calls} draws   ${(i.triangles / 1e6).toFixed(2)}M tris${ready ? '' : '   stand-in ships'}`;
+    const who = match ? `Bots match, ${match.state.phase} ${match.state.score.join(' : ')}   ` : '';
+    status.textContent = `${who}${name}   ${(1000 / ms).toFixed(0)} fps   ${quality} x${renderer.scale.toFixed(2)}   ${i.calls} draws   ${(i.triangles / 1e6).toFixed(2)}M tris${ready ? '' : '   stand-in ships'}`;
   }
   requestAnimationFrame(loop);
 }
@@ -154,6 +162,9 @@ const dev = {
   /** Run several fixed frames; draws every one, so pools and cameras evolve as in play. */
   run(frames: number, dt = 1 / 60) { for (let i = 0; i < frames; i++) step(dt); },
   battle: () => battle,
+  match: () => match,
+  /** Which ship the chase camera rides with. */
+  follow(id: number) { follow = id; view = 'chase'; },
   view(v: View, s = 0) { view = v; spot = s; spotTime = 0; custom.on = false; },
   camera(pos: number[], at: number[], fov = 55) { view = 'photo'; custom.on = true; custom.pos.fromArray(pos); custom.at.fromArray(at); custom.fov = fov; },
   showcase(c: ShipClassId, t: Team) { view = 'hangar'; cls = c; team = t; },

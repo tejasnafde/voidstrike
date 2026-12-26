@@ -6,7 +6,7 @@ import type { Quality } from '../quality';
 import { WORLD } from '../worldMap';
 import { Bolts } from './bolts';
 import { Debris } from './debris';
-import { FIRE, FLASH, GLOW, Particles, PLASMA, RING, SMOKE, SPARK } from './particles';
+import { FIRE, FLASH, GLOW, Particles, PLASMA, SMOKE, SPARK } from './particles';
 import { EXHAUST, newTrail, Ribbons, SMOKE_TRAIL, type TrailState, VAPOUR } from './ribbons';
 import { Shields } from './shields';
 
@@ -103,15 +103,15 @@ export class Effects {
 
   /**
    * One layered blast: flash, team-tinted plasma, fireball, delayed pops, sparks,
-   * shock ring, wreckage and soot. s = 1 is a fighter.
+   * wreckage and soot. s = 1 is a fighter.
    */
-  blast(x: number, y: number, z: number, vx: number, vy: number, vz: number, team: Team, s: number, opts: { ring?: boolean; streamers?: number; chunks?: number; delay?: number } = {}): void {
+  blast(x: number, y: number, z: number, vx: number, vy: number, vz: number, team: Team, s: number, opts: { streamers?: number; chunks?: number; delay?: number } = {}): void {
     const p = this.particles;
     const c = TEAM_HDR[team];
     const t0 = opts.delay ?? 0;
     const slow = 0.75 + 0.25 * Math.sqrt(s);
-    p.spawn(FLASH, x, y, z, vx, vy, vz, t0, 0.20 * slow, 34 * s, 58 * s, 34, 25, 16, 1);
-    p.spawn(GLOW, x, y, z, vx * 0.7, vy * 0.7, vz * 0.7, t0, 0.85 * slow, 26 * s, 54 * s, 1.5, 0.64, 0.21, 1, 2.6);
+    p.spawn(FLASH, x, y, z, vx, vy, vz, t0, 0.20 * slow, 34 * s, 58 * s, 24, 17, 10, 1);
+    p.spawn(GLOW, x, y, z, vx * 0.7, vy * 0.7, vz * 0.7, t0, 0.85 * slow, 26 * s, 54 * s, 0.6, 0.22, 0.06, 1, 2.6);
     for (let i = this.count(4); i > 0; i--) {
       const d = this.spray();
       p.spawn(PLASMA, x, y, z, vx + d.x * 16 * s, vy + d.y * 16 * s, vz + d.z * 16 * s, t0, (0.32 + Math.random() * 0.25) * slow, 5 * s, (17 + Math.random() * 9) * s, c.r * 5, c.g * 5, c.b * 5, 1, 2.5, 0, 1);
@@ -139,10 +139,6 @@ export class Effects {
       const d = this.spray();
       const k = (4 + 11 * Math.random()) * s;
       p.spawn(SMOKE, x + d.x * 4 * s, y + d.y * 4 * s, z + d.z * 4 * s, vx * 0.35 + d.x * k, vy * 0.35 + d.y * k, vz * 0.35 + d.z * k, t0 + 0.12 + Math.random() * 0.3, (1.7 + Math.random() * 2) * slow, 6 * s, (15 + Math.random() * 11) * s, 0.075, 0.066, 0.058, 0.62, 1.1, 0, (Math.random() - 0.5) * 0.5);
-    }
-    if (opts.ring !== false) {
-      const n = this.spray();
-      p.spawn(RING, x, y, z, n.x, n.y, n.z, t0 + 0.02, 0.62 * slow, 4 * s, 74 * s, 2.8, 1.75, 1.0, 1);
     }
     for (let i = this.count(opts.chunks ?? 15); i > 0; i--) {
       const d = this.spray();
@@ -182,7 +178,7 @@ export class Effects {
         case 'spawn': this.onSpawn(e.shipId); break;
         case 'impact': this.onImpact(e.pos[0], e.pos[1], e.pos[2], e.kind === 'missile' ? 1 : 0); break;
         case 'flakburst': this.onFlak(e.pos[0], e.pos[1], e.pos[2]); break;
-        case 'scrape': this.sparks(e.pos[0], e.pos[1], e.pos[2], 0, 0, 0, 10 + e.speed * 0.3, 50, 0.12); if (e.shipId === localId) this.hooks.hurt(Math.min(0.6, e.speed / 60)); break;
+        case 'scrape': this.onScrape(e.shipId === localId, e.pos[0], e.pos[1], e.pos[2], e.speed); break;
       }
     }
   }
@@ -280,7 +276,7 @@ export class Effects {
       const d = this.spray();
       const [px, py, pz] = [x + d.x * 26, y + d.y * 16, z + d.z * 26];
       this.later(0.35 + i * 0.32 + Math.random() * 0.15, () => {
-        this.blast(px, py, pz, 0, 0, 0, team, 1.0 + Math.random() * 0.5, { ring: false, chunks: 8 });
+        this.blast(px, py, pz, 0, 0, 0, team, 1.0 + Math.random() * 0.5, { chunks: 8 });
         this.hooks.shake(px, py, pz, 0.35, 380);
       });
     }
@@ -311,7 +307,7 @@ export class Effects {
       this.later(t, () => {
         const w = at(l);
         const s = 1.2 + 2.4 * (i / N) + Math.random();
-        this.blast(w.x, w.y, w.z, 0, 0, 0, team, s, { ring: i % 6 === 5, chunks: 12, streamers: i % 3 === 0 ? 3 : 0 });
+        this.blast(w.x, w.y, w.z, 0, 0, 0, team, s, { chunks: 12, streamers: i % 3 === 0 ? 3 : 0 });
         this.hooks.shake(w.x, w.y, w.z, 0.3 + 0.3 * (i / N), 900);
       });
     }
@@ -329,13 +325,10 @@ export class Effects {
     this.later(5.1, () => {
       const c = at(new THREE.Vector3(0, 0, BREAK_Z));
       this.fleet.breakCapital(v);
-      const axis = new THREE.Vector3(0.12, 0.2, 1).applyQuaternion(v.root.quaternion).normalize();
       const p = this.particles;
       p.spawn(FLASH, c.x, c.y, c.z, 0, 0, 0, 0, 0.55, 620, 1050, 46, 34, 23, 1);
       p.spawn(GLOW, c.x, c.y, c.z, 0, 0, 0, 0, 2.2, 380, 700, 2.4, 1.1, 0.42, 1);
-      this.blast(c.x, c.y, c.z, 0, 0, 0, team, 9, { ring: false, streamers: 16, chunks: 70 });
-      p.spawn(RING, c.x, c.y, c.z, axis.x, axis.y, axis.z, 0.05, 3.0, 60, 1700, 5, 3.2, 1.9, 1);
-      p.spawn(RING, c.x, c.y, c.z, axis.x, axis.y, axis.z, 0.30, 2.6, 40, 950, 2.4, 1.2, 0.6, 1);
+      this.blast(c.x, c.y, c.z, 0, 0, 0, team, 9, { streamers: 16, chunks: 70 });
       // Fire thrown out in the plane of the break.
       for (let i = this.count(46); i > 0; i--) {
         const a = Math.random() * TAU;
@@ -366,9 +359,19 @@ export class Effects {
       const half = v.halves[i % 2];
       if (!half || !v.broken) return;
       const w = new THREE.Vector3((Math.random() - 0.5) * 110, (Math.random() - 0.5) * 80, i % 2 ? 130 + Math.random() * 150 : -60 - Math.random() * 240).applyQuaternion(half.root.quaternion).add(half.root.position);
-      this.blast(w.x, w.y, w.z, 0, 0, 0, team, 2.2 + Math.random() * 2, { ring: false, streamers: 3, chunks: 14 });
+      this.blast(w.x, w.y, w.z, 0, 0, 0, team, 2.2 + Math.random() * 2, { streamers: 3, chunks: 14 });
       this.hooks.shake(w.x, w.y, w.z, 0.4, 1200);
     });
+  }
+
+  /** Hull on rock or metal: a spray of sparks, and a short knock for the pilot who did it. */
+  private onScrape(local: boolean, x: number, y: number, z: number, speed: number): void {
+    const hard = Math.min(1, speed / 90);
+    this.sparks(x, y, z, 0, 0, 0, 10 + 34 * hard, 40 + 40 * hard, 0.12);
+    this.particles.spawn(FLASH, x, y, z, 0, 0, 0, 0, 0.07, 2 + 4 * hard, 4 + 6 * hard, 12, 7, 3, 1);
+    if (!local) return;
+    this.hooks.hurt(0.6 * hard);
+    this.hooks.shake(x, y, z, 0.38 + 0.4 * hard, 160);
   }
 
   private onEvade(id: number, dir: -1 | 1): void {
@@ -383,7 +386,7 @@ export class Effects {
     for (let i = 0; i < 5; i++) {
       const k = 18 + i * 9;
       this.w.copy(this.v).setLength(k);
-      this.particles.spawn(PLASMA, v.root.position.x + this.v.x, v.root.position.y + this.v.y, v.root.position.z + this.v.z, v.velocity.x + this.w.x, v.velocity.y + this.w.y, v.velocity.z + this.w.z, i * 0.02, 0.18, 0.6, 2.6, c.r * 2 + 0.3, c.g * 2 + 0.3, c.b * 2 + 0.3, 1, 1, 0, 2);
+      this.particles.spawn(PLASMA, v.root.position.x + this.v.x, v.root.position.y + this.v.y, v.root.position.z + this.v.z, v.velocity.x + this.w.x, v.velocity.y + this.w.y, v.velocity.z + this.w.z, i * 0.02, 0.12, 0.4, 1.7, c.r * 0.9 + 0.3, c.g * 0.9 + 0.3, c.b * 0.9 + 0.3, 0.6, 1, 0, 2);
     }
   }
 
@@ -458,11 +461,8 @@ export class Effects {
         const c = TEAM_HDR[v.team];
         for (const e of v.model.engines) {
           this.v.copy(e).applyQuaternion(v.root.quaternion).add(v.root.position);
-          this.particles.spawn(FLASH, this.v.x, this.v.y, this.v.z, v.velocity.x, v.velocity.y, v.velocity.z, 0, 0.16, 4, 8, c.r * 14 + 2, c.g * 14 + 2, c.b * 14 + 2, 1);
+          this.particles.spawn(FLASH, this.v.x, this.v.y, this.v.z, v.velocity.x, v.velocity.y, v.velocity.z, 0, 0.12, 1.6, 4, c.r * 6 + 1, c.g * 6 + 1, c.b * 6 + 1, 1);
         }
-        this.w.set(0, 0, 1).applyQuaternion(v.root.quaternion);
-        this.v.copy(v.root.position).addScaledVector(this.w, SHIP_SIZE[v.cls].length * 0.6);
-        this.particles.spawn(RING, this.v.x, this.v.y, this.v.z, this.w.x, this.w.y, this.w.z, 0, 0.4, 1.5, 15, c.r * 1.6 + 0.3, c.g * 1.6 + 0.3, c.b * 1.6 + 0.3, 1);
       }
       v.boosting = s.boosting;
     }
@@ -472,9 +472,12 @@ export class Effects {
     const c = TEAM_HDR[v.team];
     const q = v.root.quaternion;
     const o = v.root.position;
-    const gain = v.boosting ? 1.7 : 0.16 + 0.34 * v.throttle;
-    const life = v.boosting ? 0.75 : 0.14 + 0.18 * v.throttle;
-    const width = (v.boosting ? 0.85 : 0.5) * (v.cls === 'bomber' ? 1.4 : 1);
+    // Ease between cruise and boost, or the ribbon shows a step where the burn began.
+    v.burn += ((v.boosting ? 1 : 0) - v.burn) * (1 - Math.exp(-5 * dt));
+    const cruise = 1 - v.burn;
+    const gain = 0.42 * v.burn + (0.16 + 0.34 * v.throttle) * cruise;
+    const life = 0.24 * v.burn + (0.14 + 0.18 * v.throttle) * cruise;
+    const width = (0.40 - 0.04 * v.burn) * (v.cls === 'bomber' ? 1.4 : 1);
     for (let i = 0; i < v.trails.length; i++) {
       this.v.copy(v.model.engines[i]!).applyQuaternion(q).add(o);
       this.ribbons.extend(v.trails[i]!, EXHAUST, this.v.x, this.v.y, this.v.z, width, c.r * gain, c.g * gain, c.b * gain, life, 1.6);
@@ -485,7 +488,7 @@ export class Effects {
       const tip = SHIP_SIZE[v.cls].shell.x * 0.72;
       for (let i = 0; i < 2; i++) {
         this.v.set(i ? tip : -tip, 0, 2).applyQuaternion(q).add(o);
-        this.ribbons.extend(v.tips[i]!, VAPOUR, this.v.x, this.v.y, this.v.z, 0.17, p.r * 1.1, p.g * 1.1, p.b * 1.1, 0.7, 1.2);
+        this.ribbons.extend(v.tips[i]!, VAPOUR, this.v.x, this.v.y, this.v.z, 0.07, p.r * 0.42, p.g * 0.42, p.b * 0.42, 0.45, 1.2);
       }
     }
     if (v.hullFrac < 0.42) {

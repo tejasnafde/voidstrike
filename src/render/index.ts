@@ -10,7 +10,8 @@ import { createHangar, type Hangar } from './hangar';
 import { createPlating, type Plating } from './materials';
 import { bakeNoise } from './noise';
 import { createMoon, type Moon } from './moon';
-import { HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
+import { createFlotsam, type Flotsam } from './flotsam';
+import { FILL_COLOR, FILL_DIR, HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
 import { type FrameLook, Post } from './post';
 import { QUALITY, type Quality } from './quality';
 import { buildCapitalModel, buildShipModel } from './ships';
@@ -51,6 +52,7 @@ interface World {
   station: Station;
   asteroids: Asteroids;
   dust: Dust;
+  flotsam: Flotsam;
   sun: THREE.DirectionalLight;
   fleet: Fleet;
   effects: Effects;
@@ -104,6 +106,9 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     const station = createStation(plating);
     const asteroids = createAsteroids(moon.detail, q);
     const dust = createDust(noise.texture, q);
+    const flotsam = createFlotsam(q);
+    const rim = new THREE.DirectionalLight(FILL_COLOR, 1.9);
+    rim.position.copy(FILL_DIR);
     const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
     if (q.shadowMap > 0) {
       sun.castShadow = true;
@@ -123,16 +128,16 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       hurt: (a) => { look.hurt = Math.min(1, look.hurt + a); },
       dazzle: (a) => { dazzle = a; },
     }, q);
-    scene.add(backdrop.object, moon.object, station.object, asteroids.object, dust.object, sun, sun.target, fleet.object, effects.object);
+    scene.add(backdrop.object, moon.object, station.object, asteroids.object, dust.object, flotsam.object, rim, sun, sun.target, fleet.object, effects.object);
     const post = new Post(gl, q);
-    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, sun, fleet, effects, post, plating, noise, hangar: null };
+    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, flotsam, sun, fleet, effects, post, plating, noise, hangar: null };
     size(made);
     return made;
   }
 
   function drop(x: World): void {
     x.hangar?.dispose();
-    x.backdrop.dispose(); x.moon.dispose(); x.station.dispose(); x.asteroids.dispose(); x.dust.dispose();
+    x.backdrop.dispose(); x.moon.dispose(); x.station.dispose(); x.asteroids.dispose(); x.dust.dispose(); x.flotsam.dispose();
     x.sun.dispose(); x.fleet.dispose(); x.effects.dispose(); x.post.dispose(); x.plating.dispose(); x.noise.dispose();
   }
 
@@ -254,7 +259,6 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       }
       lastTick = state.tick;
       x.fleet.sync(state, dtSec);
-      for (const e of events) if (e.type === 'evade' && e.shipId === localShipId) rig.evade();
       x.effects.consume(events, localShipId);
       rig.update(state, localShipId, dtSec);
       camera = rig.camera;
@@ -266,6 +270,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       x.asteroids.update(camera, look.time);
       x.station.update(look.time);
       x.dust.update(camera, rig.velocity, px);
+      x.flotsam.update(camera, look.time);
       placeShadow(x);
       look.speed = photo ? 0 : rig.rush;
       look.fade = photo ? 0 : rig.dead;

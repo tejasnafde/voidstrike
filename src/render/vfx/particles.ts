@@ -6,7 +6,6 @@ export const FLASH = 0;
 export const FIRE = 1;
 export const SMOKE = 2;
 export const SPARK = 3;
-export const RING = 4;
 export const GLOW = 5;
 export const PLASMA = 6;
 
@@ -14,7 +13,7 @@ const STRIDE = 20;
 
 const VERT = /* glsl */ `
 in vec4 aPos;   // xyz, birth
-in vec4 aVel;   // xyz (ring: plane normal), life
+in vec4 aVel;   // xyz, life
 in vec4 aSize;  // start, end, rotation, spin
 in vec4 aColor; // rgb gain, opacity
 in vec4 aMisc;  // kind, drag, seed, stretch
@@ -25,11 +24,9 @@ void main(){
   if (age < 0. || t >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
   int kind = int(aMisc.x + .5);
   vec3 p = aPos.xyz;
-  if (kind != ${RING}) {
-    float k = aMisc.y;
-    p += aVel.xyz * (k > .001 ? (1. - exp(-k * age)) / k : age);
-  }
-  float grow = kind == ${RING} ? 1. - pow(1. - t, 2.4) : 1. - pow(1. - t, 3.);
+  float k = aMisc.y;
+  p += aVel.xyz * (k > .001 ? (1. - exp(-k * age)) / k : age);
+  float grow = 1. - pow(1. - t, 3.);
   float size = mix(aSize.x, aSize.y, grow);
   vec3 c = (viewMatrix * vec4(p, 1.)).xyz;
   float s = sin(aSize.z + aSize.w * age), o = cos(aSize.z + aSize.w * age);
@@ -44,10 +41,6 @@ void main(){
     gain = size / w;
     ay *= max(w, speed * aMisc.w * min(age * 14., 1.)); ax *= w;
     c -= ay * .9;
-  } else if (kind == ${RING}) {
-    vec3 n = normalize(mat3(viewMatrix) * aVel.xyz);
-    ax = normalize(abs(n.y) < .95 ? cross(vec3(0,1,0), n) : vec3(1,0,0)); ay = cross(n, ax);
-    ax *= size; ay *= size;
   } else {
     // Face the eye, not the screen plane, so big puffs do not shear at the edges.
     vec3 f = normalize(-c); vec3 r = normalize(cross(vec3(0,1,0), f)); vec3 u = cross(f, r);
@@ -66,7 +59,7 @@ in vec2 vQ; in vec4 vColor; in vec4 vM; flat in int vKind; in vec3 vR; in vec3 v
 layout(location = 0) out vec4 outColor;
 uniform sampler2D uNoise; uniform vec3 uSunView; uniform vec3 uSunColor;
 // Burning fuel by temperature 0..1: soot red, orange, straw, white.
-vec3 burn(float t){ return vec3(1., .30, .055) * pow(t, 1.5) * 3.2 + vec3(1., .62, .25) * pow(t, 4.) * 9. + vec3(.9, .95, 1.) * pow(t, 10.) * 16.; }
+vec3 burn(float t){ return vec3(1., .22, .025) * pow(t, 1.6) * 2.1 + vec3(1., .46, .10) * pow(t, 4.) * 4.2 + vec3(1., .85, .62) * pow(t, 11.) * 9.; }
 void main(){
   float t = clamp(vM.x, 0., 1.), seed = vM.z;
   float r = length(vQ);
@@ -84,14 +77,6 @@ void main(){
     vec3 c = mix(vec3(1., .22, .04), vColor.rgb, cool * cool);
     float flick = .65 + .35 * sin(vM.y * 60. + seed * 90.);
     outColor = vec4(c * e * e * cool * flick * vColor.a, 0.);
-  } else if (vKind == ${RING}) {
-    vec4 n = texture(uNoise, vec2(atan(vQ.y, vQ.x) / 6.2831853 * 2. + seed, seed + t * .1));
-    float edge = .93 - .05 * n.z;
-    float w = mix(.035, .16, t);
-    float x = (r - edge) / w;
-    float band = x > 0. ? exp(-x * x * 9.) : exp(x * 2.1);
-    band *= smoothstep(1., .97, r);
-    outColor = vec4(vColor.rgb * band * (.35 + 1.1 * n.y) * pow(1. - t, 1.8), 0.);
   } else {
     vec2 uv = vQ * .21 + vec2(seed, seed * 1.7);
     vec4 a = texture(uNoise, uv + vec2(t * .04, 0.));
@@ -144,7 +129,7 @@ export class Particles {
     this.mesh.renderOrder = 20;
   }
 
-  /** All numbers, so a call allocates nothing. For RING, v is the plane normal. */
+  /** All numbers, so a call allocates nothing. */
   spawn(
     kind: number, x: number, y: number, z: number, vx: number, vy: number, vz: number,
     delay: number, life: number, size0: number, size1: number,

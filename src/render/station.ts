@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Builder, hullMaterial, type Plating } from './materials';
+import { Builder, createStencils, createWindows, hullMaterial, type Plating, STENCILS } from './materials';
 import type { ArcCollider, BoxCollider, CapsuleCollider } from '../shared/map';
 import { rng, WORLD } from './worldMap';
 
@@ -7,6 +7,10 @@ import { rng, WORLD } from './worldMap';
 // enough that its plating has peeled off the frames; a few circuits still run.
 
 const SIDES = 10;
+/** Sides of the ring that carry the service trenches. */
+const TRENCH = new Set([2, 7]);
+/** Place across the trench, radius, BONE tone and gain of each pipe. */
+const PIPES = [[0.30, 1.5, 0, 0.75], [0.40, 0.8, 2, 1.1], [0.47, 0.8, 3, 1.2], [0.66, 2.1, 1, 0.8]] as const;
 
 export interface Station {
   object: THREE.Group;
@@ -14,9 +18,10 @@ export interface Station {
   dispose(): void;
 }
 
-const BONE = [new THREE.Color(0.42, 0.385, 0.33), new THREE.Color(0.32, 0.30, 0.265), new THREE.Color(0.215, 0.128, 0.078), new THREE.Color(0.17, 0.185, 0.17)];
+const BONE = [new THREE.Color(0.47, 0.46, 0.435), new THREE.Color(0.27, 0.275, 0.28), new THREE.Color(0.27, 0.125, 0.062), new THREE.Color(0.14, 0.165, 0.17)];
 const STEEL = new THREE.Color(0.10, 0.094, 0.086);
 const WARM = new THREE.Color(5.5, 2.9, 1.1);
+const RED = new THREE.Color(9, 0.7, 0.25);
 const COLD = new THREE.Color(1.6, 2.6, 2.7);
 
 export function createStation(plating: Plating): Station {
@@ -24,25 +29,38 @@ export function createStation(plating: Plating): Station {
   const r = rng(31337);
   const object = new THREE.Group();
   object.position.set(center[0], center[1], center[2]);
-  const shell = hullMaterial(plating, { metalness: 0.4, bump: 2.2 });
+  const shell = hullMaterial(plating, { metalness: 0.7, roughness: 0.74, bump: 2.6 });
   const lamp = new THREE.MeshBasicMaterial({ vertexColors: true });
   // Interiors never see the sun, so their lamp light is baked into vertex colours.
   const inside = new THREE.MeshBasicMaterial({ vertexColors: true, map: plating.map });
+  const cabins = createWindows();
+  const stencils = createStencils();
+  /** Obstruction lights: they blink together, slowly. */
+  const beacon = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const beacons = new Builder();
+  const marks: { p: THREE.Vector3[]; cell: number }[] = [];
   const geometries: THREE.BufferGeometry[] = [];
 
-  const add = (hull: Builder, lights: Builder, lined?: Builder): void => {
-    for (const [b, m] of [[hull, shell], [lights, lamp], [lined, inside]] as const) {
+  const add = (hull: Builder, lights: Builder, windows?: Builder, lined?: Builder): void => {
+    for (const [b, m] of [[hull, shell], [lights, lamp], [windows, cabins.material], [lined, inside]] as const) {
       if (!b || b.empty) continue;
       const g = b.build();
       geometries.push(g);
       const mesh = new THREE.Mesh(g, m);
-      mesh.castShadow = mesh.receiveShadow = m === shell;
+      mesh.castShadow = m === shell;
+      mesh.receiveShadow = m === shell || m === cabins.material;
       object.add(mesh);
     }
   };
   const paint = (b: Builder): void => {
     const k = r();
-    b.color.copy(BONE[k < 0.72 ? 0 : k < 0.95 ? 1 : k < 0.975 ? 3 : 2]!).multiplyScalar(0.80 + r() * 0.26);
+    b.color.copy(BONE[k < 0.72 ? 0 : k < 0.95 ? 1 : k < 0.975 ? 3 : 2]!).multiplyScalar(0.86 + r() * 0.16);
+  };
+  /** Power reaching a stretch of cabins: most of the ring is dark, a few circuits still run. */
+  const power = (w: Builder): void => {
+    const k = r();
+    const v = k < 0.34 ? 0.015 : k < 0.6 ? 0.25 + r() * 0.3 : 0.7 + r() * 0.6;
+    w.color.setRGB(v, v, v);
   };
 
   function buildArc(c: ArcCollider): void {
@@ -62,9 +80,12 @@ export function createStation(plating: Plating): Station {
     const da = c.sweep / n;
     const gap = 1.1 / R;
     const CHUNK = 14;
+    const tone: THREE.Color[] = [];
+    const decks: boolean[] = [];
     for (let first = 0; first < n; first += CHUNK) {
       const b = new Builder();
       const l = new Builder();
+      const w = new Builder();
       const n1 = new Builder();
       n1.far = new THREE.Color();
       const last = Math.min(n, first + CHUNK);
@@ -74,41 +95,97 @@ export function createStation(plating: Plating): Station {
         // Damage grows towards the torn ends.
         const toEnd = Math.min(i, n - 1 - i);
         const torn = toEnd < 3 ? 0.62 - toEnd * 0.17 : 0.055;
-        const band = r() < 0.05;
+        // Paint and purpose change by sector, not by plate, so the ring reads as built, not tiled.
+        if (i % 7 === 0 || i === first) for (let k = 0; k < SIDES; k++) {
+          const p = r();
+          tone[k] = (p < 0.62 ? BONE[0]! : p < 0.90 ? BONE[1]! : p < 0.95 ? BONE[3]! : BONE[2]!).clone().multiplyScalar(0.86 + r() * 0.2);
+          decks[k] = !hollow && !TRENCH.has(k) && r() < 0.42;
+        }
         for (let k = 0; k < SIDES; k++) {
           // Under-structure, always there: this is what the collider is.
           b.color.copy(STEEL).multiplyScalar(0.75 + r() * 0.3);
           b.quad(at(a0, k, T - 6), at(a1, k, T - 6), at(a1, k + 1, T - 6), at(a0, k + 1, T - 6), r(), r());
-          if (r() > torn) {
-            paint(b);
-            if (band) b.color.copy(BONE[2]!);
-            const q = T + 1 + (r() < 0.26 ? 2.4 : 0);
-            const split = r() < 0.35 ? 0.5 : 1;
-            for (let h = 0; h < 1; h += split) {
-              const s0 = a0 + gap + (da - gap * 2) * h;
-              const s1 = a0 + gap + (da - gap * 2) * (h + split) - (split < 1 ? gap : 0);
-              const [p0, p1, p2, p3] = [at(s0, k + 0.02, q), at(s1, k + 0.02, q), at(s1, k + 0.98, q), at(s0, k + 0.98, q)];
+          if (TRENCH.has(k) && toEnd > 1) {
+            // Service trench: two walls, and pipes and conduit running the whole way round.
+            b.color.copy(tone[k]!).multiplyScalar(0.9);
+            for (const [e0, e1] of [[0.02, 0.2], [0.8, 0.98]] as const) b.quad(at(a0, k + e0, T + 1), at(a1, k + e0, T + 1), at(a1, k + e1, T + 1), at(a0, k + e1, T + 1), r(), r());
+            b.color.copy(STEEL).multiplyScalar(1.3);
+            b.quad(at(a0, k + 0.2, T + 1), at(a1, k + 0.2, T + 1), at(a1, k + 0.2, T - 6), at(a0, k + 0.2, T - 6));
+            b.quad(at(a0, k + 0.8, T - 6), at(a1, k + 0.8, T - 6), at(a1, k + 0.8, T + 1), at(a0, k + 0.8, T + 1));
+            PIPES.forEach(([kk, rad, c0, gain]) => {
+              b.color.copy(BONE[c0]!).multiplyScalar(gain);
+              b.rod(at(a0, k + kk, T - 5 + rad), at(a1, k + kk, T - 5 + rad), rad, 6);
+            });
+            for (let j = 0; j < 4; j++) {
+              // Pipe clamps and junction boxes, a couple of metres each.
+              const m = a0 + da * ((j + 0.5) / 4);
+              b.color.copy(j % 2 ? STEEL : BONE[1]!).multiplyScalar(1.1);
+              const kk = 0.24 + r() * 0.44;
+              const [m0, m1] = [m - 1.6 / R, m + (1 + r() * 4) / R];
+              const kq = kk + 0.10 + r() * 0.06;
+              const top = T - 1.6 + r() * 1.6;
+              b.quad(at(m0, kk, top), at(m1, kk, top), at(m1, kq, top), at(m0, kq, top), r(), r());
+              b.quad(at(m0, kk, T - 6), at(m0, kk, top), at(m0, kq, top), at(m0, kq, T - 6));
+              b.quad(at(m1, kk, top), at(m1, kk, T - 6), at(m1, kq, T - 6), at(m1, kq, top));
+              if (r() < 0.16) { l.color.copy(WARM).multiplyScalar(0.7); l.quad(at(m0, kk, top + 0.2), at(m0 + 0.7 / R, kk, top + 0.2), at(m0 + 0.7 / R, kk + 0.02, top + 0.2), at(m0, kk + 0.02, top + 0.2)); }
+            }
+          } else if (r() > torn) {
+            b.color.copy(tone[k]!).multiplyScalar(0.96 + r() * 0.08);
+            const q = T + 1 + (r() < 0.2 ? 1.6 : 0);
+            const wide = decks[k]! && toEnd > 2;
+            // A plate, or two strips of plate with decks of cabins set back between them.
+            for (const [k0, k1] of wide ? [[0.02, 0.17], [0.83, 0.98]] as const : [[0.02, 0.98]] as const) {
+              const [s0, s1] = [a0 + gap * 0.6, a1 - gap * 0.6];
+              const [p0, p1, p2, p3] = [at(s0, k + k0, q), at(s1, k + k0, q), at(s1, k + k1, q), at(s0, k + k1, q)];
               b.quad(p0, p1, p2, p3, r(), r());
               // Plate edges, so peeled plating shows its thickness.
-              b.quad(at(s0, k + 0.02, q - 4), p0, p3, at(s0, k + 0.98, q - 4));
-              b.quad(p1, at(s1, k + 0.02, q - 4), at(s1, k + 0.98, q - 4), p2);
+              b.quad(at(s0, k + k0, q - 4), p0, p3, at(s0, k + k1, q - 4));
+              b.quad(p1, at(s1, k + k0, q - 4), at(s1, k + k1, q - 4), p2);
+              if (wide) {
+                b.quad(at(s0, k + k0, q - 4), at(s1, k + k0, q - 4), p1, p0);
+                b.quad(p3, p2, at(s1, k + k1, q - 4), at(s0, k + k1, q - 4));
+              }
+            }
+            if (wide) {
+              power(w);
+              w.quad(at(a0, k + 0.17, T - 2), at(a1, k + 0.17, T - 2), at(a1, k + 0.83, T - 2), at(a0, k + 0.83, T - 2), Math.floor(r() * 32) / 32, Math.floor(r() * 16) / 16);
+              b.color.copy(tone[k]!).multiplyScalar(0.7);
+              // Mullions between the bays.
+              for (let j = 0; j < 4; j++) {
+                const m = a0 + (da * (j + 0.5)) / 4;
+                b.quad(at(m - 0.5 / R, k + 0.17, T), at(m + 0.5 / R, k + 0.17, T), at(m + 0.5 / R, k + 0.83, T), at(m - 0.5 / R, k + 0.83, T));
+              }
+            } else if (r() < 0.06 && toEnd > 3) {
+              marks.push({ cell: Math.floor(r() * STENCILS.length), p: [at(a0 + da * 0.12, k + 0.68, q + 0.15), at(a0 + da * 0.88, k + 0.68, q + 0.15), at(a0 + da * 0.88, k + 0.40, q + 0.15), at(a0 + da * 0.12, k + 0.40, q + 0.15)] });
             }
           } else if (r() < 0.6) {
             b.color.copy(STEEL).multiplyScalar(1.8);
             b.rod(at(a0, k, T - 3), at(a1, k + 1, T - 3), 1.4, 4);
           }
           b.color.copy(STEEL).multiplyScalar(1.5);
-          b.rod(at(a0, k, T), at(a1, k, T), 1.8, 4);
+          b.rod(at(a0, k, T), at(a1, k, T), 1.2, 4);
         }
-        // Frame hoop every step, a heavy one every fourth.
-        const heavy = i % 4 === 0;
+        // Masts on the outer rim, each with an obstruction light: they give the ring its true size.
+        if (i % 5 === 2 && toEnd > 3) {
+          const k = r() < 0.5 ? 0 : 9;
+          const h = 12 + r() * 20;
+          b.color.copy(STEEL).multiplyScalar(1.6);
+          b.rod(at(a0, k, T), at(a0, k, T + h), 0.55, 4);
+          b.rod(at(a0 + 5 / R, k, T), at(a0, k, T + h * 0.6), 0.3, 3);
+          b.rod(at(a0, k, T + h * 0.7), at(a0 + 4 / R, k, T + h * 0.7), 0.25, 3);
+          beacons.color.copy(RED);
+          beacons.frame.setPosition(at(a0, k, T + h + 0.6));
+          beacons.box(0, 0, 0, 1.3, 1.3, 1.3);
+        }
+        // Frame hoop every step, a heavy one every seventh, where the sectors meet.
+        const heavy = i % 7 === 0;
         b.color.copy(heavy ? BONE[1]! : STEEL).multiplyScalar(heavy ? 0.9 : 1.6);
-        const w = (heavy ? 5 : 2) / R;
-        const hq = T + (heavy ? 4 : 2);
+        const hw = (heavy ? 4 : 0.8) / R;
+        const hq = T + (heavy ? 4 : 1.6);
         for (let k = 0; k < SIDES; k++) {
-          b.quad(at(a0 - w, k, hq), at(a0 + w, k, hq), at(a0 + w, k + 1, hq), at(a0 - w, k + 1, hq));
-          b.quad(at(a0 - w, k, T - 5), at(a0 - w, k, hq), at(a0 - w, k + 1, hq), at(a0 - w, k + 1, T - 5));
-          b.quad(at(a0 + w, k, hq), at(a0 + w, k, T - 5), at(a0 + w, k + 1, T - 5), at(a0 + w, k + 1, hq));
+          b.quad(at(a0 - hw, k, hq), at(a0 + hw, k, hq), at(a0 + hw, k + 1, hq), at(a0 - hw, k + 1, hq));
+          b.quad(at(a0 - hw, k, T - 5), at(a0 - hw, k, hq), at(a0 - hw, k + 1, hq), at(a0 - hw, k + 1, T - 5));
+          b.quad(at(a0 + hw, k, hq), at(a0 + hw, k, T - 5), at(a0 + hw, k + 1, T - 5), at(a0 + hw, k + 1, hq));
         }
         if (hollow) {
           const q = (c.inner + 7) * poly;
@@ -158,15 +235,6 @@ export function createStation(plating: Plating): Station {
           if (r() < 0.5) { b.color.copy(STEEL).multiplyScalar(1.4); b.box(h + 1, sy * 0.1, 0, 2.4, sy * 0.5, sz * 0.6); }
           b.frame.identity();
         }
-        if (!hollow && r() < 0.30) for (let j = 0; j < 9; j++) if (r() < 0.55) {
-          // Port lights that still draw power.
-          const k = [1.5, 2.5, 6.5, 7.5][Math.floor(r() * 4)]!;
-          l.color.copy(r() < 0.8 ? WARM : COLD).multiplyScalar(0.12 + r() * 0.35);
-          const m = a0 + da * (0.1 + 0.09 * j);
-          const hw = 0.9 / R;
-          const q = T * 0.955 + 3.6;
-          l.quad(at(m - hw, k - 0.012, q), at(m + hw, k - 0.012, q), at(m + hw, k + 0.012, q), at(m - hw, k + 0.012, q));
-        }
       }
       // Torn ends: a bulkhead (or the open tunnel's lip) and bent longerons.
       for (const end of [0, 1]) {
@@ -188,16 +256,18 @@ export function createStation(plating: Plating): Station {
           }
         }
       }
-      add(b, l, n1);
+      add(b, l, w, n1);
     }
   }
 
   function buildModule(c: BoxCollider): void {
     const b = new Builder();
     const l = new Builder();
+    const w = new Builder();
     const [hx, hy, hz] = c.half;
     b.frame.compose(new THREE.Vector3(...c.pos), new THREE.Quaternion(...c.rot), new THREE.Vector3(1, 1, 1));
     l.frame.copy(b.frame);
+    w.frame.copy(b.frame);
     // Stacked decks with set-backs instead of one box.
     const decks = 4;
     for (let i = 0; i < decks; i++) {
@@ -207,9 +277,20 @@ export function createStation(plating: Plating): Station {
       b.box(-hx * 0.06, y, 0, hx * 1.9 * inset, (hy * 2) / decks - 3, hz * 2 * inset);
       b.color.copy(STEEL);
       b.box(-hx * 0.06, y + hy / decks, 0, hx * 1.7, 4, hz * 1.8);
-      for (let w = 0; w < 18; w++) if (r() < 0.32) {
-        l.color.copy(r() < 0.8 ? WARM : COLD).multiplyScalar(0.12 + r() * 0.42);
-        l.box(hx * (0.95 * inset - 0.06) + 0.2, y + (Math.floor(r() * 2) - 0.5) * 9, (w / 17 - 0.5) * hz * 1.8 * inset, 0.5, 1.8, 2.8);
+      // Cabin decks on the three open faces of every storey.
+      const yh = hy / decks - 6;
+      const face = (p: [number, number, number][]): void => {
+        power(w);
+        const q = p.map((x) => new THREE.Vector3(...x));
+        w.quad(q[0]!, q[1]!, q[2]!, q[3]!, Math.floor(r() * 32) / 32, Math.floor(r() * 16) / 16);
+      };
+      const fx = hx * (0.95 * inset - 0.06) + 0.25;
+      const bx = hx * (-0.95 * inset - 0.06);
+      const fz = hz * inset + 0.25;
+      if (yh > 1) {
+        if (r() < 0.8) face([[fx, y - yh, fz * 0.86], [fx, y - yh, -fz * 0.86], [fx, y + yh, -fz * 0.86], [fx, y + yh, fz * 0.86]]);
+        if (r() < 0.6) face([[bx * 0.8, y - yh, fz], [fx * 0.86, y - yh, fz], [fx * 0.86, y + yh, fz], [bx * 0.8, y + yh, fz]]);
+        if (r() < 0.6) face([[fx * 0.86, y - yh, -fz], [bx * 0.8, y - yh, -fz], [bx * 0.8, y + yh, -fz], [fx * 0.86, y + yh, -fz]]);
       }
     }
     for (let i = 0; i < 46; i++) {
@@ -222,7 +303,10 @@ export function createStation(plating: Plating): Station {
     // The stalk that carries it.
     b.color.copy(STEEL).multiplyScalar(1.3);
     b.box(-hx - 5, 0, 0, 22, hy * 0.9, hz * 0.8);
-    add(b, l);
+    beacons.frame.copy(b.frame);
+    beacons.color.copy(RED);
+    for (const z of [-1, 1]) beacons.box(hx * 0.8, hy + 4, z * hz * 0.8, 1.4, 1.4, 1.4);
+    add(b, l, w);
   }
 
   function buildSpoke(c: CapsuleCollider): void {
@@ -257,15 +341,21 @@ export function createStation(plating: Plating): Station {
   function buildHub(): void {
     const b = new Builder();
     const l = new Builder();
+    const w = new Builder();
     const bore = new Builder();
     const p = (rad: number, z: number, j: number, sides: number): THREE.Vector3 =>
       new THREE.Vector3(Math.cos((j / sides) * Math.PI * 2) * rad, Math.sin((j / sides) * Math.PI * 2) * rad, z);
     // Surface of revolution, plate by plate; out = 1 faces outward.
     const band = (r0: number, z0: number, r1: number, z1: number, out: 1 | -1, sides = 32, dark = false): void => {
+      // One coat of paint per eighth of a turn, and seams that run on from plate to plate.
+      const uo = r();
+      const vo = r();
+      const arc = (Math.max(r0, r1) * Math.PI * 2) / sides / 48;
       for (let k = 0; k < sides; k++) {
-        if (dark) b.color.copy(STEEL).multiplyScalar(0.9 + r() * 0.8); else paint(b);
+        if (dark) b.color.copy(STEEL).multiplyScalar(1.2);
+        else if (k % (sides / 8) === 0) paint(b);
         const q = [p(r0, z0, k, sides), p(r0, z0, k + 1, sides), p(r1, z1, k + 1, sides), p(r1, z1, k, sides)] as const;
-        if (out > 0) b.quad(q[0], q[1], q[2], q[3], r(), r()); else b.quad(q[1], q[0], q[3], q[2], r(), r());
+        if (out > 0) b.quad(q[0], q[1], q[2], q[3], uo + k * arc, vo); else b.quad(q[1], q[0], q[3], q[2], uo - k * arc, vo);
       }
     };
     // Central pipe: outer skin in stepped rings, flared mouths, lined bore.
@@ -318,15 +408,48 @@ export function createStation(plating: Plating): Station {
       else { b.frame.makeRotationZ(a).setPosition(Math.cos(a) * (231 + h / 2), Math.sin(a) * (231 + h / 2), s * (46 + r() * 32)); b.box(0, 0, 0, h, 6 + r() * 26, 5 + r() * 14); }
     }
     b.frame.identity();
-    for (let k = 0; k < 120; k++) if (r() < 0.4) {
-      const a = (k / 120) * Math.PI * 2;
-      const z = (Math.floor(r() * 4) - 1.5) * 14;
-      l.color.copy(WARM).multiplyScalar(0.12 + r() * 0.4);
-      l.frame.makeRotationZ(a).setPosition(Math.cos(a) * 240.4, Math.sin(a) * 240.4, z);
-      l.box(0, 0, 0, 1.2, 4, 1.8);
+    // Ribs over the drum faces and hoops round the pipe: frames first, plating second.
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const big = k % 3 === 0;
+      for (const z of [-1, 1]) {
+        b.frame.makeRotationZ(a).setPosition(Math.cos(a) * 192, Math.sin(a) * 192, z * 91);
+        b.color.copy(big ? BONE[0]! : STEEL).multiplyScalar(big ? 0.8 : 1.5);
+        b.box(0, 0, 0, 84, big ? 7 : 2.4, big ? 11 : 5);
+        if (big) { b.color.copy(STEEL).multiplyScalar(1.4); b.box(38, 0, z * -4, 14, 13, 18); }
+      }
+      b.frame.makeRotationZ(a).setPosition(Math.cos(a) * 241, Math.sin(a) * 241, 0);
+      b.color.copy(STEEL).multiplyScalar(1.5);
+      b.box(0, 0, 0, big ? 9 : 4, big ? 6 : 2, 78);
+      b.frame.makeRotationZ(a).setPosition(Math.cos(a) * 140, Math.sin(a) * 140, 0);
+      for (const z of [-1, 1]) b.box(0, 0, z * 165, big ? 9 : 4, big ? 4 : 1.4, 62);
     }
-    l.frame.identity();
-    add(b, l, bore);
+    b.frame.identity();
+    for (const [rad, z, h] of [[205, 92, 3], [176, 92, 3], [160, 92, 5], [242, 0, 4], [152, 110, 4], [152, 238, 4]] as const) for (const s of z ? [-1, 1] : [1]) for (let k = 0; k < 64; k++) {
+      b.color.copy(STEEL).multiplyScalar(1.7);
+      b.rod(p(rad, s * z, k, 64), p(rad, s * z, k + 1, 64), h / 2, 5);
+    }
+    // Two bands of cabins on the drum's rim, and one around each neck of the pipe.
+    const belt = (rad: number, z0: number, z1: number, sides: number): void => {
+      for (let k = 0; k < sides; k++) {
+        if (r() < 0.16) continue;
+        power(w);
+        w.quad(p(rad, z0, k + 0.06, sides), p(rad, z0, k + 0.94, sides), p(rad, z1, k + 0.94, sides), p(rad, z1, k + 0.06, sides), Math.floor(r() * 32) / 32, Math.floor(r() * 16) / 16);
+      }
+    };
+    belt(240.5, -27, -6, 40);
+    belt(240.5, 6, 27, 40);
+    belt(138.6, 142, 190, 32);
+    belt(138.6, -190, -142, 32);
+    belt(150.6, 212, 224, 32);
+    belt(150.6, -224, -212, 32);
+    beacons.color.copy(RED);
+    for (let k = 0; k < 12; k++) for (const z of [-1, 1]) {
+      const a = (k / 12) * Math.PI * 2;
+      beacons.frame.setPosition(Math.cos(a) * 153, Math.sin(a) * 153, z * 246);
+      beacons.box(0, 0, 0, 1.3, 1.3, 1.3);
+    }
+    add(b, l, w, bore);
   }
 
   for (const part of parts) {
@@ -336,6 +459,27 @@ export function createStation(plating: Plating): Station {
     else if (c.shape === 'box') buildModule(c);
   }
   buildHub();
+  {
+    const g = beacons.build();
+    geometries.push(g);
+    object.add(new THREE.Mesh(g, beacon));
+    const pos: number[] = [];
+    const uv: number[] = [];
+    for (const m of marks) {
+      const u0 = (m.cell % 4) / 4;
+      const v0 = 1 - Math.floor(m.cell / 4) / 2;
+      const t = [[u0, v0], [u0 + 0.25, v0], [u0 + 0.25, v0 - 0.5], [u0, v0 - 0.5]] as const;
+      for (const i of [0, 3, 2, 0, 2, 1]) { pos.push(...m.p[i]!.toArray()); uv.push(...t[i]!); }
+    }
+    const d = new THREE.BufferGeometry();
+    d.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    d.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    d.computeVertexNormals();
+    geometries.push(d);
+    const mesh = new THREE.Mesh(d, stencils.material);
+    mesh.receiveShadow = true;
+    object.add(mesh);
+  }
 
   return {
     object,
@@ -344,11 +488,16 @@ export function createStation(plating: Plating): Station {
       const f = Math.sin(time * 0.7) > 0.93 ? 0.35 + 0.65 * Math.abs(Math.sin(time * 41) * Math.sin(time * 23)) : 1;
       lamp.color.setScalar(f);
       inside.color.setScalar(f);
+      cabins.material.emissiveIntensity = 2.6 * f;
+      beacon.color.setScalar(0.06 + 1.1 * Math.max(0, Math.sin(time * 2.3)) ** 6);
     },
     dispose() {
       for (const g of geometries) g.dispose();
       shell.dispose();
       lamp.dispose();
+      cabins.dispose();
+      stencils.dispose();
+      beacon.dispose();
       inside.dispose();
     },
   };

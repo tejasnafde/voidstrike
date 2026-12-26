@@ -32,6 +32,7 @@ export class CameraRig {
   private readonly last = new THREE.Vector3();
   private readonly a = new THREE.Vector3();
   private readonly b = new THREE.Vector3();
+  private readonly nose = new THREE.Vector3();
   private readonly m = new THREE.Matrix4();
   private readonly shakeQ = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
@@ -44,7 +45,6 @@ export class CameraRig {
   private trauma = 0;
   private speed = 0;
   private time = 0;
-  private rolling = 0;
   private deathAt = 0;
   private spectateFor = 0;
   private readonly wreck = new THREE.Vector3();
@@ -57,11 +57,6 @@ export class CameraRig {
     this.trauma = Math.min(1, this.trauma + strength * f * f);
   }
 
-  /** The local ship started a dodge roll. */
-  evade(): void {
-    this.rolling = 0.55;
-  }
-
   update(state: WorldState, localId: number | null, dt: number): void {
     this.time += dt;
     let ship: ShipState | null = null;
@@ -72,6 +67,16 @@ export class CameraRig {
 
     this.dead += ((ship && !ship.alive ? 1 : 0) - this.dead) * ease(ship?.alive ? 6 : 1.4, dt);
     this.finish(dt);
+  }
+
+  /** Turn the view after the ship. An evade spins rot through a full circle, so then only the nose counts. */
+  private follow(s: ShipState, rate: number, dt: number): void {
+    if ((s.evadeTime ?? 0) > 0) {
+      this.nose.set(0, 0, -1).applyQuaternion(this.look);
+      this.b.set(0, 0, -1).applyQuaternion(this.shipQ);
+      this.shipQ.setFromUnitVectors(this.nose, this.b).multiply(this.look);
+    }
+    this.look.slerp(this.shipQ, ease(rate, dt));
   }
 
   private cut(): void {
@@ -93,9 +98,7 @@ export class CameraRig {
       this.cut();
     }
     this.wreck.copy(this.a);
-    // A dodge rolls the ship through a full turn; let it spin inside a steadier view.
-    this.rolling -= dt;
-    this.look.slerp(this.shipQ, ease(this.rolling > 0 ? 1.6 : 6.5, dt));
+    this.follow(s, 6.5, dt);
 
     const accel = dt > 0 ? (speed - this.speed) / dt : 0;
     this.speed += (speed - this.speed) * ease(9, dt);
@@ -181,7 +184,7 @@ export class CameraRig {
     }
     const { length } = SHIP_SIZE[target.cls];
     this.shipQ.set(target.rot[0], target.rot[1], target.rot[2], target.rot[3]);
-    this.look.slerp(this.shipQ, ease(1.5, dt));
+    this.follow(target, 1.5, dt);
     const t = SPECTATE_SECONDS - this.spectateFor;
     this.b.set(Math.sin(0.7 + t * 0.09) * length * 2.7, length * (0.55 + t * 0.03), Math.cos(0.7 + t * 0.09) * length * 2.7).applyQuaternion(this.look);
     this.a.set(target.pos[0], target.pos[1], target.pos[2]);

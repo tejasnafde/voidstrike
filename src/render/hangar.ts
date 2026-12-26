@@ -158,11 +158,11 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
     b.rod(V(s * 2.3, 1.0, -2.4), V(s * 1.1, 3.0, -2.0), 0.16, 8); b.rod(V(s * 2.3, 1.0, 3.6), V(s * 1.1, 3.0, 3.2), 0.16, 8);
   }
 
-  const wallMat = hullMaterial(plating, { metalness: 0.3, bump: 0.7 });
+  const wallMat = hullMaterial(plating, { fine: false, metalness: 0.3, bump: 0.7 });
   wallMat.map = plating.map.clone(); wallMat.map.repeat.setScalar(3.2);
   wallMat.bumpMap = plating.bump.clone(); wallMat.bumpMap.repeat.setScalar(3.2);
   wallMat.roughnessMap = null; wallMat.roughness = 0.62;
-  const deckMat = hullMaterial(plating, { metalness: 0.55, roughness: 0.42, bump: 0.25 });
+  const deckMat = hullMaterial(plating, { fine: false, metalness: 0.55, roughness: 0.42, bump: 0.25 });
   deckMat.map = wallMat.map; deckMat.bumpMap = wallMat.bumpMap;
   deckMat.roughnessMap = plating.rough.clone(); deckMat.roughnessMap.repeat.setScalar(1.3); deckMat.roughness = 0.62;
   const lampMat = new THREE.MeshBasicMaterial({ vertexColors: true });

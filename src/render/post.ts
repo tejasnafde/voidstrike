@@ -43,10 +43,13 @@ uniform float uTime, uAspect, uSpeed, uHurt, uFade, uExposure, uBloomGain;
 uniform vec3 uSunScreen; // uv, visibility by facing
 uniform vec4 uShock[3];  // uv, radius, strength
 ${NOISE}
+// ACES filmic (Stephen Hill's fit of the RRT and ODT): linear in, display linear out.
 vec3 curve(vec3 x){
-  // Filmic: firm toe for real blacks, long shoulder so fire keeps its colour.
-  x *= .82;
-  return clamp((x * (2.35 * x + .035)) / (x * (2.28 * x + .62) + .115), 0., 1.);
+  const mat3 IN = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777);
+  const mat3 OUT = mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602);
+  x = IN * x;
+  x = (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081);
+  return clamp(OUT * x, 0., 1.);
 }
 void main(){
   vec2 uv = vUv;
@@ -94,7 +97,7 @@ void main(){
     float spikes = pow(abs(cos(ang * 3. + .35)), 240.) * exp(-sr * 10.) * .7 + pow(abs(cos(ang * 3. + .35)), 30.) * exp(-sr * 26.) * .5;
     col += min(src, vec3(3.)) * uSunScreen.z * vec3(1., .84, .62) * (exp(-sr * 3.4) * .016 + exp(-sr * 12.) * .10 + spikes * .12);
   }
-  col *= uExposure * (1. - .34 * smoothstep(.10, .75, edge));
+  col *= uExposure * 1.85 * (1. - .26 * smoothstep(.12, .75, edge));
   col = curve(col);
   // Split tone: cold in the shadows, warm in the lights.
   float l = dot(col, vec3(.2126, .7152, .0722));

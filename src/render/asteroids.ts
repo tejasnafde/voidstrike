@@ -24,7 +24,8 @@ function sculptNoise(seed: number): (x: number, y: number, z: number) => number 
   };
 }
 
-function rock(shape: number, detail: number): THREE.BufferGeometry {
+/** One of the sculpted rocks, unit radius. */
+export function rock(shape: number, detail: number): THREE.BufferGeometry {
   const r = rng(900 + shape * 17);
   const noise = sculptNoise(shape * 7919 + 13);
   const src = new THREE.IcosahedronGeometry(1, detail);

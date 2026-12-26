@@ -43,13 +43,22 @@ export function createPlating(seed = 5): Plating {
       }
       return;
     }
-    const tone = 188 + (r() - 0.5) * 34 + (r() < 0.035 ? -40 : 0);
+    const tone = 190 + (r() - 0.5) * 24 + (r() < 0.03 ? -22 : 0);
     m.fillStyle = grey(tone); m.fillRect(x, y, w, h);
     const lift = 128 + (r() - 0.5) * 26 + (r() < 0.12 ? -30 : 0);
     b.fillStyle = grey(lift); b.fillRect(x, y, w, h);
     g.fillStyle = grey(132 + r() * 62); g.fillRect(x, y, w, h);
     b.strokeStyle = grey(48); b.lineWidth = big > 150 ? 3 : 2; b.strokeRect(x, y, w, h);
-    m.strokeStyle = 'rgba(40,36,32,0.55)'; m.lineWidth = 1.5; m.strokeRect(x, y, w, h);
+    m.strokeStyle = 'rgba(40,36,32,0.34)'; m.lineWidth = 1.2; m.strokeRect(x, y, w, h);
+    // Paint rubbed through along a few edges, bare metal below.
+    for (let e = 0; e < 4; e++) if (r() < 0.30) {
+      const run = 0.2 + r() * 0.7;
+      const from = r() * (1 - run);
+      m.fillStyle = `rgba(246,242,232,${0.25 + r() * 0.35})`;
+      g.fillStyle = 'rgba(70,70,70,0.7)';
+      const [ex, ey, ew, eh] = e < 2 ? [x + w * from, e ? y + h - 3 : y + 2, w * run, 1.5] : [e === 2 ? x + 2 : x + w - 3, y + h * from, 1.5, h * run];
+      m.fillRect(ex, ey, ew, eh); g.fillRect(ex, ey, ew, eh);
+    }
     if (w > 40 && h > 40 && r() < 0.5) {
       b.fillStyle = grey(lift + 26);
       const step = 12;
@@ -59,7 +68,7 @@ export function createPlating(seed = 5): Plating {
       // Vent slats or a recessed hatch.
       const iw = w * 0.5; const ih = h * 0.5; const ix = x + w * 0.25; const iy = y + h * 0.25;
       b.fillStyle = grey(66); b.fillRect(ix, iy, iw, ih);
-      m.fillStyle = grey(tone * 0.66); m.fillRect(ix, iy, iw, ih);
+      m.fillStyle = grey(tone * 0.82); m.fillRect(ix, iy, iw, ih);
       b.fillStyle = grey(150);
       if (r() < 0.6) for (let k = iy + 3; k < iy + ih - 2; k += 6) b.fillRect(ix + 2, k, iw - 4, 3);
       else b.fillRect(ix + 5, iy + 5, iw - 10, ih - 10);
@@ -95,11 +104,120 @@ export function createPlating(seed = 5): Plating {
   return { map, bump, rough, dispose() { map.dispose(); bump.dispose(); rough.dispose(); } };
 }
 
-export function hullMaterial(p: Plating, opts: { color?: number; metalness?: number; roughness?: number; bump?: number } = {}): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+export function hullMaterial(p: Plating, opts: { color?: number; metalness?: number; roughness?: number; bump?: number; fine?: boolean } = {}): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
     color: opts.color ?? 0xffffff, vertexColors: true, map: p.map, bumpMap: p.bump, bumpScale: opts.bump ?? 1.6,
     roughnessMap: p.rough, roughness: opts.roughness ?? 1, metalness: opts.metalness ?? 0.35,
   });
+  if (opts.fine === false) return m;
+  // The same plating again at two other sizes: small fittings when you skim the
+  // hull, broad weathering when you see all of it.
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        #ifdef USE_MAP
+        vec2 fineUv = vMapUv * 4.37 + .31;
+        float fineK = 1. - smoothstep(.0, .035, max(length(dFdx(vMapUv)), length(dFdy(vMapUv))));
+        float fineT = texture2D(map, fineUv).g;
+        float wash = texture2D(map, vMapUv.yx * .173 + .7).g * .6 + texture2D(map, vMapUv * .061 + .2).g * .4;
+        diffuseColor.rgb *= mix(1., fineT * 1.85, .26 * fineK) * mix(.70, 1.16, smoothstep(.34, .60, wash));
+        #endif`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        #if defined(USE_ROUGHNESSMAP) && defined(USE_MAP)
+          roughnessFactor = clamp(roughnessFactor * mix(1., .55 + texture2D(roughnessMap, fineUv).g * .75, fineK), .16, 1.);
+        #endif`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #if defined(USE_BUMPMAP) && defined(USE_MAP)
+        {
+          float hgt = texture2D(bumpMap, fineUv).x * .34 * fineK;
+          vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+          vec3 c1 = cross(dpy, normal), c2 = cross(normal, dpx);
+          float det = dot(dpx, c1) * faceDirection;
+          normal = normalize(abs(det) * normal - sign(det) * (dFdx(hgt) * c1 + dFdy(hgt) * c2));
+        }
+        #endif`);
+  };
+  return m;
+}
+
+/**
+ * Decks of cabin windows behind dark glass, as emissive light. The vertex colour is
+ * the circuit's power, so one mesh holds lit, dim and dead stretches.
+ */
+export function createWindows(seed = 21): { material: THREE.MeshStandardMaterial; dispose(): void } {
+  const W = 1024;
+  const r = rng(seed);
+  const [ec, e] = canvas(W);
+  e.fillStyle = '#000';
+  e.fillRect(0, 0, W, W);
+  const DECKS = 16;
+  const COLS = 32;
+  const dh = W / DECKS;
+  const cw = W / COLS;
+  for (let d = 0; d < DECKS; d++) {
+    // A deck is one kind of space: cabins, a long gallery, or plant with a few work lights.
+    const kind = r();
+    const density = kind < 0.5 ? 0.34 : kind < 0.75 ? 0.8 : 0.09;
+    let mood = r();
+    for (let c = 0; c < COLS; c++) {
+      if (r() < 0.25) mood = r();
+      if (r() > density) continue;
+      const cold = kind >= 0.5 && kind < 0.75 ? 0.25 : 0.12;
+      const [cr, cg, cb] = mood < cold ? [170, 214, 235] : mood < 0.8 ? [255, 190, 112] : [255, 142, 62];
+      const k = 0.35 + 0.65 * r();
+      const x = c * cw + cw * 0.2;
+      const y = d * dh + dh * 0.32;
+      const w = cw * (kind >= 0.5 && kind < 0.75 ? 0.72 : 0.5);
+      const h = dh * 0.34;
+      const fall = e.createLinearGradient(0, y, 0, y + h);
+      fall.addColorStop(0, `rgb(${cr * k},${cg * k},${cb * k})`);
+      fall.addColorStop(1, `rgb(${cr * k * 0.45},${cg * k * 0.4},${cb * k * 0.35})`);
+      e.fillStyle = fall;
+      e.fillRect(x, y, w, h);
+      // Someone or something standing in the light.
+      if (r() < 0.3) { e.fillStyle = 'rgba(0,0,0,0.75)'; e.fillRect(x + w * r() * 0.7, y + h * 0.35, w * 0.26, h * 0.65); }
+    }
+  }
+  const map = new THREE.CanvasTexture(ec);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const material = new THREE.MeshStandardMaterial({ color: 0x0b0c0d, emissive: 0xffffff, emissiveIntensity: 2.6, emissiveMap: map, roughness: 0.28, metalness: 0.7, vertexColors: true });
+  material.onBeforeCompile = (s) => {
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <color_fragment>', '')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= vColor.rgb;');
+  };
+  return { material, dispose() { map.dispose(); material.dispose(); } };
+}
+
+/** Stencilled sector numbers. Eight cells, four across and two down. */
+export const STENCILS = ['A1 07', 'A1 12', 'B2 03', 'B2 19', 'C3 08', 'C3 14', 'D4 02', 'D4 21'];
+export function createStencils(seed = 9): { material: THREE.MeshStandardMaterial; dispose(): void } {
+  const r = rng(seed);
+  const c = document.createElement('canvas');
+  c.width = 2048;
+  c.height = 256;
+  const g = c.getContext('2d')!;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  STENCILS.forEach((t, i) => {
+    const x = (i % 4) * 512;
+    const y = Math.floor(i / 4) * 128;
+    g.fillStyle = '#fff';
+    g.font = '700 104px "Avenir Next Condensed", "Arial Narrow", Arial, sans-serif';
+    g.fillText(t, x + 286, y + 68, 400);
+    // Warning bars beside the number.
+    for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(x + 14 + k * 18, y + 108); g.lineTo(x + 24 + k * 18, y + 108); g.lineTo(x + 40 + k * 18, y + 24); g.lineTo(x + 30 + k * 18, y + 24); g.fill(); }
+  });
+  // Flaked paint.
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `rgba(0,0,0,${0.3 + r() * 0.7})`; g.fillRect(r() * 2048, r() * 256, 1 + r() * 9, 1 + r() * 3); }
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const material = new THREE.MeshStandardMaterial({ map, color: 0x8f3a18, transparent: true, opacity: 0.86, depthWrite: false, roughness: 0.75, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 });
+  return { material, dispose() { map.dispose(); material.dispose(); } };
 }
 
 /** Rock with triplanar close-up relief, in object space so instances keep their own grain. */
@@ -122,12 +240,18 @@ export function rockMaterial(detail: THREE.Texture): THREE.MeshStandardMaterial 
         vec4 gRock;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 bw = pow(abs(normalize(vObjN)), vec3(4.)); bw /= bw.x + bw.y + bw.z;
-        vec4 r1 = tri(vObj / 70., bw), r2 = tri(vObj / 11., bw);
+        vec4 r0 = tri(vObj / 260. + .3, bw), r1 = tri(vObj / 70., bw), r2 = tri(vObj / 11., bw), r3 = tri(vObj / 2.3, bw);
+        float nearR = 1. - smoothstep(90., 420., length(vViewPosition));
         gRock = r1 * .6 + r2 * .4;
-        diffuseColor.rgb *= .55 + .9 * mix(r1.w, r1.z, .6) * (.6 + .8 * r2.w);`)
+        // Dust in the hollows, bare dark stone on the crowns, and a few iron seams.
+        float hollow = smoothstep(.62, .34, r1.z * .65 + r0.z * .35);
+        diffuseColor.rgb *= (.42 + 1.15 * mix(r1.w, r1.z, .6) * (.6 + .8 * r2.w)) * mix(1., .72 + .56 * r3.z, nearR);
+        diffuseColor.rgb *= vec3(.86, .92, .98) * mix(vec3(.82), vec3(1.16, 1.10, 1.02), hollow);
+        float seam = smoothstep(.035, .0, abs(r0.w - .5 + (r1.z - .5) * .22));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.15, .070, .036) * (.5 + r2.z), seam * .5);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         {
-          float hgt = (r1.z * 3.2 + r2.z * .55);
+          float hgt = r0.z * 9. + r1.z * 4.6 + r2.z * .95 + r3.z * .17 * nearR;
           vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
           vec3 c1 = cross(dpy, normal), c2 = cross(normal, dpx);
           float det = dot(dpx, c1) * faceDirection;
