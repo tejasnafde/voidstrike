@@ -68,6 +68,42 @@ export interface ShipState {
   respawnIn: number;
   kills: number;
   deaths: number;
+
+  // The rest is written by the sim. A client predicts its own ship from it, so a
+  // snapshot of a human ship needs every field down to lastInput. A missing field
+  // counts as its rest value (0, false, none).
+
+  /** Local turn rates in rad/s: x = pitch up, y = yaw left, z = roll left. Handy for banking and camera lag. */
+  angVel?: Vec3;
+  /** Seconds left in an evade roll (counts down from EVADE.time), and its direction. rot already includes the roll. */
+  evadeTime?: number;
+  evadeDir?: -1 | 0 | 1;
+  /** Seconds until the next evade is allowed. */
+  evadeCooldown?: number;
+  /** Boost ran dry: it stays off until the button is released. */
+  boostLock?: boolean;
+  /** Seconds until the next laser shot, and which muzzle fires it. */
+  fireCooldown?: number;
+  muzzle?: number;
+  /** Seconds without firing before the guns start to cool. */
+  coolDelay?: number;
+  /** Guns locked out until they cool down. */
+  overheated?: boolean;
+  missileCooldown?: number;
+  /** Seconds until one missile is restocked. */
+  missileReload?: number;
+  /** Seconds without a hit before the shield regenerates. */
+  shieldDelay?: number;
+  /** Seconds of invulnerability left after a launch. */
+  spawnProtect?: number;
+  /** The last input it flew on: used when no new input arrives, and to detect button edges. */
+  lastInput?: InputCmd;
+
+  /** Class to switch to at the next respawn. */
+  nextCls?: ShipClassId;
+  /** Ship or hardpoint that hit it last and how many seconds ago, to credit crashes under fire. */
+  lastHitBy?: number;
+  lastHitAge?: number;
 }
 
 export type ProjectileKind = 'laser' | 'missile' | 'flak';
@@ -82,6 +118,11 @@ export interface ProjectileState {
   vel: Vec3;
   /** Homing target id, or -1. */
   targetId: number;
+  /** Seconds left before it burns out. */
+  life?: number;
+  damage?: number;
+  /** Damage multiplier against capital ships. */
+  capitalDamage?: number;
 }
 
 export type HardpointKind = 'turret' | 'shieldgen' | 'engine' | 'bridge';
@@ -95,6 +136,8 @@ export interface HardpointState {
   hp: number;
   hpMax: number;
   alive: boolean;
+  /** Turrets: seconds until the next shot. */
+  cooldown?: number;
 }
 
 export interface CapitalState {
@@ -121,6 +164,10 @@ export interface WorldState {
   ships: ShipState[];
   projectiles: ProjectileState[];
   capitals: CapitalState[];
+  /** Host only: random stream, id counter and bot brains. A snapshot without them still resumes; bots just think afresh. */
+  rng?: number;
+  nextProjectileId?: number;
+  bots?: unknown;
 }
 
 /** One-shot things that happened in a tick. Render, audio, HUD and rumble feed on these. */
@@ -128,7 +175,14 @@ export type SimEvent =
   | { type: 'fire'; ownerId: number; kind: ProjectileKind; pos: Vec3; dir: Vec3; team: Team }
   | { type: 'hit'; targetId: number; byId: number; pos: Vec3; onShield: boolean; damage: number }
   | { type: 'explode'; what: 'ship' | 'missile' | 'hardpoint' | 'capital'; id: number; pos: Vec3; team: Team }
+  /** killerId is a ship or a turret hardpoint, or equals victimId for a plain crash. */
   | { type: 'kill'; killerId: number; victimId: number }
+  /** A shot stopped by rock, station or ground (no damage). */
+  | { type: 'impact'; kind: ProjectileKind; pos: Vec3 }
+  /** A flak shell went off in the air. */
+  | { type: 'flakburst'; pos: Vec3; team: Team }
+  /** A ship touched terrain or another ship; speed is how hard, in m/s along the contact normal. */
+  | { type: 'scrape'; shipId: number; pos: Vec3; speed: number }
   | { type: 'spawn'; shipId: number }
   | { type: 'evade'; shipId: number; dir: -1 | 1 }
   | { type: 'lock'; shipId: number; targetId: number }
