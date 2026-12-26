@@ -135,7 +135,7 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
   const effects: ShipFx[] = [];
   for (const o of [...ship.children]) {
     const u = o.userData as Record<string, unknown>;
-    if (o.name.startsWith('light')) lamps.push({ pos: o.position.clone(), color: new THREE.Color(String(u.color)), blink: Number(u.blink), phase: Number(u.phase), size: Number(u.size) });
+    if (o.name.startsWith('light')) lamps.push({ pos: o.position.clone(), color: new THREE.Color(String(u.color)), blink: Number(u.blink), phase: Number(u.phase), size: Number(u.size) * 0.5 });
     else if (u.hardpoint !== undefined) {
       const kind = String(u.kind);
       paint(o, kind === 'engine' || kind === 'shieldgen' ? kind : 'mount');

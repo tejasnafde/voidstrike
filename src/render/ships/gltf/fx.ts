@@ -179,7 +179,7 @@ export function buildFx(engines: EngineSpec[], lamps: LampSpec[], fires: THREE.V
     parts.push(tag(plume(), e.pos, [PLUME_OUT, e.radius, e.depth, i * 0.37 + 0.2], tint, [e.stretch ?? 1, 0]));
   });
   lamps.slice(0, MAX_LAMPS).forEach((l, i) => {
-    parts.push(tag(new THREE.SphereGeometry(1, 6, 4), new THREE.Vector3(), [LAMP, l.size, i, 0], l.color, [l.blink, l.phase]));
+    parts.push(tag(new THREE.SphereGeometry(1, 10, 7), new THREE.Vector3(), [LAMP, l.size, i, 0], l.color, [l.blink, l.phase]));
   });
   fires.forEach((f, i) => {
     parts.push(tag(plume(), f, [FIRE, 0.22, 0.45 + 0.22 * i, i * 0.61 + 0.1], tint));

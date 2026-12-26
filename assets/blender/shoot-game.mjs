@@ -1,5 +1,5 @@
 // Screenshots of the real game: assets/blender/shoot-game.mjs <outdir> [flight]
-// With `flight` it flies straight on from the launch, through the enemy hangar, a frame every 1.5 s
+// With `flight` it flies straight on from the launch, through the enemy hangar, then along its own hull
 // Same rules as shoot.mjs: checks the machine, one page, stops everything after.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -34,25 +34,41 @@ try {
     const fin = () => { const d = t.slice(1).map((x, i) => x - t[i]).sort((a, b) => a - b); done({ frames: d.length, fps: +(1000 * d.length / (t.at(-1) - t[0])).toFixed(1), median: +d[d.length >> 1].toFixed(1), p95: +d[Math.floor(d.length * 0.95)].toFixed(1) }); };
     requestAnimationFrame(f);
   }), ms);
-  await page.goto(server.resolvedUrls.local[0]);
-  await page.waitForTimeout(4000);
-  await shot('ingame-title');
-  // A press can be lost while the first frames compile, so look before going on.
-  const heading = () => page.evaluate(() => [...document.querySelectorAll('#ui h1')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.textContent.trim().toLowerCase()).join());
-  for (let i = 0; i < 6 && !(await heading()).includes('fly solo'); i++) { await press('Enter'); await page.waitForTimeout(900); }
-  if (!(await heading()).includes('fly solo')) throw new Error(`Fly solo did not open: ${await heading()}`);
-  for (let i = 0; i < 5; i++) { await press('ArrowDown'); await page.waitForTimeout(200); }
-  await shot('menu-solo');
-  await press('Enter');
-  if (plan === 'flight') {
-    const start = Date.now();
-    for (let i = 0; i < 28; i++) {
-      await page.waitForTimeout(Math.max(0, start + 700 + i * 1500 - Date.now()));
-      await page.screenshot({ path: `${out}/flight-${String(i).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 86 });
-      if (i === 12) console.log('FPS', JSON.stringify(await fps(1200)));
+  const launch = async (easy) => {
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.waitForTimeout(4000);
+    if (!easy) await shot('ingame-title');
+    // A press can be lost while the first frames compile, so look before going on.
+    const heading = () => page.evaluate(() => [...document.querySelectorAll('#ui h1')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.textContent.trim().toLowerCase()).join());
+    for (let i = 0; i < 6 && !(await heading()).includes('fly solo'); i++) { await press('Enter'); await page.waitForTimeout(900); }
+    if (!(await heading()).includes('fly solo')) throw new Error(`Fly solo did not open: ${await heading()}`);
+    for (let i = 0; i < 5; i++) {
+      await press('ArrowDown');
+      await page.waitForTimeout(200);
+      // The fourth row is the bots' skill: all the way to the easiest.
+      if (easy && i === 2) for (let k = 0; k < 4; k++) { await press('ArrowLeft'); await page.waitForTimeout(150); }
     }
+    await shot('menu-solo');
+    await press('Enter');
+  };
+  if (plan === 'flight') {
+    const run = async (name, times, keys = {}) => {
+      await launch(true);
+      const start = Date.now();
+      for (const [i, t] of times.entries()) {
+        await page.waitForTimeout(Math.max(0, start + t * 1000 - Date.now()));
+        for (const k of keys[t] ?? []) await (k[0] === '+' ? page.keyboard.down(k.slice(1)) : page.keyboard.up(k.slice(1)));
+        await page.screenshot({ path: `${out}/${name}-${String(i).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 86 });
+      }
+      console.log('FPS', name, JSON.stringify(await fps(1000)));
+    };
+    // Straight on, through the ring and the enemy hangar.
+    await run('through', [1, 20, 26, 30, ...Array.from({ length: 22 }, (_, i) => 32 + i * 0.4)]);
+    // Out of the hangar, then round along our own hull.
+    await run('pass', Array.from({ length: 22 }, (_, i) => 5 + i * 0.6), { 6.8: ['+ArrowRight'], 9.8: ['-ArrowRight'] });
     throw 'done';
   }
+  await launch(false);
   await page.waitForTimeout(9000);
   await shot('ingame-chase');
   console.log('FPS cruise', JSON.stringify(await fps(3000)));
