@@ -226,6 +226,48 @@ test('menu presses are edges', () => {
   expect(r.menu()).toMatchObject({ accept: false, down: false });
 });
 
+describe('the scoreboard button is held, not an edge', () => {
+  test('Tab shows it until released, frame after frame', () => {
+    r.poll();
+    expect(r.menu().scoreboard).toBe(false);
+    r.key('Tab');
+    for (let i = 0; i < 90; i++) {
+      r.poll();
+      expect(r.menu().scoreboard).toBe(true);
+    }
+    r.key('Tab', 'keyup');
+    r.poll();
+    expect(r.menu().scoreboard).toBe(false);
+  });
+
+  test('so does the select button of a pad', () => {
+    const p = fakePad();
+    r.pads.push(p);
+    p.set(8, true);
+    for (let i = 0; i < 3; i++) {
+      r.poll();
+      expect(r.menu().scoreboard).toBe(true);
+    }
+    p.set(8, false);
+    r.poll();
+    expect(r.menu().scoreboard).toBe(false);
+  });
+
+  test('not in menus, and losing focus lets go', () => {
+    r.key('Tab');
+    expect(r.menu().scoreboard).toBe(false);
+    r.poll();
+    expect(r.menu().scoreboard).toBe(true);
+    r.send(r.window, 'blur');
+    r.poll();
+    expect(r.menu().scoreboard).toBe(false);
+    r.key('Tab');
+    r.input.setMenuOpen(true);
+    r.poll();
+    expect(r.menu().scoreboard).toBe(false);
+  });
+});
+
 test('rumble follows what happens to the local ship', () => {
   const ship = { id: 3, cls: 'fighter', pos: [0, 0, 0] } as unknown as ShipState;
   const frame = (...events: SimEvent[]): FrameResult => ({ state: { ships: [ship] } as FrameResult['state'], events });

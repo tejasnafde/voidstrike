@@ -75,6 +75,8 @@ describe('the current pad', () => {
 
 test('labels follow the letters printed on the pad', () => {
   expect(bindingLabels('keyboard').firePrimary).toBe('Left click');
+  const board = (['xbox', 'playstation', 'switch', 'generic'] as const).map((f) => bindingLabels('gamepad', f).scoreboard);
+  expect([bindingLabels('keyboard').scoreboard, ...board]).toEqual(['Tab', 'View', 'Create', 'Minus', 'Select']);
   expect(bindingLabels('gamepad', 'xbox').boost).toBe('A');
   expect(bindingLabels('gamepad', 'playstation').firePrimary).toBe('R2');
   expect(bindingLabels('gamepad', 'switch')).toMatchObject({ boost: 'B', menuAccept: 'A', menuBack: 'B' });

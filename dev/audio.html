@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Voidstrike soundboard</title>
+    <style>
+      :root { --bg: #15181c; --panel: #1d2126; --line: #333a42; --ink: #e8e4da; --dim: #98a0a8; --amber: #ffb000; }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 "Avenir Next", "Segoe UI", sans-serif; }
+      header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; padding: 20px 24px 12px; }
+      h1 { margin: 0; font-size: 22px; font-weight: 600; }
+      h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+      #loading, #voices { color: var(--dim); font-variant-numeric: tabular-nums; }
+      #gate { margin: 0 24px 12px; padding: 10px 14px; background: var(--amber); color: #1a1300; font-weight: 600; border-radius: 4px; }
+      main { display: grid; grid-template-columns: 340px 1fr; gap: 24px; padding: 8px 24px 40px; align-items: start; }
+      @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+      aside { display: grid; gap: 14px; }
+      .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+      .panel p { margin: 8px 0 0; color: var(--dim); }
+      button, select { font: inherit; color: var(--ink); background: #2a3037; border: 1px solid #434b54; border-radius: 4px; padding: 7px 11px; cursor: pointer; }
+      button:hover { background: #343b43; }
+      button:active { transform: translateY(1px); }
+      button[aria-pressed="true"] { background: var(--ink); color: #15181c; border-color: var(--ink); }
+      :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; }
+      .wide { width: 100%; }
+      #fight { background: var(--amber); border-color: var(--amber); color: #1a1300; font-weight: 600; }
+      label.slide { display: grid; grid-template-columns: 92px 1fr 42px; gap: 10px; align-items: center; margin-top: 10px; }
+      label.slide output { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+      input[type="range"] { width: 100%; accent-color: var(--amber); }
+      input[type="checkbox"] { accent-color: var(--amber); width: 16px; height: 16px; vertical-align: -3px; }
+      canvas { display: block; }
+      #scope { width: 100%; height: 72px; }
+      #radar { width: 150px; height: 150px; cursor: crosshair; }
+      .place { display: flex; gap: 16px; align-items: center; }
+      #board section { margin-bottom: 24px; }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 8px; }
+      .pad { display: grid; gap: 8px; padding: 10px 12px; text-align: left; background: var(--panel); border-color: var(--line); }
+      .pad canvas { width: 100%; height: 22px; color: #7d8790; }
+      .pad:hover canvas, .pad:focus-visible canvas { color: var(--amber); }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Voidstrike soundboard</h1>
+      <span id="loading">Starting</span>
+      <span id="voices"></span>
+    </header>
+    <div id="gate">Click anywhere to switch the sound on.</div>
+    <main>
+      <aside>
+        <div class="panel">
+          <h2>Whole mix</h2>
+          <button id="fight" class="wide">Play a 60 second dogfight</button>
+          <p>Approach, brawl, a missile on your tail, then a capital ship goes up. The music follows the fight by itself.</p>
+          <canvas id="scope" width="620" height="144"></canvas>
+        </div>
+        <div class="panel">
+          <h2>Music</h2>
+          <div class="row">
+            <button data-theme="menu">Menu</button>
+            <button data-theme="battle">Battle</button>
+            <button data-theme="victory">Victory</button>
+            <button data-theme="defeat">Defeat</button>
+            <button data-theme="none">Off</button>
+          </div>
+          <label class="slide">Intensity <input id="intensity" type="range" min="0" max="100" value="15" /><output id="intensity-out"></output></label>
+          <p id="now"></p>
+        </div>
+        <div class="panel">
+          <h2>Engine</h2>
+          <div class="row">
+            <button id="engine">Start the engine</button>
+            <select id="cls" aria-label="Ship class">
+              <option value="interceptor">Interceptor</option>
+              <option value="fighter" selected>Fighter</option>
+              <option value="bomber">Bomber</option>
+            </select>
+          </div>
+          <label class="slide">Throttle <input id="throttle" type="range" min="0" max="100" value="50" /></label>
+          <label class="slide">Turning <input id="strain" type="range" min="0" max="100" value="0" /></label>
+          <label class="slide">Damage <input id="damage" type="range" min="0" max="100" value="0" /></label>
+          <p><label><input id="boost" type="checkbox" /> Boost</label></p>
+        </div>
+        <div class="panel">
+          <h2>Where effects come from</h2>
+          <div class="place">
+            <canvas id="radar" width="300" height="300"></canvas>
+            <div>
+              <div id="place"></div>
+              <p>Click the map. The edge is 1.5 km.</p>
+              <button id="here">My cockpit</button>
+            </div>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Levels</h2>
+          <label class="slide">Master <input id="vol-master" type="range" min="0" max="100" value="80" /></label>
+          <label class="slide">Effects <input id="vol-sfx" type="range" min="0" max="100" value="100" /></label>
+          <label class="slide">Music <input id="vol-music" type="range" min="0" max="100" value="60" /></label>
+        </div>
+      </aside>
+      <div id="board"></div>
+    </main>
+    <script type="module" src="/src/audio/devpage.ts"></script>
+  </body>
+</html>

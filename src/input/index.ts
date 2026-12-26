@@ -59,6 +59,8 @@ const isTextField = (t: EventTarget | null): boolean => {
 
 /** Seconds without poll() after which the game counts as being in menus. */
 const FLIGHT_TIMEOUT = 0.3;
+/** Seconds a pad may still rumble after the mouse took over; a pad on the desk must not buzz. */
+const RUMBLE_GRACE = 10;
 
 // target is the element that receives mouse and pointer-lock events.
 export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): PilotInput {
@@ -68,6 +70,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
 
   let device: InputDevice = 'keyboard';
   let padIndex: number | null = null;
+  let padUsedAt = -Infinity;
   let pad: Gamepad | null = null;
   let padState: PadState = { ...IDLE_PAD };
   let throttle = NEUTRAL_INPUT.throttle;
@@ -152,7 +155,10 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       held.fire = held.missile = false;
       return;
     }
-    if (padActive(padState)) device = 'gamepad';
+    if (padActive(padState)) {
+      device = 'gamepad';
+      padUsedAt = env.now();
+    }
 
     const rose = (k: 'south' | 'east' | 'west' | 'lb' | 'rb' | 'r3' | 'start'): boolean => padState[k] && !before[k];
     if (rose('lb')) latch.left.press();
@@ -327,6 +333,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         left: dir('left', s.left || s.lx < -0.55 || key('ArrowLeft', 'KeyA')),
         right: dir('right', s.right || s.lx > 0.55 || key('ArrowRight', 'KeyD')),
         ...nav,
+        // Only in flight: in a menu, Tab moves the focus.
+        scoreboard: flying() && (key('Tab') || s.select),
       };
       nav.accept = nav.back = nav.pause = false;
       return out;
@@ -341,7 +349,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       else if (device === 'keyboard') void grabPointer();
     },
 
-    rumble: createRumble(() => (device === 'gamepad' && getSettings().rumble ? pad : null), env.now),
+    rumble: createRumble(() => (getSettings().rumble && (device === 'gamepad' || env.now() - padUsedAt < RUMBLE_GRACE) ? pad : null), env.now),
 
     dispose() {
       off.abort();
