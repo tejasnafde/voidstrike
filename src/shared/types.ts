@@ -128,7 +128,14 @@ export type SimEvent =
   | { type: 'fire'; ownerId: number; kind: ProjectileKind; pos: Vec3; dir: Vec3; team: Team }
   | { type: 'hit'; targetId: number; byId: number; pos: Vec3; onShield: boolean; damage: number }
   | { type: 'explode'; what: 'ship' | 'missile' | 'hardpoint' | 'capital'; id: number; pos: Vec3; team: Team }
+  /** killerId is a ship or a turret hardpoint, or equals victimId for a plain crash. */
   | { type: 'kill'; killerId: number; victimId: number }
+  /** A shot stopped by rock, station or ground (no damage). */
+  | { type: 'impact'; kind: ProjectileKind; pos: Vec3 }
+  /** A flak shell went off in the air. */
+  | { type: 'flakburst'; pos: Vec3; team: Team }
+  /** A ship touched terrain or another ship; speed is how hard, in m/s along the contact normal. */
+  | { type: 'scrape'; shipId: number; pos: Vec3; speed: number }
   | { type: 'spawn'; shipId: number }
   | { type: 'evade'; shipId: number; dir: -1 | 1 }
   | { type: 'lock'; shipId: number; targetId: number }

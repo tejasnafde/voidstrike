@@ -1,21 +1,297 @@
 import * as THREE from 'three';
-import type { GameRenderer } from '../shared/types';
+import { getSettings, onSettingsChange, type Settings } from '../shared/settings';
+import type { FrameResult, GameRenderer, ShipClassId, Team } from '../shared/types';
+import { createAsteroids, type Asteroids } from './asteroids';
+import { createBackdrop, type Backdrop } from './backdrop';
+import { CameraRig } from './camera';
+import { createDust, type Dust } from './dust';
+import { Fleet, type ModelBuilders } from './fleet';
+import { createHangar, type Hangar } from './hangar';
+import { createPlating, type Plating } from './materials';
+import { createMoon, type Moon } from './moon';
+import { HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
+import { type FrameLook, Post } from './post';
+import { QUALITY, type Quality } from './quality';
+import { buildCapitalModel, buildShipModel } from './ships';
+import { createStation, type Station } from './station';
+import { Effects } from './vfx/effects';
 
-// STUB. The render module replaces this file's body and keeps the signature.
-export function createRenderer(canvas: HTMLCanvasElement): GameRenderer {
-  const gl = new THREE.WebGLRenderer({ canvas, antialias: true });
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(70, 1, 1, 50000);
+export type { ModelBuilders } from './fleet';
+
+export interface RendererOptions {
+  /** Swap in other model builders (the dev page does, while the real ones are stubs). */
+  models?: ModelBuilders;
+  /** Override the camera after the rig has run: photo mode for the dev page. */
+  cameraOverride?: (camera: THREE.PerspectiveCamera, dtSec: number) => boolean;
+  /** Turn the frame-time governor off, for measurements at a fixed size. */
+  fixedResolution?: boolean;
+}
+
+export interface SceneRenderer extends GameRenderer {
+  readonly gl: THREE.WebGLRenderer;
+  /** Internal pixels per CSS pixel right now. */
+  readonly scale: number;
+}
+
+const REAL_MODELS: ModelBuilders = { ship: buildShipModel, capital: buildCapitalModel };
+/** Half the side of the shadow box that travels with the camera, metres. */
+const SHADOW_HALF = 720;
+
+interface Shock { x: number; y: number; z: number; radius: number; life: number; age: number; strength: number }
+
+/** Everything that depends on the quality tier; rebuilt when it changes. */
+interface World {
+  q: Quality;
+  scene: THREE.Scene;
+  backdrop: Backdrop;
+  moon: Moon;
+  station: Station;
+  asteroids: Asteroids;
+  dust: Dust;
+  sun: THREE.DirectionalLight;
+  fleet: Fleet;
+  effects: Effects;
+  post: Post;
+  plating: Plating;
+  hangar: Hangar | null;
+}
+
+export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptions = {}): SceneRenderer {
+  const models = options.models ?? REAL_MODELS;
+  const gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
+  gl.toneMapping = THREE.NoToneMapping;
+  gl.shadowMap.type = THREE.PCFShadowMap;
+  gl.localClippingEnabled = true;
+  gl.autoClear = false;
+  gl.info.autoReset = false;
+
+  const rig = new CameraRig();
+  const look: FrameLook = { time: 0, speed: 0, hurt: 0, fade: 0, exposure: 1 };
+  const shocks: Shock[] = Array.from({ length: 3 }, () => ({ x: 0, y: 0, z: 0, radius: 0, life: 1, age: 9, strength: 0 }));
+  let dazzle = 0;
+  let quality: Settings['quality'] = getSettings().quality;
+  let world: World | null = null;
+  let camera: THREE.PerspectiveCamera = rig.camera;
+  let cssW = 1280;
+  let cssH = 800;
+  let ratio = 1;
+  let governor = 1;
+  let slow = 0;
+  let smooth = 0;
+  let average = 16;
+  let lastTick = -1;
+  const v = new THREE.Vector3();
+  const w = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const upv = new THREE.Vector3();
+
+  function build(): World {
+    const q = QUALITY[quality];
+    gl.shadowMap.enabled = q.shadowMap > 0;
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
+    scene.fog.color.copy(HAZE_COLOR);
+    const backdrop = createBackdrop(gl, q);
+    scene.environment = backdrop.environment;
+    scene.environmentIntensity = 0.85;
+    const plating = createPlating();
+    const moon = createMoon(gl, q);
+    const station = createStation(plating);
+    const asteroids = createAsteroids(moon.detail, q);
+    const dust = createDust(q);
+    const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
+    if (q.shadowMap > 0) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.setScalar(q.shadowMap);
+      const c = sun.shadow.camera;
+      c.left = c.bottom = -SHADOW_HALF; c.right = c.top = SHADOW_HALF; c.near = 1; c.far = 5200;
+      sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.7; sun.shadow.radius = 1.4;
+    }
+    const fleet = new Fleet(models);
+    const effects = new Effects(gl, fleet, {
+      shake: (x, y, z, s, r) => rig.shake(x, y, z, s, r),
+      shock(x, y, z, radius, life, strength) {
+        let pick = shocks[0]!;
+        for (const s of shocks) if (s.age / s.life > pick.age / pick.life) pick = s;
+        Object.assign(pick, { x, y, z, radius, life, strength, age: 0 });
+      },
+      hurt: (a) => { look.hurt = Math.min(1, look.hurt + a); },
+      dazzle: (a) => { dazzle = a; },
+    }, q);
+    scene.add(backdrop.object, moon.object, station.object, asteroids.object, dust.object, sun, sun.target, fleet.object, effects.object);
+    const post = new Post(gl, q);
+    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, sun, fleet, effects, post, plating, hangar: null };
+    size(made);
+    return made;
+  }
+
+  function drop(x: World): void {
+    x.hangar?.dispose();
+    x.backdrop.dispose(); x.moon.dispose(); x.station.dispose(); x.asteroids.dispose(); x.dust.dispose();
+    x.sun.dispose(); x.fleet.dispose(); x.effects.dispose(); x.post.dispose(); x.plating.dispose();
+  }
+
+  function size(x: World): void {
+    ratio = Math.min(devicePixelRatioCap, x.q.maxPixelRatio) * governor;
+    const pw = Math.round(cssW * ratio);
+    const ph = Math.round(cssH * ratio);
+    if (canvas.width !== pw || canvas.height !== ph) gl.setSize(pw, ph, false);
+    x.post.setSize(pw, ph);
+    for (const c of [rig.camera, x.hangar?.camera]) if (c) {
+      c.aspect = cssW / cssH;
+      c.updateProjectionMatrix();
+    }
+  }
+  let devicePixelRatioCap = 1;
+
+  /** Hold the frame rate by trading resolution: quick to drop, slow to climb back. */
+  function govern(dt: number): void {
+    if (options.fixedResolution || !world || dt <= 0 || dt > 0.09) return;
+    average += (dt * 1000 - average) * 0.05;
+    slow = average > 18.6 ? slow + dt : 0;
+    smooth = average < 17.2 ? smooth + dt : 0;
+    if (slow > 1.2 && governor > 0.62) {
+      governor = Math.max(0.62, governor - 0.12);
+      slow = smooth = 0;
+      average = 16;
+      size(world);
+    } else if (smooth > 25 && governor < 1) {
+      governor = Math.min(1, governor + 0.12);
+      smooth = 0;
+      size(world);
+    }
+  }
+
+  const stopListening = onSettingsChange((s) => {
+    if (s.quality === quality) return;
+    quality = s.quality;
+    governor = 1;
+    if (world) drop(world);
+    world = null;
+  });
+
+  /** Vertical angle of one pixel: thin things never get thinner than this. */
+  const pixelAngle = (c: THREE.PerspectiveCamera): number => (2 * Math.tan(THREE.MathUtils.degToRad(c.fov) / 2)) / (cssH * ratio);
+
+  function placeShadow(x: World): void {
+    if (!x.sun.castShadow) {
+      x.sun.position.copy(camera.position).addScaledVector(SUN_DIR, 1000);
+      x.sun.target.position.copy(camera.position);
+    } else {
+      // Ahead of the camera, snapped to whole texels so edges do not crawl.
+      camera.getWorldDirection(v).multiplyScalar(SHADOW_HALF * 0.72).add(camera.position);
+      right.crossVectors(Math.abs(SUN_DIR.y) < 0.95 ? upv.set(0, 1, 0) : upv.set(1, 0, 0), SUN_DIR).normalize();
+      upv.crossVectors(SUN_DIR, right);
+      const texel = (SHADOW_HALF * 2) / x.q.shadowMap;
+      const a = Math.round(v.dot(right) / texel) * texel;
+      const b = Math.round(v.dot(upv) / texel) * texel;
+      const c = v.dot(SUN_DIR);
+      v.copy(right).multiplyScalar(a).addScaledVector(upv, b).addScaledVector(SUN_DIR, c);
+      x.sun.target.position.copy(v);
+      x.sun.position.copy(v).addScaledVector(SUN_DIR, 2600);
+    }
+    x.sun.target.updateMatrixWorld();
+  }
+
+  function sunOnScreen(x: World): void {
+    v.copy(camera.position).addScaledVector(SUN_DIR, 1000);
+    w.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
+    if (w.z > -0.2) { x.post.sunScreen.z = 0; return; }
+    v.project(camera);
+    const m = Math.max(Math.abs(v.x), Math.abs(v.y));
+    x.post.sunScreen.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, 1 - THREE.MathUtils.smoothstep(m, 0.96, 1.02));
+  }
+
+  function shockRings(x: World, dt: number): void {
+    const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    shocks.forEach((s, i) => {
+      const out = x.post.shocks[i]!;
+      s.age += dt;
+      const t = s.age / s.life;
+      v.set(s.x, s.y, s.z).applyMatrix4(camera.matrixWorldInverse);
+      if (t >= 1 || v.z > -2) { out.w = 0; return; }
+      const r = (s.radius * (1 - (1 - t) ** 2)) / (-v.z * half * 2);
+      const strength = s.strength * (1 - t) ** 1.5 * Math.min(1, (s.radius / -v.z) * 1.4);
+      v.applyMatrix4(camera.projectionMatrix);
+      out.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, r, strength);
+    });
+  }
+
+  function draw(x: World, scene: THREE.Scene, dt: number): void {
+    look.time += dt;
+    look.hurt = Math.max(0, look.hurt - dt * 2.6);
+    dazzle = Math.max(0, dazzle - dt * 0.42);
+    // A bright blast first burns out, then the eye has stopped down and recovers.
+    look.exposure = dazzle > 0 ? 1 + 1.3 * Math.max(0, dazzle - 0.86) / 0.14 - 0.42 * Math.sin(Math.min(1, (1 - dazzle) * 1.6) * Math.PI) * dazzle : 1;
+    x.backdrop.update(dt, Math.max(0.8, ratio));
+    if (x.backdrop.object.parent !== scene) scene.add(x.backdrop.object);
+    sunOnScreen(x);
+    shockRings(x, dt);
+    gl.info.reset();
+    x.post.render(scene, camera, look);
+  }
+
   return {
-    renderMatch: () => gl.render(scene, camera),
-    renderMenu: () => gl.render(scene, camera),
-    project: () => ({ x: 0, y: 0, behind: true }),
-    resize(w, h, pr) {
-      gl.setPixelRatio(pr);
-      gl.setSize(w, h, false);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+    gl,
+    get scale() {
+      return ratio;
     },
-    dispose: () => gl.dispose(),
+    renderMatch(frame: FrameResult, localShipId, dtSec) {
+      const x = (world ??= build());
+      govern(dtSec);
+      const { state, events } = frame;
+      if (state.tick < lastTick - 120) {
+        x.effects.reset();
+        rig.reset();
+      }
+      lastTick = state.tick;
+      x.fleet.sync(state, dtSec);
+      for (const e of events) if (e.type === 'evade' && e.shipId === localShipId) rig.evade();
+      x.effects.consume(events, localShipId);
+      rig.update(state, localShipId, dtSec);
+      camera = rig.camera;
+      const photo = options.cameraOverride?.(camera, dtSec) ?? false;
+      if (photo) camera.updateMatrixWorld(true);
+      const px = pixelAngle(camera);
+      x.effects.update(state, dtSec, camera, px);
+      x.moon.update(camera);
+      x.asteroids.update(camera, look.time);
+      x.station.update(look.time);
+      x.dust.update(camera, rig.velocity, px);
+      placeShadow(x);
+      look.speed = photo ? 0 : rig.rush;
+      look.fade = photo ? 0 : rig.dead;
+      draw(x, x.scene, dtSec);
+    },
+    renderMenu(showcase: { cls: ShipClassId; team: Team }, dtSec) {
+      const x = (world ??= build());
+      govern(dtSec);
+      if (!x.hangar) {
+        x.hangar = createHangar(gl, x.plating, x.backdrop.environment, models, x.q);
+        size(x);
+      }
+      x.hangar.update(showcase, dtSec);
+      camera = x.hangar.camera;
+      look.speed = look.fade = look.hurt = 0;
+      draw(x, x.hangar.scene, dtSec);
+    },
+    project(p) {
+      v.set(p[0], p[1], p[2]).applyMatrix4(camera.matrixWorldInverse);
+      const behind = v.z >= 0;
+      v.applyMatrix4(camera.projectionMatrix);
+      return { x: (v.x * 0.5 + 0.5) * cssW, y: (0.5 - v.y * 0.5) * cssH, behind };
+    },
+    resize(width, height, pixelRatio) {
+      cssW = Math.max(1, width);
+      cssH = Math.max(1, height);
+      devicePixelRatioCap = pixelRatio;
+      if (world) size(world);
+    },
+    dispose() {
+      stopListening();
+      if (world) drop(world);
+      world = null;
+      gl.dispose();
+    },
   };
 }
