@@ -1,6 +1,14 @@
 import {
-  Vector2, Vector4, AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
-  Mesh, MeshStandardMaterial, ShaderMaterial,
+  Vector2,
+  Vector4,
+  AdditiveBlending,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  Mesh,
+  MeshStandardMaterial,
+  ShaderMaterial,
 } from 'three';
 import { panelMap, stencil, decks } from './maps';
 import type { Team, ShipClassId } from '../../shared/types';
@@ -42,7 +50,7 @@ const surface = /* glsl */ `
   uv /= unitSize;
   vec4 sampleP = texture2D(panelMap,uv/6.2);
   vec2 slope=(sampleP.rg-.5)*1.4;
-  float panel = float(id<=2 || id==${P.Ceramic} || id==${P.Stripe});
+  float panel = float(id<=3 || id==${P.Ceramic} || id==${P.Stripe});
   vec3 tangent = axis.y > max(axis.x,axis.z) ? vec3(1,0,0) :
     (axis.x > axis.z ? vec3(0,1,0):vec3(1,0,0));
   vec3 bitangent = axis.z>max(axis.x,axis.y)?vec3(0,1,0):vec3(0,0,1);
@@ -93,8 +101,8 @@ const surface = /* glsl */ `
   if (unitSize > 2.) {
     vec2 deck = vec2(axis.z > axis.x ? local.x : local.z,local.y);
     vec3 glass = texture2D(deckMap,deck/vec2(72.,32.)).rgb;
-    if(id == ${P.Well} && axis.y < .35)totalEmissiveRadiance += glass*.94;
-    if(local.z > -130. && local.z < 50. && abs(local.y) < 38.){
+    if(id == ${P.Well} && axis.y < .35)totalEmissiveRadiance += glass*.64;
+    if(local.z > -136. && local.z < 56. && abs(local.y) < 38.){
       float band=1.-smoothstep(22.,40.,abs(local.z+40.));
       totalEmissiveRadiance+=ion*(.055+band*.11)*(.3+base);
     }
@@ -108,51 +116,85 @@ const surface = /* glsl */ `
 
 export function finish(team: Team, large: boolean, cls?: ShipClassId) {
   const palette = team
-    ? [0x373b45,0xaf2329,0x68686d,0x34353b,0x10111a,0x210d18,0x85031a,0x680c18,0x4a1b09,0x511323,0x211e2a,0x272933]
-    : [0xbfc5c8,0xd38b32,0x778594,0x434e5a,0x101922,0x08213a,0x1180bc,0x178bb4,0x522f11,0x163849,0x273441,0xe3e3dc];
-  const index = large ? 3 : cls==='bomber' ? 2 : cls==='fighter' ? 1 : 0;
-  const labels = team ?
-    [[1.94,2.9,-.55,1.25],[6.6,2.96,.69,1.66],[7.8,-4,-1.5,3.5],[63,106,1.57,68]] :
-    [[3.54,3.35,.94,1.7],[6.22,-.35,-.98,2.05],[8.64,2.4,.38,3.1],[63,106,1.57,68]];
-  palette.push(0xffffff,0x061111,0x100f16,0xa57247);
+    ? [
+        0x373b45, 0xaf2329, 0x68686d, 0x34353b, 0x10111a, 0x210d18, 0x85031a, 0x680c18, 0x4a1b09, 0x511323, 0x211e2a,
+        0x272933,
+      ]
+    : [
+        0xbfc5c8, 0xd38b32, 0x778594, 0x434e5a, 0x101922, 0x08213a, 0x1180bc, 0x178bb4, 0x522f11, 0x163849, 0x273441,
+        0xe3e3dc,
+      ];
+  const index = large ? 3 : cls === 'bomber' ? 2 : cls === 'fighter' ? 1 : 0;
+  const labels = team
+    ? [
+        [1.94, 2.9, -0.55, 1.25],
+        [6.6, 2.96, 0.69, 1.66],
+        [7.8, -4, -1.5, 3.5],
+        [63, 106, 1.57, 68],
+      ]
+    : [
+        [3.54, 3.35, 0.94, 1.7],
+        [6.22, -0.35, -0.98, 2.05],
+        [8.64, 2.4, 0.38, 3.1],
+        [63, 106, 1.57, 68],
+      ];
+  palette.push(0xffffff, 0x061111, 0x100f16, 0xa57247);
   const uniforms = {
-    deckMap:{value:large?decks():null}, panelMap:{value:panelMap()}, stencilMap:{value:stencil(team, [31,72,58,90][index]!+team)},
-    stencilColor:{value:new Color(team?0xe0e5db:0x152435)},
-    marking:{value:new Vector4().fromArray(labels[index]!)},
-    muzzle:{value:new Vector2(index===0?3.2:index===1?4.5:5.5,index===2?-9:-6)},
-    enamel: { value: palette.map(c => new Color(c)) },
+    deckMap: { value: large ? decks() : null },
+    panelMap: { value: panelMap() },
+    stencilMap: { value: stencil(team, [31, 72, 58, 90][index]! + team) },
+    stencilColor: { value: new Color(team ? 0xe0e5db : 0x152435) },
+    marking: { value: new Vector4().fromArray(labels[index]!) },
+    muzzle: { value: new Vector2(index === 0 ? 3.2 : index === 1 ? 4.5 : 5.5, index === 2 ? -9 : -6) },
+    enamel: { value: palette.map((c) => new Color(c)) },
     ion: { value: new Color(team ? 0xff153a : 0x19cdff) },
     unitSize: { value: large ? 8 : 1 },
-    clockSec: { value: 0 }, damage: { value: 0 }, shields: { value: 0 },
-    powerLevel: { value: 0 }, burn: { value: 0 },
+    clockSec: { value: 0 },
+    damage: { value: 0 },
+    shields: { value: 0 },
+    powerLevel: { value: 0 },
+    burn: { value: 0 },
   };
   const material = new MeshStandardMaterial();
-  material.onBeforeCompile = shader => {
-    Object.assign(shader.uniforms,uniforms);
-    shader.vertexShader = common + 'attribute vec2 surface;\n' + shader.vertexShader.replace(
-      '#include <begin_vertex>', /* glsl */ `
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader =
+      common +
+      'attribute vec2 surface;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        /* glsl */ `
       #include <begin_vertex>
       coat = surface.x;
       face = normal;
       vHullRotation = mat3(modelMatrix);
       local = position;
       transformed.y += surface.y*burn;
-    `);
-    shader.fragmentShader = common + 'uniform vec3 enamel[16];\n' + skin +
-      shader.fragmentShader.replace('#include <emissivemap_fragment>',surface);
+    `,
+      );
+    shader.fragmentShader =
+      common +
+      'uniform vec3 enamel[16];\n' +
+      skin +
+      shader.fragmentShader.replace('#include <emissivemap_fragment>', surface);
   };
   function animate(dt: number, hull: number, throttle: number, boost: number, shield: boolean) {
     uniforms.clockSec.value += dt;
-    uniforms.damage.value = 1-hull;
+    uniforms.damage.value = 1 - hull;
     uniforms.powerLevel.value = throttle;
-    uniforms.burn.value += (boost-uniforms.burn.value)*(1-Math.exp(-dt*8));
+    uniforms.burn.value += (boost - uniforms.burn.value) * (1 - Math.exp(-dt * 8));
     uniforms.shields.value = Number(shield);
   }
-  return { material, uniforms, animate, dispose(){
-    uniforms.stencilMap.value.dispose();
-    uniforms.deckMap.value?.dispose();
-    material.dispose();
-  }};
+  return {
+    material,
+    uniforms,
+    animate,
+    dispose() {
+      uniforms.stencilMap.value.dispose();
+      uniforms.deckMap.value?.dispose();
+      material.dispose();
+    },
+  };
 }
 
 export type Finish = ReturnType<typeof finish>;
@@ -160,19 +202,24 @@ export type Finish = ReturnType<typeof finish>;
 // One axial ribbon per nozzle in a single additive pass.
 // The same pass carries intermittent jets from ruptured coolant lines.
 export function plumes(ports: Port[], skin: Finish) {
-  const positions: number[] = [], corners: number[] = [];
-  for (const [x,y,z,r,vent] of ports) {
-    for (const i of [0,1,2,0,2,3]) {
-      positions.push(x,y,z);
-      corners.push(i===0 || i===3 ? -1 : 1, i<2 ? -1 : 1, r, vent ? 1 : 0);
+  const positions: number[] = [],
+    corners: number[] = [];
+  for (const [x, y, z, r, vent] of ports) {
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      positions.push(x, y, z);
+      corners.push(i === 0 || i === 3 ? -1 : 1, i < 2 ? -1 : 1, r, vent ? 1 : 0);
     }
   }
   const g = new BufferGeometry();
-  g.setAttribute('position',new Float32BufferAttribute(positions,3));
-  g.setAttribute('corner',new Float32BufferAttribute(corners,4));
+  g.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  g.setAttribute('corner', new Float32BufferAttribute(corners, 4));
   const mat = new ShaderMaterial({
-    uniforms: skin.uniforms, transparent: true, blending: AdditiveBlending,
-    depthWrite: false, side: DoubleSide, forceSinglePass: true,
+    uniforms: skin.uniforms,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    forceSinglePass: true,
     vertexShader: /* glsl */ `
       #include <common>
       #include <logdepthbuf_pars_vertex>
@@ -212,7 +259,7 @@ export function plumes(ports: Port[], skin: Finish) {
       }
     `,
   });
-  const mesh = new Mesh(g,mat);
+  const mesh = new Mesh(g, mat);
   mesh.frustumCulled = false;
   return mesh;
 }
