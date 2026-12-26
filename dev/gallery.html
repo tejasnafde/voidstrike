@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Voidstrike / Fleet register</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --ink: #f3f5f5;
+        --muted: #9aaebe;
+        --edge: #a3bace38;
+        --accent: #f7bf65;
+        --pad: clamp(20px, 3vw, 62px);
+      }
+      body {
+        margin: 0;
+        background: #080d13;
+        color: var(--ink);
+        font:
+          13px 'Helvetica Neue',
+          Arial,
+          sans-serif;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+      }
+      body.umbra {
+        --accent: #ff686c;
+      }
+      canvas {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      header,
+      footer,
+      .bar,
+      .row,
+      nav,
+      button,
+      label,
+      .brand {
+        display: flex;
+        align-items: center;
+      }
+      header,
+      footer,
+      .bar {
+        margin: 0 var(--pad);
+        justify-content: space-between;
+      }
+      header {
+        height: 76px;
+        border-bottom: 1px solid var(--edge);
+      }
+      .brand {
+        gap: 12px;
+        letter-spacing: 0.17em;
+        font-size: 16px;
+        font-weight: 800;
+        font-style: italic;
+      }
+      .brand svg {
+        width: 35px;
+        color: var(--accent);
+      }
+      small,
+      output,
+      .mono,
+      .badge,
+      .stamp {
+        font:
+          11px/1.4 'SFMono-Regular',
+          Menlo,
+          monospace;
+        letter-spacing: 0.115em;
+        text-transform: uppercase;
+      }
+      small,
+      .mono,
+      .stamp {
+        color: var(--muted);
+      }
+      .brand small {
+        border-left: 1px solid var(--edge);
+        padding-left: 20px;
+        margin-left: 8px;
+      }
+      button {
+        background: none;
+        border: 0;
+        color: var(--muted);
+        cursor: pointer;
+        justify-content: center;
+        font: inherit;
+        padding: 10px 14px;
+        gap: 8px;
+      }
+      button:hover,
+      button[aria-pressed='true'] {
+        color: var(--ink);
+        background: #dbeeff0e;
+      }
+      button[aria-pressed='true'] {
+        box-shadow: inset 0 -2px var(--accent);
+      }
+      nav {
+        gap: 5px;
+      }
+      .bar {
+        padding: 22px 0 0;
+      }
+      h1 {
+        font-size: clamp(34px, 4vw, 70px);
+        letter-spacing: -0.055em;
+        font-weight: 600;
+        margin: 4px 0 0;
+        line-height: 1;
+      }
+      .badge,
+      output {
+        color: var(--accent);
+      }
+      .badge {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .badge:before {
+        content: '';
+        display: block;
+        width: 20px;
+        height: 2px;
+        background: currentColor;
+      }
+      .row {
+        gap: 10px;
+      }
+      #count {
+        padding: 0 8px;
+      }
+      .arrow {
+        border: 1px solid var(--edge);
+        font-size: 21px;
+        width: 42px;
+        height: 42px;
+      }
+      main {
+        display: grid;
+        flex: 1;
+        min-height: 300px;
+        margin: 0 var(--pad);
+        position: relative;
+      }
+      figure {
+        margin: 0;
+        position: relative;
+        background: radial-gradient(ellipse at 51% 48%, #21314366, transparent 67%);
+      }
+      figure:first-child {
+        cursor: grab;
+        touch-action: none;
+      }
+      figure:first-child:active {
+        cursor: grabbing;
+      }
+      figure:not(:first-child),
+      .sheet .controls,
+      .sheet footer,
+      .sheet nav,
+      .sheet .row,
+      .sheet #views,
+      .sheet #rotate {
+        display: none;
+      }
+      .sheet main {
+        grid-template: repeat(3, 1fr) / 1.1fr 1.1fr 1fr;
+        gap: 1px;
+        background: var(--edge);
+        border: 1px solid var(--edge);
+        margin-top: 24px;
+      }
+      .sheet figure {
+        display: block;
+        background: radial-gradient(ellipse at 50% 50%, #192736, #0c131d 84%);
+      }
+      .sheet figure:first-child {
+        grid-area: 1/1/3/3;
+        cursor: default;
+      }
+      .stamp {
+        position: absolute;
+        left: 17px;
+        top: 14px;
+        display: none;
+      }
+      .sheet .stamp {
+        display: block;
+      }
+      .sheet .bar {
+        align-items: end;
+      }
+      #stats {
+        font-variant-numeric: tabular-nums;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin: 0 var(--pad);
+        padding-bottom: 16px;
+      }
+      #views {
+        display: flex;
+        gap: 4px;
+      }
+      #rotate {
+        border: 1px solid var(--edge);
+        padding-inline: 18px;
+      }
+      footer {
+        border-top: 1px solid var(--edge);
+        padding: 24px 0 30px;
+        gap: 4vw;
+      }
+      label {
+        width: 100%;
+        gap: 14px;
+        color: #cad6df;
+      }
+      input {
+        min-width: 45px;
+        width: 100%;
+        height: 4px;
+        cursor: pointer;
+        accent-color: var(--accent);
+      }
+      output {
+        width: 44px;
+        text-align: right;
+      }
+      .sheet header,
+      .sheet .bar,
+      .sheet main,
+      .sheet .controls {
+        margin-inline: 32px;
+      }
+      .sheet #spec {
+        display: block;
+      }
+      #spec {
+        display: none;
+      }
+      .sheet .bottom {
+        margin: 18px 32px 22px;
+      }
+      .bottom {
+        display: none;
+      }
+      .sheet .bottom {
+        display: flex;
+        justify-content: space-between;
+      }
+      #spec button {
+        border: 1px solid var(--edge);
+      }
+      @media (max-width: 780px) {
+        header {
+          height: auto;
+          padding: 16px 0 8px;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+        button {
+          padding: 9px 8px;
+          font-size: 12px;
+        }
+        nav {
+          width: 100%;
+          justify-content: space-between;
+        }
+        .brand small,
+        .controls small,
+        #count {
+          display: none;
+        }
+        .bar {
+          padding-top: 16px;
+        }
+        #views {
+          flex-wrap: wrap;
+        }
+        .controls {
+          flex-wrap: wrap;
+          gap: 10px;
+        }
+        .controls .mono {
+          width: 100%;
+          font-size: 10px;
+        }
+        footer {
+          flex-direction: column;
+          padding: 18px 0;
+          gap: 13px;
+        }
+        label {
+          display: grid;
+          grid-template-columns: 60px 1fr 40px;
+        }
+        main {
+          min-height: 280px;
+        }
+        .sheet main {
+          min-height: 540px;
+          grid-template: 2fr 1fr 1fr/1fr 1fr 1fr;
+        }
+        .sheet figure:first-child {
+          grid-area: 1/1/2/4;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 45 34" fill="currentColor" aria-hidden="true">
+          <path d="M1 1h10l10 19L33 1h11L21 34zM15 1h13l-7 12z" />
+        </svg>
+        VOIDSTRIKE <small>Fleet register</small>
+      </div>
+      <nav aria-label="Ship class">
+        <button>Interceptor</button><button>Fighter</button><button>Bomber</button><button>Capital</button>
+      </nav>
+      <div class="row" id="teams"><button>Helios</button><button>Umbra</button></div>
+    </header>
+    <section class="bar">
+      <div>
+        <div class="badge" id="faction"></div>
+        <h1></h1>
+      </div>
+      <div id="spec"><button>Exit sheet</button></div>
+      <div class="row">
+        <span id="count" class="mono"></span>
+        <button class="arrow" aria-label="Previous model">&#8592;</button>
+        <button class="arrow" aria-label="Next model">&#8594;</button>
+      </div>
+    </section>
+    <main>
+      <figure><span class="stamp">01 / Forward quarter</span></figure>
+      <figure><span class="stamp">02 / Detail</span></figure>
+      <figure><span class="stamp">03 / Aft</span></figure>
+      <figure><span class="stamp">04 / Ventral</span></figure>
+      <figure><span class="stamp">05 / Plan</span></figure>
+      <figure><span class="stamp">06 / 500 m</span></figure>
+    </main>
+    <canvas></canvas>
+    <section class="controls">
+      <div id="views">
+        <button>Bow</button><button>Plan</button><button>Aft</button><button>Ventral</button
+        ><button id="detail">Cockpit</button><button>Sheet</button>
+      </div>
+      <small>Drag to orbit &nbsp; / &nbsp; Scroll to zoom</small>
+      <button id="rotate">Turntable</button>
+    </section>
+    <footer>
+      <label>Throttle <input type="range" value="64" /><output></output></label>
+      <label>Boost <input type="range" value="0" /><output></output></label>
+      <label>Damage <input type="range" value="0" /><output></output></label>
+    </footer>
+    <div class="bottom mono"><span id="stats"></span><span id="serial"></span></div>
+    <script type="module">
+      import * as T from 'three';
+      import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+      import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+      import { buildShipModel, buildCapitalModel, previewMounts } from '/src/render/ships/index.ts';
+      import { TEAM_NAMES } from '/src/shared/constants.ts';
+
+      const $ = (selector) => document.querySelector(selector);
+      const all = (selector) => [...document.querySelectorAll(selector)];
+      const query = new URLSearchParams(location.search);
+      const renderer = new T.WebGLRenderer({ canvas: $('canvas'), antialias: true, alpha: true });
+      renderer.toneMapping = T.ACESFilmicToneMapping;
+      renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+      renderer.autoClear = false;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.type = T.PCFShadowMap;
+      const scene = new T.Scene();
+      const env = new RoomEnvironment();
+      const pmrem = new T.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(env, 0.045).texture;
+      pmrem.dispose();
+      env.dispose();
+      scene.environmentIntensity = 0.58;
+      const key = new T.DirectionalLight(0xffead2, 2.55);
+      key.castShadow = true;
+      key.shadow.mapSize.set(2048, 2048);
+      key.shadow.bias = -0.00012;
+      key.shadow.radius = 3;
+      key.position.set(6, 7, -5);
+      const rim = new T.DirectionalLight(0x88caff, 6.2);
+      rim.position.set(-3, 1, 6);
+      const fill = new T.DirectionalLight(0xb4ceff, 0.62);
+      fill.position.set(-5, -0.6, -2);
+      scene.add(key, rim, fill, new T.HemisphereLight(0xdaf2ff, 0x879cc9, 0.34));
+      const panes = all('figure');
+      const cameras = panes.map(() => new T.PerspectiveCamera());
+      const controls = new OrbitControls(cameras[0], panes[0]);
+      controls.autoRotateSpeed = 0.95;
+      controls.enablePan = false;
+      const inputs = all('input');
+      const types = ['interceptor', 'fighter', 'bomber', 'capital'];
+      const names = ['Kestrel', 'Halcyon', 'Petrel', 'Meridian', 'Thorn', 'Scythe', 'Maul', 'Bastion'];
+      let model,
+        index,
+        team,
+        large,
+        points,
+        angle = 0,
+        last = 0,
+        turn = false;
+      let printing = query.has('sheet'),
+        dirty = true;
+      const boost = inputs[1];
+      const damage = inputs[2];
+      function select(i) {
+        index = (i + 8) % 8;
+        team = index >> 2;
+        large = index % 4 === 3;
+        if (model) {
+          scene.remove(model.root);
+          model.dispose();
+        }
+        model = large ? buildCapitalModel(team, previewMounts) : buildShipModel(types[index % 4], team);
+        scene.add(model.root);
+        $('#detail').textContent = large ? 'Hangar' : 'Cockpit';
+        scene.environmentIntensity = team ? 0.6 : 0.25;
+        const radius = large ? 455 : 15;
+        key.position.set(6, 7, -5).setLength(radius * 2);
+        key.shadow.normalBias = radius * 0.0007;
+        Object.assign(key.shadow.camera, {
+          left: -radius,
+          right: radius,
+          top: radius,
+          bottom: -radius,
+          far: 4 * radius,
+        });
+        key.shadow.camera.updateProjectionMatrix();
+        renderer.shadowMap.needsUpdate = true;
+        model.root.traverse((o) => {
+          if (o.isMesh && !o.material.transparent) o.castShadow = o.receiveShadow = true;
+        });
+        document.body.classList.toggle('umbra', !!team);
+        $('h1').textContent = names[index];
+        $('#faction').textContent = TEAM_NAMES[team] + ' / ' + types[index % 4];
+        $('#count').textContent = '0' + (index + 1) + ' / 08';
+        $('#serial').textContent = 'Fleet register   /   0' + (index + 1) + ' of 08';
+        for (const [sel, value] of [
+          ['nav', index % 4],
+          ['#teams', team],
+        ]) {
+          all(sel + ' button').forEach((b, i) => b.setAttribute('aria-pressed', i === value));
+        }
+        model.root.updateMatrixWorld();
+        points = [];
+        model.root.traverseVisible((o) => {
+          if (!o.isMesh || o.isInstancedMesh || o.material.transparent) return;
+          const a = o.geometry.attributes.position;
+          for (let k = 0; k < a.count; k++)
+            points.push(new T.Vector3().fromBufferAttribute(a, k).applyMatrix4(o.matrixWorld));
+        });
+        view(angle);
+      }
+      function view(i) {
+        dirty = true;
+        angle = i;
+        all('#views button').forEach((b, k) => b.setAttribute('aria-pressed', k === i));
+        const dirs = large
+          ? [
+              [-1.4, 0.83, -1.02],
+              [0, 1, 0.001],
+              [-1.15, 0.42, 1],
+              [1, -0.38, -0.35],
+            ]
+          : [
+              [-1.5, 0.83, -0.88],
+              [0, 1, 0.001],
+              [-0.68, 0.48, 1.3],
+              [0.94, -0.64, -0.8],
+            ];
+        for (const [k, el] of panes.entries()) {
+          if (k && !printing) continue;
+          const camera = cameras[k];
+          const j = (k === 4 ? 1 : k === 5 ? 0 : k) || (i === 4 ? 0 : i);
+          const dir = new T.Vector3(...dirs[j]).normalize();
+          if (k === 1) dir.set(-1, 0.62, -0.74).normalize();
+          const right = new T.Vector3().crossVectors(camera.up, dir).normalize();
+          const up = new T.Vector3().crossVectors(dir, right);
+          const box = new T.Box3();
+          const v = new T.Vector3();
+          for (const p of points) box.expandByPoint(v.set(p.dot(right), p.dot(up), p.dot(dir)));
+          const c = box.getCenter(new T.Vector3());
+          const target = right.clone().multiplyScalar(c.x).addScaledVector(up, c.y).addScaledVector(dir, c.z);
+          camera.aspect = el.clientWidth / el.clientHeight;
+          camera.fov = k === 1 ? 30 : k === 5 ? 15 : j === 1 ? 12 : 20;
+          const tan = Math.tan((camera.fov * Math.PI) / 360);
+          const pad = printing && k ? 1.25 : 1.08;
+          let distance = 0;
+          for (const p of points) {
+            v.copy(p).sub(target);
+            const extent = Math.max(Math.abs(v.dot(right)) / camera.aspect, Math.abs(v.dot(up)));
+            distance = Math.max(distance, (extent * pad) / tan + v.dot(dir));
+          }
+          if (k === 1) {
+            if (large) target.set(0, 146, 157);
+            else target.set(0, 1, [-1.1, -1.27, -6.3, 0, 1.3, -0.94, -4.6][index]);
+            distance = large ? 262 : index % 4 === 2 ? 8.7 : 6.45;
+          }
+          if (!k && i === 4) {
+            if (large) {
+              target.set(0, -10, -40);
+              dir.set(-1, 0.11, 0.095).normalize();
+              distance = 156;
+              camera.fov = 47;
+            } else {
+              target.set(0, 1, [-1.1, -1.27, -6.3, 0, 1.3, -0.94, -4.6][index]);
+              distance = index % 4 === 2 ? 9.3 : 7.2;
+              camera.fov = 30;
+            }
+          }
+          if (k === 5) {
+            target.set(0, 0, 0);
+            distance = 500;
+            if (large) camera.fov = 89;
+            el.firstElementChild.textContent = '06 / 500 m / ' + camera.fov + '°';
+          }
+          camera.position.copy(target).addScaledVector(dir, distance);
+          camera.near = large ? 1 : 0.05;
+          camera.far = large ? 50000 : 2000;
+          camera.lookAt(target);
+          camera.updateProjectionMatrix();
+          if (!k) {
+            controls.target.copy(target);
+            controls.minDistance = large ? 40 : 1;
+            controls.maxDistance = distance * 4;
+            controls.update();
+          }
+        }
+      }
+      function sheet() {
+        document.body.classList.toggle('sheet', printing);
+        controls.enabled = !printing;
+        view(0);
+      }
+      function frame(time) {
+        requestAnimationFrame(frame);
+        if (printing && !dirty) return;
+        dirty = false;
+        const dt = Math.min(0.1, (time - last) * 0.001);
+        last = time;
+        if (turn && !printing) controls.update(dt);
+        for (const input of inputs) input.nextElementSibling.textContent = input.value + '%';
+        const hullFrac = 1 - damage.value / 100;
+        model.update(dt, {
+          throttle: inputs[0].value / 100,
+          boosting: boost.value / 100,
+          hullFrac,
+          shielded: hullFrac > 0.45,
+        });
+        if (large) {
+          for (const [id, obj] of model.hardpoints) obj.visible = hullFrac > 0.12 || id % 4 !== 1;
+        }
+        renderer.setScissorTest(false);
+        renderer.clear();
+        renderer.setScissorTest(true);
+        for (const [k, pane] of panes.entries()) {
+          if (k && !printing) continue;
+          const { x, bottom, width, height } = pane.getBoundingClientRect();
+          renderer.setViewport(x, innerHeight - bottom, width, height);
+          renderer.setScissor(x, innerHeight - bottom, width, height);
+          const shadowPass = renderer.shadowMap.needsUpdate;
+          renderer.render(scene, cameras[k]);
+          if (shadowPass) {
+            renderer.clear();
+            renderer.render(scene, cameras[k]);
+          }
+          if (!k) {
+            const { triangles, calls } = renderer.info.render;
+            $('#stats').textContent = triangles.toLocaleString('en-US') + ' triangles   /   ' + calls + ' draws';
+          }
+        }
+        document.body.dataset.ready = index;
+      }
+      all('nav button').forEach((b, i) => (b.onclick = () => select(team * 4 + i)));
+      all('#teams button').forEach((b, i) => (b.onclick = () => select(i * 4 + (index % 4))));
+      all('.arrow').forEach((b, i) => (b.onclick = () => select(index + 2 * i - 1)));
+      all('#views button').forEach(
+        (b, i) =>
+          (b.onclick = () => {
+            if (turn) $('#rotate').click();
+            if (i === 5) {
+              printing = true;
+              sheet();
+            } else view(i);
+          }),
+      );
+      $('#spec button').onclick = () => {
+        printing = false;
+        sheet();
+      };
+      $('#rotate').onclick = () => {
+        controls.autoRotate = turn = !turn;
+        $('#rotate').setAttribute('aria-pressed', turn);
+      };
+      controls.addEventListener('start', () => {
+        if (turn) $('#rotate').click();
+      });
+      window.onkeydown = (e) => {
+        if (e.target.tagName === 'INPUT') return;
+        if (/^[1-8]$/.test(e.key)) select(Number(e.key) - 1);
+        if (e.key === 'ArrowRight') select(index + 1);
+        if (e.key === 'ArrowLeft') select(index - 1);
+        if (e.key === 'Escape' && printing) $('#spec button').click();
+      };
+      window.onscroll = () => {
+        dirty = true;
+      };
+      window.onresize = () => {
+        renderer.setSize(innerWidth, innerHeight);
+        view(angle);
+      };
+      renderer.setSize(innerWidth, innerHeight);
+      select(Math.max(0, Math.min(7, Number(query.get('model')) | 0)));
+      sheet();
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>
