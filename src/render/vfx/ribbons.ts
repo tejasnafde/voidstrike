@@ -48,9 +48,9 @@ void main(){
   } else if (vKind == ${VAPOUR}) {
     outColor = vec4(vColor.rgb * (1. - x * x) * (1. - vT) * (1. - vT), 0.);
   } else {
-    float n = texture(uNoise, vec2(vQ.x * .10 + vS.x, vS.y / 85.)).x;
-    float m = texture(uNoise, vec2(vQ.x * .23 + vS.x * 3., vS.y / 31.)).z;
-    float a = smoothstep(.0, .55, (1. - x) * 1.35 + n - .72 - vT * .55) * (1. - vT) * (.55 + m * .5);
+    float n = texture(uNoise, vec2(vQ.x * .10 + vS.x, vS.y / 60.)).x;
+    float m = texture(uNoise, vec2(vQ.x * .23 + vS.x * 3., vS.y / 19.)).z;
+    float a = smoothstep(.0, .55, (1. - x) * 1.05 + (n - .5) * 1.7 + (m - .5) * .8 - .12 - vT * .62) * (1. - vT) * (.55 + m * .5);
     float hot = pow(max(1. - vT * 9., 0.), 2.);
     float shade = .55 + .45 * vQ.x * .8;
     vec3 c = uSunColor * vec3(.105, .100, .094) * shade * (.6 + n * .7) + vec3(1., .36, .08) * hot * 7.;

@@ -32,7 +32,7 @@ const TAU = Math.PI * 2;
 const CAPITAL_SHELL = new THREE.Vector3(265, 175, 520);
 const NO_OFFSET = new THREE.Vector3();
 /** Pale version of each team colour, for vapour and shields. */
-const TEAM_PALE = TEAM_HDR.map((c) => c.clone().lerp(new THREE.Color(0.8, 0.8, 0.8), 0.35)) as [THREE.Color, THREE.Color];
+const TEAM_PALE = TEAM_HDR.map((c) => c.clone().lerp(new THREE.Color(0.8, 0.8, 0.8), 0.14)) as [THREE.Color, THREE.Color];
 
 export class Effects {
   readonly object = new THREE.Group();
@@ -111,7 +111,7 @@ export class Effects {
     const t0 = opts.delay ?? 0;
     const slow = 0.75 + 0.25 * Math.sqrt(s);
     p.spawn(FLASH, x, y, z, vx, vy, vz, t0, 0.20 * slow, 34 * s, 58 * s, 34, 25, 16, 1);
-    p.spawn(GLOW, x, y, z, vx, vy, vz, t0, 0.85 * slow, 26 * s, 54 * s, 1.7, 0.72, 0.24, 1);
+    p.spawn(GLOW, x, y, z, vx * 0.7, vy * 0.7, vz * 0.7, t0, 0.85 * slow, 26 * s, 54 * s, 1.5, 0.64, 0.21, 1, 2.6);
     for (let i = this.count(4); i > 0; i--) {
       const d = this.spray();
       p.spawn(PLASMA, x, y, z, vx + d.x * 16 * s, vy + d.y * 16 * s, vz + d.z * 16 * s, t0, (0.32 + Math.random() * 0.25) * slow, 5 * s, (17 + Math.random() * 9) * s, c.r * 5, c.g * 5, c.b * 5, 1, 2.5, 0, 1);
@@ -223,7 +223,7 @@ export class Effects {
       const local = e.targetId === localId;
       const power = Math.min(1, e.damage / 45);
       if (e.onShield) {
-        this.shields.impact(ship.root, SHIP_SIZE[ship.cls].shell, NO_OFFSET, x, y, z, TEAM_PALE[ship.team], 2.0 + power * 3, 1.5 + power * 1.3);
+        this.shields.impact(ship.root, SHIP_SIZE[ship.cls].shell, NO_OFFSET, x, y, z, TEAM_PALE[ship.team], 1.5 + power * 2.2, 1.2 + power * 1.2);
         p.spawn(FLASH, x, y, z, v.x, v.y, v.z, 0, 0.08, 3, 5, 6, 6, 6, 1);
       } else {
         p.spawn(FLASH, x, y, z, v.x, v.y, v.z, 0, 0.09, 3.5, 6, 16, 10, 5, 1);
@@ -383,7 +383,7 @@ export class Effects {
     for (let i = 0; i < 5; i++) {
       const k = 18 + i * 9;
       this.w.copy(this.v).setLength(k);
-      this.particles.spawn(PLASMA, v.root.position.x + this.v.x, v.root.position.y + this.v.y, v.root.position.z + this.v.z, v.velocity.x + this.w.x, v.velocity.y + this.w.y, v.velocity.z + this.w.z, i * 0.02, 0.26, 1, 4.5, c.r * 3 + 0.4, c.g * 3 + 0.4, c.b * 3 + 0.4, 1, 1, 0, 2);
+      this.particles.spawn(PLASMA, v.root.position.x + this.v.x, v.root.position.y + this.v.y, v.root.position.z + this.v.z, v.velocity.x + this.w.x, v.velocity.y + this.w.y, v.velocity.z + this.w.z, i * 0.02, 0.18, 0.6, 2.6, c.r * 2 + 0.3, c.g * 2 + 0.3, c.b * 2 + 0.3, 1, 1, 0, 2);
     }
   }
 

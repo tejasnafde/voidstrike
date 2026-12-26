@@ -197,7 +197,7 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
   const shaftMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, ...PREMULTIPLIED,
     vertexShader: 'out vec2 vUv; out vec3 vP; void main(){ vUv = uv; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: SHAFT_FRAG, uniforms: { uColor: { value: SUN_COLOR.clone().multiplyScalar(0.070) }, uNoise: { value: noise }, uTime: { value: 0 } },
+    fragmentShader: SHAFT_FRAG, uniforms: { uColor: { value: SUN_COLOR.clone().multiplyScalar(0.030) }, uNoise: { value: noise }, uTime: { value: 0 } },
   });
   const sg: number[] = []; const su: number[] = [];
   const drop = sun.clone().multiplyScalar(-HEIGHT / Math.max(0.2, sun.y));

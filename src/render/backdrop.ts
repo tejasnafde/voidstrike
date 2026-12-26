@@ -34,7 +34,7 @@ void main(){
   float body = smoothstep(-.12, .62, fbm(d * 2.3 + w * 1.5 + 31., 6) + .25 * at) * at;
   float fil = pow(ridged(d * 5.2 + w * 2.6 + 7., 7), 2.6);
   float shade = smoothstep(.05, .5, fbm(d * 6. + w * 3.4 + 51., 6));
-  col += body * (vec3(.012, .040, .040) * (.55 + fil * .75) + vec3(.090, .026, .010) * fil * smoothstep(.0, .5, w.z + .15)) * (1. - .85 * shade);
+  col += body * (vec3(.010, .029, .029) * (.55 + fil * .75) + vec3(.090, .026, .010) * fil * smoothstep(.0, .5, w.z + .15)) * (1. - .85 * shade);
   // Unresolved stars: grain that follows the starlight.
   float g = hash13(floor(d * 900.));
   col += star * pow(g, 60.) * .16 * (band + .06) * (1. - .9 * dust);

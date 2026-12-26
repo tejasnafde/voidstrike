@@ -11,7 +11,6 @@ import { MOON_MACRO_GLSL, WORLD } from './worldMap';
 
 /** Side of the sharp map, metres. It uses the sim's own surface coordinates (u, v). */
 const PATCH_SIZE = 15000;
-const GRID = 32;
 const MAX_NODES = 520;
 
 const RELIEF = /* glsl */ `
@@ -94,13 +93,15 @@ void main(){
   vec3 p = d * R;
   // Sun shadow: march towards the light and keep the narrowest clearance as penumbra.
   float vis = 1.;
+  // On a wall one texel spans many metres of height: widen the edge to keep it smooth.
+  float up = max(dot(a.xyz, d), .2), wide = 3. + 26. * sqrt(max(1. - up * up, 0.)) / up;
   if (dot(d, uSun) > -.05) {
     vec3 o = d * (R + a.w + 1.5);
     float s = 9.;
     for (int i = 0; i < 170; i++) {
       vec3 x = o + uSun * s; float l = length(x);
       float c = l - R - A(x / l).w;
-      vis = min(vis, .5 + c / (s * .045 + 3.));
+      vis = min(vis, .5 + c / (s * .045 + wide));
       if (vis < 0. || l - R > 700.) break;
       s += 4. + s * .003;
     }
@@ -159,7 +160,7 @@ vec3 patchCoord(vec3 d){ // uv, weight
   return vec3(q * .5 + .5, w);
 }`;
 
-const VERT = /* glsl */ `
+const vert = (GRID: number): string => /* glsl */ `
 precision highp float;
 in vec4 aNode; // face, u, v, size (face coordinates -1..1)
 in vec2 aMorph; // distance where this node starts and ends its morph
@@ -287,6 +288,7 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
   gl.setRenderTarget(null);
   a.dispose(); b.dispose(); dm.dispose();
 
+  const GRID = q.moonGrid;
   // Grid with a skirt (z = 1) that hides hairline cracks between levels.
   const geometry = new THREE.InstancedBufferGeometry();
   const verts: number[] = [];
@@ -318,7 +320,7 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
   const cam = new THREE.Vector3();
   const giantDir = new THREE.Vector3(...WORLD.giant.dir).normalize();
   const material = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide,
+    glslVersion: THREE.GLSL3, vertexShader: vert(GRID), fragmentShader: FRAG, side: THREE.DoubleSide,
     uniforms: {
       ...frame, uCam: { value: cam }, uPatchA: { value: patchA.texture }, uPatchB: { value: patchB.texture }, uCubeA: { value: cubeA.texture }, uCubeB: { value: cubeB.texture },
       uDetail: { value: detail.texture }, uSun: { value: SUN_DIR }, uSunColor: { value: SUN_COLOR.clone().multiplyScalar(SUN_INTENSITY) },

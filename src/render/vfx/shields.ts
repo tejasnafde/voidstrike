@@ -32,14 +32,16 @@ void main(){
   float cells = texture(uNoise, vec2(an * 2., th * .45 - age * .35)).y;
   float fine = texture(uNoise, vec2(an * 5., th * 1.1 + age * .2)).z;
   float front = 1. - pow(1. - age, 2.);
-  float ring = exp(-pow((th - front * 1.05) / (.05 + .10 * age), 2.));
-  float ring2 = exp(-pow((th - front * .62) / (.04 + .08 * age), 2.)) * .45;
-  float web = pow(cells, 2.6) * smoothstep(front * 1.1, front * .2, th) * (1. - age) * 1.5;
-  float spot = exp(-th * th * 26.) * pow(1. - age, 3.) * 7.;
+  float ring = exp(-pow((th - front * 1.05) / (.028 + .05 * age), 2.));
+  float ring2 = exp(-pow((th - front * .62) / (.02 + .04 * age), 2.)) * .3;
+  // Thin discharge lines that run out behind the front, not a filled bubble.
+  float line = smoothstep(.80, .97, cells) * (.4 + fine);
+  float web = line * smoothstep(front * 1.15, front * .5, th) * exp(-th * 2.2) * pow(1. - age, 2.) * 2.2;
+  float spot = exp(-th * th * 60.) * pow(1. - age, 4.) * 5.;
   float rim = pow(1. - abs(dot(normalize(vNW), normalize(vW))), 2.5);
-  float shell = rim * .30 * (1. - age) * (1. - smoothstep(.4, 2.2, th));
+  float shell = rim * (1. - rim * .8) * .22 * pow(1. - age, 2.) * exp(-th * 1.6);
   float k = ((ring + ring2) * (.35 + fine) + web) * (1. - smoothstep(.75, 1.25, th)) * pow(1. - age, 1.3);
-  outColor = vec4(vTint.rgb * (k * 1.5 + shell) + (vTint.rgb * .5 + .5) * spot, 0.);
+  outColor = vec4(vTint.rgb * (k * 1.25 + shell) + (vTint.rgb * .5 + .5) * spot, 0.);
 }`;
 
 /** Impact ripples on an ellipsoid shell that travels with the ship. */
@@ -77,8 +79,10 @@ export class Shields {
    * reach is how far the ripple runs over the shell, in radians.
    */
   impact(host: THREE.Object3D, radii: THREE.Vector3, offset: THREE.Vector3, x: number, y: number, z: number, color: THREE.Color, gain: number, reach: number): void {
-    const i = this.head;
-    this.head = (this.head + 1) % MAX;
+    // Rapid fire on one ship: restart its newest ripple instead of stacking dozens.
+    let i = this.head;
+    for (let k = 0; k < MAX; k++) if (this.host[k] === host && this.time - this.hit.getW(k) < 0.07) i = k;
+    if (i === this.head) this.head = (this.head + 1) % MAX;
     this.host[i] = host;
     this.radii[i]!.copy(radii);
     this.offset[i]!.copy(offset);
