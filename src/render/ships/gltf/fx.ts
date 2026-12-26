@@ -55,7 +55,7 @@ void main() {
     p.xy *= r;
   } else if (vKind < 2.5) {
     bool inner = vKind < 1.5;
-    float len = r * (inner ? mix(2.2, 4.2, uPower) + uBoost * 5.0 : mix(2.6, 6.5, uPower) + uBoost * 9.0) * flick;
+    float len = pow(r, 0.7) * 0.86 * (inner ? mix(2.2, 4.2, uPower) + uBoost * 3.6 : mix(2.6, 6.5, uPower) + uBoost * 6.0) * flick;
     float t = position.z;
     // Held by the nozzle at first, then a slight swell and a long taper.
     float w = inner ? 0.62 * (1.0 - 0.9 * pow(t, 1.3)) : mix(0.86, 1.05, smoothstep(0.0, 0.16, t)) * (1.0 - 0.72 * pow(t, 1.5));

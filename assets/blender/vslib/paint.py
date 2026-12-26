@@ -185,14 +185,14 @@ class Painter:
             out.append(np.nan_to_num(m).reshape(-1)[self.idx])
         return out
 
-    def _soften(self, a):
+    def _soften(self, a, keep=2):
         """3 x 3 blur inside islands: hides the stair steps of a bake where parts meet."""
         g = self.to_grid(a)
         w = (~np.isnan(g)).astype(np.float32)
         g = np.nan_to_num(g)
         for ax in (0, 1):
-            g = g * 2 + np.roll(g, 1, ax) + np.roll(g, -1, ax)
-            w = w * 2 + np.roll(w, 1, ax) + np.roll(w, -1, ax)
+            g = g * keep + np.roll(g, 1, ax) + np.roll(g, -1, ax)
+            w = w * keep + np.roll(w, 1, ax) + np.roll(w, -1, ax)
         return (g / np.maximum(w, 1e-6)).reshape(-1)[self.idx]
 
     def cockpit_light(self, c, color, reach=0.9, gain=0.5, width=0.52):
@@ -609,6 +609,8 @@ class Painter:
         orm = np.stack([occ, np.clip(self.rough, 0.06, 0.97), np.clip(self.metal, 0, 1)], 1)
         out = {}
         for name, a, fill in (('base', base, 0.35), ('normal', n * 0.5 + 0.5, None), ('orm', orm, 0.6), ('emit', srgb(self.emit), 0.0)):
+            if name in ('base', 'orm'):
+                a = np.stack([self._soften(a[:, k], 4) for k in range(3)], 1)   # takes the stair steps off painted edges
             out[name] = self._dilate(a.astype(np.float32), (0.5, 0.5, 1.0) if fill is None else (fill,) * 3)
         return out
 

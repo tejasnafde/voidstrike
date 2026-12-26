@@ -85,11 +85,11 @@ def pilot(ship, c, lean=0.12, suit=7):
     for s in (-1, 1):
         b((s * 0.21, 0.42, 0.36), (0.05, 1.1, 0.08), (-lean, 0, 0), 2, 0.01)
         b((s * 0.27, 0.05, -0.02), (0.05, 0.16, 0.5), m=3, bev=0.01)
-    b((0, 0.3, 0.08), (0.4, 0.5, 0.24), (-lean, 0, 0))
+    ship.lathe([(0.14, 0.03), (0.17, 0.12), (0.185, 0.3), (0.225, 0.44), (0.17, 0.53), (0.075, 0.57), (0.065, 0.64)], (x, y, z + 0.08), 10,
+               squash=0.62, rot=(-PI / 2 - lean, 0, 0), mat=suit, dens=1.5, smooth=60, fix=False)
     b((0, 0.33, -0.06), (0.26, 0.3, 0.09), (-lean, 0, 0), 3, 0.02)
     for s in (-1, 1):
-        b((s * 0.24, 0.42, 0.06), (0.15, 0.2, 0.18))
-        ship.tube([(x + s * 0.27, y + 0.4, z + 0.04), (x + s * 0.3, y + 0.16, z - 0.1), (x + s * 0.17, y + 0.12, z - 0.42)], (0.062, 0.056, 0.045), 7, mat=suit, dens=1.5)
+        ship.tube([(x + s * 0.17, y + 0.49, z + 0.07), (x + s * 0.27, y + 0.4, z + 0.04), (x + s * 0.3, y + 0.16, z - 0.1), (x + s * 0.17, y + 0.12, z - 0.42)], (0.07, 0.078, 0.058, 0.045), 7, mat=suit, dens=1.5)
         b((s * 0.16, 0.12, -0.45), (0.09, 0.09, 0.1), m=6)
         ship.tube([(x + s * 0.11, y + 0.02, z - 0.02), (x + s * 0.13, y + 0.1, z - 0.5), (x + s * 0.13, y - 0.25, z - 0.8)], (0.09, 0.075, 0.055), 7, mat=suit, dens=1.5)
         ship.tube([(x + s * 0.09, y + 0.56, z - 0.02), (x + s * 0.07, y + 0.3, z - 0.085)], 0.018, 5, mat=6, dens=1.5)
@@ -136,6 +136,67 @@ def canopy(ship, keys, hoops, rails=(0.02,), top_bar=True, stations=10, segs=16,
         f.patch(*lim, PI / 2 - 0.05, PI / 2 + 0.05, lift=0.022, nz=7, na=2, base=-0.03, mat=mat, smooth=40, dens=1.4)
     ship.keeping = False
     return f
+
+
+def cockpit(ship, x, y, z, w=1.0, h=1.0, n=2.0, segs=16, top_bar=True, mat=1, aft=True, bar=0.055, suit=7):
+    """
+    Seat, pilot, panel and framed canopy. (x, y, z) is the middle of the sill; the
+    hull below needs a cut from z - 1.45 to z + 1.1, about 0.42 * w each way.
+    n below 2 gives flat panes. Paint adds the instrument light with style.cockpit_glow.
+    """
+    ck = [(-2.15, 0.26, 0.05), (-1.55, 0.43, 0.34), (-0.7, 0.49, 0.62), (0.3, 0.54, 0.66), (1.05, 0.55, 0.58), (1.35, 0.55, 0.54)]
+    keys = [(z + a, b * w, c * h, 0.12, y, n, 2, x) for a, b, c in ck]
+    f = canopy(ship, keys, [z + q for q in (-1.42, -0.55, 0.35, 1.02)], rails=(0.03, 0.62), top_bar=top_bar, segs=segs, mat=mat, bar=bar)
+    pilot(ship, (x, y - 0.44, z + 0.2), suit=suit)
+    dash(ship, (x, y - 0.08, z - 0.95), 0.66 * w)
+    if aft:
+        ship.box((x, y - 0.24, z + 0.85), (0.8 * w, 0.6, 0.5), bevel=0, mat=3)
+        clutter(ship, (x, y + 0.06, z + 0.85), (0, 0, 1), (1, 0, 0), (0, 1, 0), 0.5, 0.7 * w, 7, 3, 0.18 * h, pipes=2)
+    ship.cockpits = getattr(ship, 'cockpits', []) + [(x, y, z)]
+    return f
+
+
+def both(side, a, b):
+    """Angles a..b on the starboard side (side 1) or mirrored to port (side -1), sorted, in radians from degrees."""
+    a, b = math.radians(a), math.radians(b)
+    return (a, b) if side > 0 else tuple(sorted((PI - a, PI - b)))
+
+
+def gun_pod(ship, x, y, z0, z1, hw=0.3, hh=0.34, seed=1, n=3, bay=True, collar=4, segs=14):
+    """Housing behind a gun: collar, top and belly plates, an open loading bay on the outer flank."""
+    L = z1 - z0
+    k = [(z0, hw * 0.55, hh * 0.55, hh * 0.6, y, n, n, x), (z0 + L * 0.08, hw * 0.86, hh * 0.84, hh * 0.9, y, n, n, x), (z0 + L * 0.32, hw, hh, hh * 1.2, y, n, n, x),
+         (z0 + L * 0.68, hw, hh * 0.95, hh * 1.2, y, n, n, x), (z1 - L * 0.05, hw * 0.45, hh * 0.45, hh * 0.6, y - 0.05, n, n, x), (z1, hw * 0.2, hh * 0.2, hh * 0.25, y - 0.06, 2, 2, x)]
+    side = 1 if x > 0 else -1
+    a = both(side, 20, 64)
+    cz = (z0 + L * 0.16, z0 + L * 0.38)
+    p = Loft(ship, k, 8, segs, cuts=[(*cz, *a, hw * 0.35)] if bay else [])
+    p.build()
+    p.patch(z0 + L * 0.075, z0 + L * 0.125, -PI / 2, 1.5 * PI - 1e-3, lift=0.02, nz=2, na=segs + 1, mat=collar)
+    p.patch(z0 + L * 0.42, z0 + L * 0.72, *both(1, 35, 145), lift=0.03, nz=3, na=5)
+    p.patch(z0 + L * 0.2, z0 + L * 0.66, math.radians(215), math.radians(325), lift=0.03, nz=3, na=5, mat=1)
+    if bay:
+        o, u, v, nn = p.frame(sum(cz) / 2, sum(a) / 2)
+        clutter(ship, o - nn * hw * 0.32, u, v, nn, (cz[1] - cz[0]) * 0.92, hw * 0.8, 8, seed, hw * 0.24, pipes=3)
+    ship.lathe([(hw * 0.4, z0 - 0.25), (hw * 0.52, z0 - 0.22), (hw * 0.56, z0 + L * 0.06)], (x, y, 0), 12, mat=11, fix=False)
+    return p
+
+
+def turret(ship, c, r=0.6, barrels=2, length=1.7, pitch=0.12, flip=1, yaw=0.0):
+    """Remote twin-gun turret on a ring; flip -1 hangs it under the hull."""
+    x, y, z = c
+    R = (PI / 2 * flip, 0, 0)
+    ship.lathe([(r * 1.15, 0.12 if flip > 0 else 0.12), (r * 1.15, -0.05), (r, -0.1), (r, -0.16)], c, 18, rot=R, mat=11)
+    prof = [(r * 0.96, 0.1), (r * 0.94, -r * 0.35), (r * 0.7, -r * 0.72), (r * 0.3, -r * 0.88), (0.01, -r * 0.9)]
+    ship.lathe(prof, c, 14, rot=R, mat=0, smooth=30)
+    ship.box((x, y + flip * r * 0.42, z - r * 0.5), (r * 1.0, r * 0.5, r * 0.9), (pitch * flip, 0, 0), bevel=0.03, mat=1)
+    for k in range(barrels):
+        o = (k - (barrels - 1) / 2) * r * 0.62
+        q = np.array([x + o, y + flip * r * 0.45, z - r * 0.8])
+        d = np.array([0, math.sin(pitch) * flip, -math.cos(pitch)])
+        ship.tube([q, q + d * length * 0.45, q + d * length * 0.46, q + d * length], (0.075, 0.075, 0.045, 0.04), 8, mat=11)
+        ship.tube([q + d * length * 0.9, q + d * length * 1.02], 0.06, 8, mat=11)
+    ship.box((x + r * 0.7, y + flip * r * 0.5, z + r * 0.1), (0.14, 0.2, 0.3), bevel=0.02, mat=3)
 
 
 def missile(ship, c, length=2.1, r=0.11, mat=1, band=4, pylon=0.18):

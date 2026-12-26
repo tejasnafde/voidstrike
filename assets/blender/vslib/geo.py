@@ -260,7 +260,8 @@ class Loft:
     Angles: 0 is +X (starboard), pi/2 the top, -pi/2 the belly.
     """
 
-    def __init__(self, ship, keys, stations=30, segs=32, cuts=(), a_range=None, **kw):
+    def __init__(self, ship, keys, stations=30, segs=32, cuts=(), a_range=None, seam=-PI / 2, **kw):
+        self.seam = seam     # where the closed skin starts; keep it away from cuts
         self.ship, self.kw, self.cuts = ship, kw, cuts
         self.keys = [list(k) + [0.0] * (8 - len(k)) for k in keys]
         zs = [k[0] for k in self.keys]
@@ -270,7 +271,7 @@ class Loft:
         base = np.linspace(self.z0, self.z1, stations)
         hard = sorted(set(zs) | {z for c in cuts for z in c[:2]})
         self.zs = self._merge(base, hard, (self.z1 - self.z0) / stations * 0.45)
-        a0, a1 = a_range if a_range else (-PI / 2, 1.5 * PI)
+        a0, a1 = a_range if a_range else (seam, seam + 2 * PI)
         ha = sorted({a0, a1} | {self._wrap(a) for c in cuts for a in c[2:4]})
         self.angles = self._merge(np.linspace(a0, a1, segs + 1), ha, (a1 - a0) / segs * 0.45)
         rows = interp(self.keys, np.linspace(self.z0, self.z1, 40))
@@ -280,9 +281,8 @@ class Loft:
         self._ga = a
         self._gl = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
 
-    @staticmethod
-    def _wrap(a):
-        return a + 2 * PI if a < -PI / 2 - 1e-6 else a
+    def _wrap(self, a):
+        return a + 2 * PI if a < self.seam - 1e-6 else a
 
     @staticmethod
     def _merge(base, hard, gap):
@@ -317,6 +317,10 @@ class Loft:
 
     def _pc(self, z, a):
         t = np.interp(a, self._ga, self._gl)
+        if self.a_range is None:
+            under, over = a < self._ga[0] - 1e-6, a > self._ga[-1] + 1e-6
+            t = np.where(under, np.interp(a + 2 * PI, self._ga, self._gl) - self._gl[-1], t)
+            t = np.where(over, np.interp(a - 2 * PI, self._ga, self._gl) + self._gl[-1], t)
         out = np.zeros((len(z), len(a), 2))
         out[..., 0] = z[:, None]
         out[..., 1] = t[None]
