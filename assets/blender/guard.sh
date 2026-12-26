@@ -5,4 +5,4 @@ swap=$(sysctl -n vm.swapusage | sed -E 's/.*used = ([0-9.]+)M.*/\1/')
 print "GUARD load $load swap ${swap}M"
 print "$(date +%H:%M:%S) load $load swap $swap" >> ${TMPDIR:-/tmp}/voidstrike-guard.log
 if (( load > 6 || swap > 3300 )); then print "GUARD busy: not starting"; exit 75; fi
-if pgrep -f 'blender .*assets/blender/|chrome-headless-shell' >/dev/null; then print "GUARD another heavy job is running"; exit 75; fi
+if pgrep -ix 'blender|chrome-headless-shell' >/dev/null; then print "GUARD another heavy job is running"; exit 75; fi
