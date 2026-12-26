@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import type { HardpointState, ShipClassId, Team } from '../../shared/types';
 
-// STUB. The ship-model module replaces these bodies and keeps the signatures.
+import { fighter } from './fighters';
+import { capital, equipment, mount } from './capitals';
+import { finish, plumes } from './finish';
+export { previewMounts } from './capitals';
+
 // Models are built in code (no asset files), face -Z, sit at the origin, and
 // are in metres. Each call returns a fresh object the caller may add to a scene.
 
@@ -24,12 +28,68 @@ export interface CapitalModel {
   dispose(): void;
 }
 
-export function buildShipModel(_cls: ShipClassId, _team: Team): ShipModel {
-  const root = new THREE.Mesh(new THREE.ConeGeometry(4, 16, 6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
-  return { root, engines: [new THREE.Vector3(0, 0, 8)], muzzles: [new THREE.Vector3(0, 0, -8)], update() {}, dispose() {} };
+export function buildShipModel(cls: ShipClassId, team: Team): ShipModel {
+  const skin = finish(team,false);
+  const root = new THREE.LOD();
+  const near = fighter(cls,team,false);
+  const detailed = new THREE.Mesh(near.parts.geometry(),skin.material);
+  const far = new THREE.Mesh(fighter(cls,team,true).parts.geometry(),skin.material);
+  root.addLevel(detailed,0);
+  root.addLevel(far,220,.12);
+  far.visible=false;
+  const jets = plumes(near.ports,skin);
+  root.add(jets);
+  return {
+    root, muzzles:near.muzzles,
+    engines:near.ports.filter(port=>!port[4]).map(([x,y,z])=>new THREE.Vector3(x,y,z)),
+    update(dt,{throttle,boosting,hullFrac}) {
+      skin.animate(dt,hullFrac,throttle,Number(boosting),false);
+    },
+    dispose() {
+      detailed.geometry.dispose();
+      far.geometry.dispose();
+      jets.geometry.dispose();
+      jets.material.dispose();
+      skin.material.dispose();
+    },
+  };
 }
 
-export function buildCapitalModel(_team: Team, _hardpoints: readonly HardpointState[]): CapitalModel {
-  const root = new THREE.Mesh(new THREE.BoxGeometry(160, 90, 800), new THREE.MeshStandardMaterial());
-  return { root, hardpoints: new Map(), update() {}, dispose() {} };
+export function buildCapitalModel(team: Team, hardpoints: readonly HardpointState[]): CapitalModel {
+  const skin = finish(team,true);
+  const root = new THREE.Mesh(capital(team).geometry(),skin.material);
+  const gear = equipment(skin.material);
+  const vents = plumes([[-30,62,257,15,true],[30,62,77,14,true],[0,48,-187,13,true]],skin);
+  root.add(gear,vents);
+  const objects = new Map<number,THREE.Object3D>();
+  const shapes = new Map<HardpointState['kind'],THREE.BufferGeometry>();
+  const exhaust = plumes([[0,0,19,23]],skin);
+  for (const {kind,localPos,id,alive} of hardpoints) {
+    if (!shapes.has(kind)) shapes.set(kind,mount(kind,team).geometry());
+    const obj = new THREE.Mesh(shapes.get(kind),skin.material);
+    obj.position.fromArray(localPos);
+    obj.name = kind;
+    obj.visible = alive;
+    if (localPos[1]<0) obj.rotation.z = Math.PI;
+    if (kind==='engine') obj.add(exhaust.clone());
+    objects.set(id,obj);
+    root.add(obj);
+  }
+  return {
+    root, hardpoints:objects,
+    update(dt,{hullFrac,shielded}) {
+      skin.animate(dt,hullFrac,.54,0,shielded);
+    },
+    dispose() {
+      root.geometry.dispose();
+      gear.geometry.dispose();
+      gear.dispose();
+      vents.geometry.dispose();
+      vents.material.dispose();
+      exhaust.geometry.dispose();
+      exhaust.material.dispose();
+      for (const shape of shapes.values()) shape.dispose();
+      skin.material.dispose();
+    },
+  };
 }
