@@ -68,7 +68,7 @@ export function slider(
   const track = h('div.track', null, fill, h('i.knob'));
   const value = h('span.num');
   const el = h('div.row', { role: 'slider', 'aria-label': label }, h('span.lab', null, label), track, value);
-  const put = (v: number): void => o.set(Math.min(o.max, Math.max(o.min, Math.round(v / o.step) * o.step)));
+  const put = (v: number): void => o.set(Math.min(o.max, Math.max(o.min, Number((Math.round(v / o.step) * o.step).toFixed(2)))));
   const drag = (e: PointerEvent): void => {
     const r = track.getBoundingClientRect();
     put(o.min + ((e.clientX - r.left) / r.width) * (o.max - o.min));

@@ -248,6 +248,8 @@ export interface GameSession {
    * resume, or (fatal) the match is over for this player and only quitting is left.
    */
   readonly notice?: { text: string; fatal: boolean } | null;
+  /** What is being played, so the HUD of a joined match can name the goal. The UI knows it for matches it started itself. */
+  readonly match?: { mode: GameMode; killLimit?: number };
   /** Call once per rendered frame with real elapsed seconds and the latest local input. */
   update(dtSec: number, input: InputCmd): FrameResult;
   dispose(): void;
@@ -335,6 +337,9 @@ export interface Lobby {
   start(opts: { durationSec: number; botSkill: number; mode?: GameMode; killLimit?: number }): void;
   /** Every player but the host is ready. A hint for the UI: the host may start anyway. */
   readonly allReady?: boolean;
+  /** Match settings the host has picked so far, shown to the others. The host's UI writes them with setOptions. */
+  readonly options?: { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number };
+  setOptions?(opts: { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number }): void;
   /** Fires on every peer, host included, when the match begins. */
   onStart(cb: (session: GameSession) => void): void;
   /** Fires when the host is lost or the connection fails. */
