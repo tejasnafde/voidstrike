@@ -2,7 +2,7 @@
 # Build one model, headless and gently: assets/blender/run.sh helios_fighter [texture size]
 cd "${0:h}/../.." || exit 1
 zmodload zsh/zselect zsh/stat
-assets/blender/guard.sh || exit 75
+assets/blender/guard.sh 5 || exit 75
 log=$(mktemp -t voidstrike-blender)
 taskpolicy -b nice -n 19 ${BLENDER:-/opt/homebrew/bin/blender} -b -t 2 --factory-startup --python-exit-code 1 -P "assets/blender/$1.py" -- "${@:2}" > $log 2>&1 &
 pid=$!

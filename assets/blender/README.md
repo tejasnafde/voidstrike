@@ -5,7 +5,7 @@ output. The game builds without Blender.
 
 - One model: `assets/blender/run.sh helios_fighter [texture size]`
 - All: `npm run build:models`, or name some: `npm run build:models -- helios_fighter --size 2048`
-- `guard.sh` refuses to start when the load is above 6, swap is above 3300 MB, or
+- `guard.sh` refuses to start when the load is 5 or more for Blender (6 for the browser), swap is above 3300 MB, or
   another model build or screenshot run is going. `run.sh` runs Blender on two
   threads at background priority and kills it above 1500 MB or after 8 minutes
   without a finished bake. Iterate at 1024 px (the default)
