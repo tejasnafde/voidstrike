@@ -1,0 +1,183 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SHIP_STATS } from '../../../shared/ships';
+import type { ShipClassId, Team } from '../../../shared/types';
+import type { ShipModel } from '../index';
+import { buildFx, type EngineSpec, type LampSpec } from './fx';
+import { hullMaterial } from './hull';
+
+// Ship models built by assets/blender and stored as public/models/*.glb.
+// Call preloadShipModels() once before the first build call; after that builds
+// are synchronous and share geometry and textures between ships.
+
+export const FACTION = ['helios', 'umbra'] as const;
+const CLASSES: readonly ShipClassId[] = ['interceptor', 'fighter', 'bomber'];
+const ENGINE_TINT = [new THREE.Color(0.16, 0.62, 1.0), new THREE.Color(1.0, 0.13, 0.05)] as const;
+
+/** Beyond this many metres a ship draws its low-detail mesh. */
+const LOD_DISTANCE = 260;
+
+const templates = new Map<string, THREE.Group>();
+let loading: Promise<void> | null = null;
+
+export function preloadShipModels(): Promise<void> {
+  loading ??= (async () => {
+    const loader = new GLTFLoader();
+    const names = FACTION.flatMap((f) => CLASSES.map((c) => `${f}-${c}`));
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
+          prepare(gltf.scene);
+          templates.set(name, gltf.scene);
+        } catch (e) {
+          console.warn(`Ship model ${name} did not load`, e);
+        }
+      }),
+    );
+  })();
+  return loading;
+}
+
+export function hasShipModel(cls: ShipClassId, team: Team): boolean {
+  return templates.has(`${FACTION[team]}-${cls}`);
+}
+
+function prepare(scene: THREE.Group): void {
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = o.material as THREE.MeshStandardMaterial;
+    for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap, m.emissiveMap]) if (t) t.anisotropy = 8;
+  });
+}
+
+const vec = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());
+
+interface Mover {
+  node: THREE.Object3D;
+  /** Euler turn and shift at full boost, and turn at full throttle, from the node's extras. */
+  turn: THREE.Vector3;
+  shift: THREE.Vector3;
+  pos: THREE.Vector3;
+}
+
+export function buildShipModelGltf(cls: ShipClassId, team: Team): ShipModel {
+  const template = templates.get(`${FACTION[team]}-${cls}`);
+  if (!template) throw new Error(`Ship model ${FACTION[team]}-${cls} is not loaded: await preloadShipModels() first`);
+  const scene = template.clone(true);
+  scene.updateMatrixWorld(true);
+  const tint = ENGINE_TINT[team];
+  const near = new THREE.Group();
+  const engines: EngineSpec[] = [];
+  const lamps: LampSpec[] = [];
+  const fires: THREE.Vector3[] = [];
+  const movers: Mover[] = [];
+  const meshes: THREE.Mesh[] = [];
+  let glass: THREE.Mesh | null = null;
+  let low: THREE.Mesh | null = null;
+
+  const ship = scene.children[0] ?? scene;
+  // GLTFLoader strips dots from node names, so match on the stored prefix.
+  for (const o of [...ship.children]) {
+    const u = o.userData as Record<string, unknown>;
+    if (o.name.startsWith('engine')) engines.push({ pos: vec(o), radius: Number(u.radius), depth: Number(u.depth) });
+    else if (o.name.startsWith('light'))
+      lamps.push({
+        pos: vec(o),
+        color: new THREE.Color(String(u.color)),
+        blink: Number(u.blink),
+        phase: Number(u.phase),
+        size: Number(u.size),
+        parent: u.parent ? ship.children.find((c) => c.userData.key === u.parent) : undefined,
+      });
+    else if (o.name.startsWith('fire')) fires.push(vec(o));
+    else if (o instanceof THREE.Mesh) {
+      if (o.name === 'lod1') low = o;
+      else if (o.name === 'glass') glass = o;
+      else {
+        meshes.push(o);
+        const turn = u.boost_turn as number[] | undefined;
+        const shift = u.boost_shift as number[] | undefined;
+        if (turn || shift) movers.push({ node: o, turn: new THREE.Vector3(...(turn ?? [0, 0, 0])), shift: new THREE.Vector3(...(shift ?? [0, 0, 0])), pos: o.position.clone() });
+      }
+    }
+  }
+
+  const source = meshes[0]!.material as THREE.MeshStandardMaterial;
+  const { material, uniforms } = hullMaterial(source, tint, engines.map((e) => new THREE.Vector4(e.pos.x, e.pos.y, e.pos.z, e.radius)));
+  for (const m of meshes) {
+    m.material = material;
+    m.castShadow = m.receiveShadow = true;
+    near.add(m);
+  }
+  const glassMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x0a0d10,
+    roughness: 0.05,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.26,
+    envMapIntensity: 1.6,
+    specularIntensity: 1,
+    clearcoat: 1,
+    clearcoatRoughness: 0.03,
+    depthWrite: false,
+  });
+  // Reflections must not fade with the glass, or a canopy reads as a hole.
+  glassMaterial.premultipliedAlpha = true;
+  glassMaterial.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      'gl_FragColor = vec4(totalDiffuse * diffuseColor.a + totalSpecular + sheenSpecularDirect * 0.0, diffuseColor.a);',
+    ).replace('sheenSpecularDirect * 0.0', 'vec3(0.0)').replace('#include <premultiplied_alpha_fragment>', '');
+  };
+  if (glass) {
+    (glass as THREE.Mesh).material = glassMaterial;
+    (glass as THREE.Mesh).renderOrder = 1;
+    near.add(glass);
+  }
+
+  const root = new THREE.Group();
+  root.name = `${FACTION[team]}-${cls}`;
+  const lod = new THREE.LOD();
+  lod.addLevel(near, 0);
+  if (low) {
+    (low as THREE.Mesh).material = material;
+    lod.addLevel(low, LOD_DISTANCE);
+  }
+  root.add(lod);
+  const fx = buildFx(engines, lamps, fires, tint);
+  root.add(fx.mesh);
+
+  let time = Math.random() * 10;
+  let power = 0.3;
+  let boost = 0;
+  return {
+    root,
+    engines: engines.map((e) => new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z + e.depth)),
+    muzzles: SHIP_STATS[cls].muzzles.map((m) => new THREE.Vector3(...m)),
+    update(dt, s) {
+      time += dt;
+      const ease = (rate: number): number => 1 - Math.exp(-rate * dt);
+      power += ((s.boosting ? 1 : 0.18 + 0.67 * s.throttle) - power) * ease(6);
+      boost += ((s.boosting ? 1 : 0) - boost) * ease(4.5);
+      const damage = THREE.MathUtils.clamp(1 - s.hullFrac, 0, 1);
+      // A badly hit reactor surges and drops out.
+      const cough = damage > 0.55 ? 1 - (damage - 0.55) * 1.2 * Math.max(0, Math.sin(time * 23) * Math.sin(time * 7.3)) : 1;
+      uniforms.uTime.value = time;
+      uniforms.uDamage.value = damage;
+      uniforms.uPower.value = power * cough;
+      const k = boost * boost * (3 - 2 * boost);
+      for (const m of movers) {
+        m.node.rotation.set(m.turn.x * k, m.turn.y * k, m.turn.z * k);
+        m.node.position.copy(m.pos).addScaledVector(m.shift, k);
+      }
+      fx.update(time, power * cough, boost, damage);
+    },
+    dispose() {
+      fx.dispose();
+      material.dispose();
+      glassMaterial.dispose();
+    },
+  };
+}
