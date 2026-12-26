@@ -237,6 +237,17 @@ export interface GameSession {
   readonly localShipId: number | null;
   /** Round trip to the host in ms; 0 for offline and host. */
   readonly pingMs: number;
+  /**
+   * Client only: other ships are drawn this many seconds behind the local one,
+   * and the host judges hits against where they really are. A lead marker must
+   * aim at pos + vel * (distance / shot speed + remoteDelaySec).
+   */
+  readonly remoteDelaySec?: number;
+  /**
+   * Show this over the match while set: the host left and the match is about to
+   * resume, or (fatal) the match is over for this player and only quitting is left.
+   */
+  readonly notice?: { text: string; fatal: boolean } | null;
   /** Call once per rendered frame with real elapsed seconds and the latest local input. */
   update(dtSec: number, input: InputCmd): FrameResult;
   dispose(): void;
@@ -306,7 +317,9 @@ export interface Lobby {
   onChange(cb: () => void): void;
   setSelf(patch: Partial<Pick<LobbyPlayer, 'name' | 'team' | 'cls' | 'ready'>>): void;
   /** Host only: start the match for everyone. */
-  start(opts: { durationSec: number; botSkill: number }): void;
+  start(opts: { durationSec: number; botSkill: number; mode?: GameMode; killLimit?: number }): void;
+  /** Every player but the host is ready. A hint for the UI: the host may start anyway. */
+  readonly allReady?: boolean;
   /** Fires on every peer, host included, when the match begins. */
   onStart(cb: (session: GameSession) => void): void;
   /** Fires when the host is lost or the connection fails. */

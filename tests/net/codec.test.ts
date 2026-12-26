@@ -1,0 +1,202 @@
+import { describe, expect, test } from 'vitest';
+import { SNAPSHOT_RATE } from '../../src/shared/constants';
+import type { MatchConfig, Quat, ShipState, SimEvent, WorldState } from '../../src/shared/types';
+import { readEvents, writeEvents } from '../../src/net/events';
+import { SnapshotDecoder, SnapshotEncoder, seatsOf } from '../../src/net/snapshot';
+import { ROT, Reader, Writer, asSent } from '../../src/net/wire';
+import { createFakeSim } from './fake-sim';
+import { input } from './harness';
+
+const config = (humans: number): MatchConfig => ({
+  seed: 1,
+  durationSec: 300,
+  botSkill: 0.5,
+  players: Array.from({ length: humans }, (_, n) => ({ pilotId: `p${n}`, name: `Pilot ${n}`, team: (n % 2) as 0 | 1, cls: 'bomber' as const })),
+});
+
+/** Every field of ShipState set to something that is not its rest value. */
+const full: Required<ShipState> = {
+  id: 0,
+  pilotId: 'p0',
+  name: 'Pilot 0',
+  team: 0,
+  cls: 'interceptor',
+  pos: [-5999.123, 12.345, 4200.001],
+  rot: [0.5, -0.5, 0.5, -0.5],
+  vel: [390, -120.5, 0.25],
+  throttle: 0.6,
+  boosting: true,
+  hull: 74.25,
+  hullMax: 75,
+  shield: 12.34,
+  shieldMax: 65,
+  energy: 0.5,
+  heat: 1,
+  missiles: 2,
+  lockTargetId: 214,
+  lockProgress: 1,
+  alive: true,
+  respawnIn: 0,
+  kills: 11,
+  deaths: 300,
+  angVel: [1.75, -1.3, 3.6],
+  evadeTime: 0.4,
+  evadeDir: -1,
+  evadeCooldown: 3.5,
+  boostLock: true,
+  fireCooldown: 0.115,
+  muzzle: 1,
+  coolDelay: 0.3,
+  overheated: true,
+  missileCooldown: 0.7,
+  missileReload: 16,
+  shieldDelay: 4,
+  spawnProtect: 2.5,
+  lastInput: input({ seq: 40_000, pitch: -1, yaw: 0.25, roll: 1, throttle: 1, boost: true, fireSecondary: true, evade: -1 }),
+  nextCls: 'bomber',
+  lastHitBy: 0,
+  lastHitAge: 5,
+};
+
+function near(got: unknown, want: unknown, path = ''): void {
+  if (typeof want === 'number') {
+    expect(Math.abs((got as number) - want), `${path}: ${String(got)} vs ${want}`).toBeLessThan(0.02);
+  } else if (typeof want === 'object' && want !== null) {
+    for (const [k, v] of Object.entries(want)) near((got as Record<string, unknown>)?.[k], v, `${path}.${k}`);
+  } else {
+    expect(got, path).toBe(want);
+  }
+}
+
+const sameTurn = (a: Quat, b: Quat): number => Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
+
+describe('snapshot codec', () => {
+  test('every ship field survives, and fields at rest cost nothing', () => {
+    const template = createFakeSim(config(1)).snapshot();
+    const state: WorldState = structuredClone(template);
+    state.tick = 100_000;
+    state.phase = 'ended';
+    state.winner = 1;
+    state.score = [12, 345];
+    state.ships[0] = structuredClone(full);
+    const got = new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+    const { rot, ...rest } = full;
+    near(got.ships[0], rest, 'ship');
+    expect(sameTurn(got.ships[0]!.rot, rot)).toBeCloseTo(1, 7);
+    expect(got).toMatchObject({ tick: 100_000, phase: 'ended', winner: 1, score: [12, 345] });
+    expect(got.ships[1]!.evadeTime).toBeUndefined();
+
+    const plain = structuredClone(state);
+    plain.ships[0] = { ...structuredClone(template.ships[0]!) };
+    const bigger = new SnapshotEncoder(template).encode(state).length - new SnapshotEncoder(template).encode(plain).length;
+    expect(bigger).toBeGreaterThan(40);
+  });
+
+  test('damage to capital ships survives', () => {
+    const template = createFakeSim(config(1)).snapshot();
+    const state = structuredClone(template);
+    Object.assign(state.capitals[1]!, { hull: 4321.5, shielded: false });
+    Object.assign(state.capitals[1]!.hardpoints[14]!, { hp: 0, alive: false });
+    Object.assign(state.capitals[1]!.hardpoints[3]!, { hp: 20.5 });
+    const got = new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+    near(got.capitals, state.capitals);
+  });
+
+  test('rotations keep their accuracy whichever part is largest', () => {
+    for (let n = 0; n < 200; n++) {
+      const raw = [Math.sin(n * 1.3), Math.cos(n * 2.1), Math.sin(n * 0.7 + 1), Math.cos(n * 3.3 + 2)];
+      const l = Math.hypot(...raw);
+      const q = raw.map((v) => v / l) as Quat;
+      const o = new Writer();
+      ROT.write(o, q);
+      expect(o.done().length).toBe(6);
+      expect(1 - sameTurn(ROT.read(new Reader(o.done())), q)).toBeLessThan(1e-8);
+    }
+  });
+
+  test('shots arrive, move, and vanish on time although 1 snapshot in 4 is lost', () => {
+    const sim = createFakeSim(config(2));
+    const template = sim.snapshot();
+    const enc = new SnapshotEncoder(template);
+    const dec = new SnapshotDecoder(template);
+    let compared = 0;
+    let sent = 0;
+    for (let tick = 1; tick <= 1200; tick++) {
+      sim.step(new Map([[0, input({ firePrimary: true, yaw: 0.4 })], [5, input()]]));
+      enc.observe(sim.state);
+      if (tick % 3) continue;
+      const bytes = enc.encode(sim.state);
+      if (++sent % 4 === 0) continue;
+      const got = dec.decode(bytes)!;
+      const want = new Map(sim.state.projectiles.map((p) => [p.id, p]));
+      expect(got.projectiles.map((p) => p.id).sort()).toEqual([...want.keys()].sort());
+      for (const p of got.projectiles) {
+        near(p.pos.map((v) => v / 10), want.get(p.id)!.pos.map((v) => v / 10), `shot ${p.id}`);
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(5000);
+  });
+
+  test('old and broken packets are refused', () => {
+    const sim = createFakeSim(config(1));
+    const template = sim.snapshot();
+    const enc = new SnapshotEncoder(template);
+    const dec = new SnapshotDecoder(template);
+    sim.step(new Map());
+    const first = enc.encode(sim.state);
+    sim.step(new Map());
+    const second = enc.encode(sim.state);
+    expect(() => dec.decode(second.subarray(0, 60))).toThrow(RangeError);
+    expect(dec.decode(second)?.tick).toBe(2);
+    expect(dec.decode(first)).toBeNull();
+  });
+
+  test('ten human ships in a firefight stay small', () => {
+    const sim = createFakeSim(config(10));
+    const template = sim.snapshot();
+    const enc = new SnapshotEncoder(template);
+    const sizes: number[] = [];
+    const cmds = new Map(sim.state.ships.map((s) => [s.id, input({ seq: 20_000, firePrimary: true, yaw: 0.3 })]));
+    // Worst case: every optional field away from rest on every ship.
+    const { id: _i, pilotId: _p, name: _n, team: _t, pos: _o, rot: _r, vel: _v, ...busy } = full;
+    for (let tick = 1; tick <= 600; tick++) {
+      sim.step(cmds);
+      enc.observe(sim.state);
+      const state = { ...sim.state, ships: sim.state.ships.map((s) => ({ ...busy, ...s, ...{ evadeTime: 0.3 } })) };
+      if (tick % 3 === 0) sizes.push(enc.encode(state).length);
+    }
+    const mean = sizes.reduce((a, b) => a + b) / sizes.length;
+    console.log(`snapshot, 10 humans all firing: mean ${Math.round(mean)} B, max ${Math.max(...sizes)} B, ${((mean * SNAPSHOT_RATE) / 1000).toFixed(1)} kB/s per client`);
+    expect(mean).toBeLessThan(1600);
+  });
+
+  test('seats carry names and pilots', () => {
+    const sim = createFakeSim(config(2));
+    const template = sim.snapshot();
+    const dec = new SnapshotDecoder(template);
+    sim.setPilot(0, null);
+    dec.setRoster(seatsOf(sim.state));
+    sim.step(new Map());
+    expect(dec.decode(new SnapshotEncoder(template).encode(sim.state))!.ships[0]).toMatchObject({ pilotId: null, name: 'Bot 0' });
+  });
+});
+
+test('events round trip, including kinds the codec has no table for', () => {
+  const list: { tick: number; event: SimEvent }[] = [
+    { tick: 500, event: { type: 'fire', ownerId: 3, kind: 'laser', pos: [1, 2, 3], dir: [0, 0, -1], team: 1 } },
+    { tick: 501, event: { type: 'hit', targetId: 104, byId: 3, pos: [-4000, 2, 3], onShield: true, damage: 9 } },
+    { tick: 502, event: { type: 'kill', killerId: 3, victimId: 7 } },
+    { tick: 502, event: { type: 'scrape', shipId: 2, pos: [0, 0, 0], speed: 31.5 } },
+    { tick: 503, event: { type: 'later-addition', note: 'x' } as unknown as SimEvent },
+  ];
+  const o = new Writer();
+  writeEvents(o, 9, list);
+  expect(readEvents(new Reader(o.done()))).toEqual({ seq: 9, list });
+});
+
+test('an input survives being sent twice unchanged', () => {
+  const once = asSent(input({ seq: 5, pitch: 0.123, yaw: -0.987, throttle: 0.6, evade: -1, cycleTarget: true }));
+  expect(asSent(once)).toEqual(once);
+  expect(once).toMatchObject({ seq: 5, evade: -1, cycleTarget: true, boost: false });
+});
