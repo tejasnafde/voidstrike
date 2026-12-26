@@ -223,7 +223,7 @@ export class Effects {
       const local = e.targetId === localId;
       const power = Math.min(1, e.damage / 45);
       if (e.onShield) {
-        this.shields.impact(ship.root, SHIP_SIZE[ship.cls].shell, NO_OFFSET, x, y, z, TEAM_PALE[ship.team], 1.5 + power * 2.2, 1.2 + power * 1.2);
+        this.shields.impact(ship.root, SHIP_SIZE[ship.cls].shell, NO_OFFSET, x, y, z, TEAM_PALE[ship.team], 1.1 + power * 1.9, 1.2 + power * 1.2);
         p.spawn(FLASH, x, y, z, v.x, v.y, v.z, 0, 0.08, 3, 5, 6, 6, 6, 1);
       } else {
         p.spawn(FLASH, x, y, z, v.x, v.y, v.z, 0, 0.09, 3.5, 6, 16, 10, 5, 1);

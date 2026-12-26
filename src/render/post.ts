@@ -76,8 +76,14 @@ void main(){
     col.r = texture(uScene, uv + c * split).r;
     col.b = texture(uScene, uv - c * split).b;
   }
-  if (any(isnan(col))) col = vec3(0.);
   vec3 bloom = texture(uBloom, uv).rgb;
+  // One bad sample at a triangle edge poisons a resolved pixel: borrow a neighbour.
+  if (any(isnan(col))) {
+    vec2 px = 1.5 / vec2(textureSize(uScene, 0));
+    col = texture(uScene, uv + px).rgb;
+    if (any(isnan(col))) col = texture(uScene, uv + vec2(px.x, -px.y) * 2.).rgb;
+    if (any(isnan(col))) col = bloom;
+  }
   col += bloom * uBloomGain;
   // Veiling glare: looking near the sun washes the frame a little, only while it is visible.
   if (uSunScreen.z > 0.) {
@@ -85,8 +91,8 @@ void main(){
     vec2 sd = (vUv - uSunScreen.xy) * vec2(uAspect, 1.);
     float sr = length(sd);
     float ang = atan(sd.y, sd.x);
-    float spikes = pow(abs(cos(ang * 3. + .35)), 90.) * exp(-sr * 7.) * .7 + pow(abs(cos(ang * 3. + .35)), 14.) * exp(-sr * 22.) * .5;
-    col += min(src, vec3(3.)) * uSunScreen.z * (exp(-sr * 2.6) * .022 + spikes * .16);
+    float spikes = pow(abs(cos(ang * 3. + .35)), 240.) * exp(-sr * 10.) * .7 + pow(abs(cos(ang * 3. + .35)), 30.) * exp(-sr * 26.) * .5;
+    col += min(src, vec3(3.)) * uSunScreen.z * vec3(1., .84, .62) * (exp(-sr * 3.4) * .016 + exp(-sr * 12.) * .10 + spikes * .12);
   }
   col *= uExposure * (1. - .34 * smoothstep(.10, .75, edge));
   col = curve(col);

@@ -52,7 +52,7 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
   const sun = SUN_DIR.clone().applyQuaternion(bay.quaternion.clone().invert());
 
   const r = rng(404);
-  const paint = [new THREE.Color(0.34, 0.325, 0.30), new THREE.Color(0.22, 0.215, 0.205), new THREE.Color(0.13, 0.15, 0.145), new THREE.Color(0.40, 0.235, 0.07)];
+  const paint = [new THREE.Color(0.21, 0.20, 0.185), new THREE.Color(0.135, 0.13, 0.125), new THREE.Color(0.085, 0.10, 0.097), new THREE.Color(0.27, 0.15, 0.045)];
   const b = new Builder();
   const l = new Builder();
   const V = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
