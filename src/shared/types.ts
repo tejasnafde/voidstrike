@@ -270,6 +270,10 @@ export interface InputSource {
   pollMenu(): MenuNav;
   /** Controller rumble, 0..1 for each motor; a no-op without support. */
   rumble(weak: number, strong: number, ms: number): void;
+  /** Button names for the device in use ("RT", "R2", "Left click"), keyed by action; see src/input/labels.ts. */
+  readonly labels?: Readonly<Record<string, string>>;
+  /** Call when a menu opens over a running match (pause): frees the mouse and holds the controls neutral. */
+  setMenuOpen?(open: boolean): void;
   dispose(): void;
 }
 
