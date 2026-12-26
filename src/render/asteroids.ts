@@ -7,6 +7,8 @@ import { rng, WORLD } from './worldMap';
 const SHAPES = 4;
 /** Subdivision per level of detail, and how many radii away each one starts. */
 const LODS = [{ detail: 26, from: 0 }, { detail: 9, from: 9 }, { detail: 3, from: 40 }];
+/** Rubble is under 3 m across and there are thousands of pieces: 80 triangles each, not 320. */
+const PEBBLE_DETAIL = 1;
 
 /** Value noise good enough for sculpting at load time. */
 function sculptNoise(seed: number): (x: number, y: number, z: number) => number {
@@ -111,7 +113,7 @@ export function createAsteroids(detail: THREE.Texture, q: Quality): Asteroids {
   const pos = new THREE.Vector3();
   const per = Math.floor(q.pebbles / SHAPES);
   for (let s = 0; s < SHAPES; s++) {
-    const mesh = new THREE.InstancedMesh(meshes[s]![2]!.geometry, material, per);
+    const mesh = new THREE.InstancedMesh(rock(s, PEBBLE_DETAIL), material, per);
     for (let i = 0; i < per; i++) {
       const host = big[Math.floor(r() * big.length)]!;
       pos.set(r() * 2 - 1, (r() * 2 - 1) * 0.6, r() * 2 - 1).normalize().multiplyScalar(host.radius * 1.15 + 260 * r() ** 2).add(host.pos);
@@ -143,7 +145,7 @@ export function createAsteroids(detail: THREE.Texture, q: Quality): Asteroids {
     },
     dispose() {
       for (const set of meshes) for (const m of set) { m.geometry.dispose(); m.dispose(); }
-      for (const p of pebbles) p.dispose();
+      for (const p of pebbles) { p.geometry.dispose(); p.dispose(); }
       material.dispose();
     },
   };
