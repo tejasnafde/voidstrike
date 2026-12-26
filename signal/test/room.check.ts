@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { unstable_startWorker } from 'wrangler';
 import type { FromServer, ToServer } from '../../src/net/signal-protocol';
+import { SignalClient } from '../../src/net/signaling';
 
 // Runs the real Worker in workerd on this machine and talks to it over sockets.
 
@@ -124,4 +125,26 @@ test('an oversized message or a flood ends the connection', async () => {
   const fast = await enter('FFFFFF');
   for (let n = 0; n < 400; n++) fast.peer.say('{}');
   expect((await fast.peer.next('error')).code).toBe('flood');
+});
+
+test('the game client comes back to its seat after its socket drops, even to a locked room', async () => {
+  const host = new SignalClient(base, 'GGGGGG');
+  await host.open(true);
+  const guest = new SignalClient(base, 'GGGGGG');
+  await guest.open(false);
+  const { id } = guest;
+  host.send({ t: 'lock' });
+  await expect(new SignalClient(base, 'GGGGGG').open(false)).rejects.toThrow('already started');
+
+  // The socket drops, as on a network change.
+  (guest as unknown as { socket: { close(): void } }).socket.close();
+  await expect.poll(() => host.peers.has(id)).toBe(false);
+  const heard = new Promise<unknown>((resolve) => (host.handlers = { onSignal: (from, data) => resolve([from, data]) }));
+  // Said while offline: goes out once it is back.
+  guest.send({ t: 'signal', to: host.id, data: 'hello again' });
+  expect(await heard).toEqual([id, 'hello again']);
+  expect(guest.id).toBe(id);
+  expect(host.peers.has(id)).toBe(true);
+  host.close();
+  guest.close();
 });

@@ -68,7 +68,8 @@ export class SignalClient {
 
   send(msg: ToServer): void {
     const text = JSON.stringify(msg);
-    if (this.online) this.socket?.send(text);
+    // A closing socket swallows data without a word, before its close event says so.
+    if (this.online && this.socket?.readyState === WebSocket.OPEN) this.socket.send(text);
     // Sent once the socket is back; offers older than that are useless anyway.
     else if (this.backlog.length < 50) this.backlog.push(text);
   }
