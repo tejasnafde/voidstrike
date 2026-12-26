@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+.switchboard/
+.DS_Store
+*.log
+.env*

@@ -1,0 +1,284 @@
+// Shared contracts. Every module codes against these and nothing else from a
+// sibling module. Additive changes are fine (new optional fields, new event
+// variants); renames and removals need the integrator, so put them in your report.
+//
+// Conventions:
+// - Right-handed, Y up. A ship's forward is -Z, its up is +Y (three.js default).
+// - Units: metres, seconds, radians. Fighters are 10 to 25 m long, capital ships
+//   600 to 1200 m, the arena is a sphere of ARENA_RADIUS around the origin.
+// - The simulation runs at a fixed TICK_RATE and never reads the clock or
+//   Math.random(): all randomness comes from the seed in MatchConfig.
+
+export type Vec3 = [x: number, y: number, z: number];
+export type Quat = [x: number, y: number, z: number, w: number];
+
+export type Team = 0 | 1;
+export type ShipClassId = 'interceptor' | 'fighter' | 'bomber';
+export type Phase = 'warmup' | 'battle' | 'ended';
+
+/** One frame of pilot intent. Produced by input (humans) or bots, eaten by the sim. */
+export interface InputCmd {
+  /** Rises by one per sim tick on the sender; used for client prediction. */
+  seq: number;
+  /** -1..1, positive = nose up. */
+  pitch: number;
+  /** -1..1, positive = nose right. */
+  yaw: number;
+  /** -1..1, positive = roll right (clockwise seen from behind). */
+  roll: number;
+  /** 0..1 target throttle. */
+  throttle: number;
+  boost: boolean;
+  brake: boolean;
+  firePrimary: boolean;
+  fireSecondary: boolean;
+  /** Dodge roll: -1 left, 1 right, 0 none. Edge-triggered by the sim. */
+  evade: -1 | 0 | 1;
+  /** Edge-triggered: lock the next enemy nearest the crosshair. */
+  cycleTarget: boolean;
+}
+
+export interface ShipState {
+  id: number;
+  /** Peer id of the human flying it, or null for a bot. */
+  pilotId: string | null;
+  name: string;
+  team: Team;
+  cls: ShipClassId;
+  pos: Vec3;
+  rot: Quat;
+  vel: Vec3;
+  throttle: number;
+  boosting: boolean;
+  hull: number;
+  hullMax: number;
+  shield: number;
+  shieldMax: number;
+  /** 0..1 boost energy. */
+  energy: number;
+  /** 0..1 primary weapon heat; at 1 the guns lock out until cool. */
+  heat: number;
+  missiles: number;
+  /** Ship or hardpoint id this ship is locking, or -1. */
+  lockTargetId: number;
+  /** 0..1; a missile can launch at 1. */
+  lockProgress: number;
+  alive: boolean;
+  /** Seconds until respawn while dead, else 0. */
+  respawnIn: number;
+  kills: number;
+  deaths: number;
+}
+
+export type ProjectileKind = 'laser' | 'missile' | 'flak';
+
+export interface ProjectileState {
+  id: number;
+  kind: ProjectileKind;
+  /** Ship id, or a capital hardpoint id for turret fire. */
+  ownerId: number;
+  team: Team;
+  pos: Vec3;
+  vel: Vec3;
+  /** Homing target id, or -1. */
+  targetId: number;
+}
+
+export type HardpointKind = 'turret' | 'shieldgen' | 'engine' | 'bridge';
+
+export interface HardpointState {
+  /** Unique across ships and hardpoints, so it can be a lock target. */
+  id: number;
+  kind: HardpointKind;
+  /** Position in the capital ship's local space. */
+  localPos: Vec3;
+  hp: number;
+  hpMax: number;
+  alive: boolean;
+}
+
+export interface CapitalState {
+  id: number;
+  team: Team;
+  pos: Vec3;
+  rot: Quat;
+  hull: number;
+  hullMax: number;
+  /** True while any shield generator hardpoint lives: the hull takes no damage. */
+  shielded: boolean;
+  hardpoints: HardpointState[];
+  alive: boolean;
+}
+
+export interface WorldState {
+  tick: number;
+  phase: Phase;
+  /** Seconds left in the current phase. */
+  timeLeft: number;
+  score: [team0: number, team1: number];
+  /** Set when phase is 'ended'; null means a draw. */
+  winner: Team | null;
+  ships: ShipState[];
+  projectiles: ProjectileState[];
+  capitals: CapitalState[];
+}
+
+/** One-shot things that happened in a tick. Render, audio, HUD and rumble feed on these. */
+export type SimEvent =
+  | { type: 'fire'; ownerId: number; kind: ProjectileKind; pos: Vec3; dir: Vec3; team: Team }
+  | { type: 'hit'; targetId: number; byId: number; pos: Vec3; onShield: boolean; damage: number }
+  | { type: 'explode'; what: 'ship' | 'missile' | 'hardpoint' | 'capital'; id: number; pos: Vec3; team: Team }
+  | { type: 'kill'; killerId: number; victimId: number }
+  | { type: 'spawn'; shipId: number }
+  | { type: 'evade'; shipId: number; dir: -1 | 1 }
+  | { type: 'lock'; shipId: number; targetId: number }
+  | { type: 'phase'; phase: Phase };
+
+export interface PlayerSlot {
+  /** Peer id. The offline local player uses LOCAL_PILOT_ID. */
+  pilotId: string;
+  name: string;
+  team: Team;
+  cls: ShipClassId;
+}
+
+export interface MatchConfig {
+  seed: number;
+  /** Humans. Every other seat up to TEAM_SIZE per team is a bot. */
+  players: PlayerSlot[];
+  durationSec: number;
+  /** 0 easy .. 1 ace. */
+  botSkill: number;
+}
+
+/** src/sim. Pure TypeScript: no DOM, no three.js scene objects, no timers. */
+export interface Sim {
+  readonly state: WorldState;
+  /** Advance exactly one tick. Ships with no entry keep flying on their last input; bots ignore it. */
+  step(inputs: ReadonlyMap<number, InputCmd>): SimEvent[];
+  shipIdForPilot(pilotId: string): number | null;
+  /** A human took a bot's seat mid-match, or left and a bot takes over. */
+  setPilot(shipId: number, pilot: PlayerSlot | null): void;
+  /** Deep copy for snapshots and client prediction. */
+  snapshot(): WorldState;
+  /** Replace the whole state (client applying a host snapshot). */
+  restore(state: WorldState): void;
+}
+
+export interface FrameResult {
+  state: WorldState;
+  events: SimEvent[];
+}
+
+/** src/net. Hides whether the match is offline, hosted here, or hosted by a peer. */
+export interface GameSession {
+  readonly role: 'offline' | 'host' | 'client';
+  /** The ship this machine flies, or null before it has one. */
+  readonly localShipId: number | null;
+  /** Round trip to the host in ms; 0 for offline and host. */
+  readonly pingMs: number;
+  /** Call once per rendered frame with real elapsed seconds and the latest local input. */
+  update(dtSec: number, input: InputCmd): FrameResult;
+  dispose(): void;
+}
+
+export interface LobbyPlayer extends PlayerSlot {
+  isHost: boolean;
+  ready: boolean;
+}
+
+export type InputDevice = 'keyboard' | 'gamepad';
+
+/** Edge-triggered menu navigation, so menus work with a controller alone. */
+export interface MenuNav {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  accept: boolean;
+  back: boolean;
+  pause: boolean;
+}
+
+/** src/input. */
+export interface InputSource {
+  readonly device: InputDevice;
+  /** Name of the connected controller, or null. */
+  readonly gamepadName: string | null;
+  /** Flight input for this frame. seq is filled in by the session. */
+  poll(dtSec: number): InputCmd;
+  pollMenu(): MenuNav;
+  /** Controller rumble, 0..1 for each motor; a no-op without support. */
+  rumble(weak: number, strong: number, ms: number): void;
+  dispose(): void;
+}
+
+/** src/render. */
+export interface GameRenderer {
+  /** Draw a match frame from the cockpit-chase camera of localShipId (null = spectate). */
+  renderMatch(frame: FrameResult, localShipId: number | null, dtSec: number): void;
+  /** Draw the menu backdrop: a slow hangar orbit of the chosen ship. */
+  renderMenu(showcase: { cls: ShipClassId; team: Team }, dtSec: number): void;
+  /** Project a world point to CSS pixels; behind is true when it is behind the camera. */
+  project(world: Vec3): { x: number; y: number; behind: boolean };
+  resize(width: number, height: number, pixelRatio: number): void;
+  dispose(): void;
+}
+
+/** src/audio. */
+export interface GameAudio {
+  /** Browsers start audio only after a user gesture; call from the first click or button press. */
+  unlock(): void;
+  update(frame: FrameResult, localShipId: number | null, dtSec: number): void;
+  uiClick(): void;
+  setVolume(master: number): void;
+  dispose(): void;
+}
+
+/** src/net. A pre-match room of up to MAX_PLAYERS humans, found by a short code. */
+export interface Lobby {
+  /** Short code friends type to join, for example "KX7-M2Q". */
+  readonly code: string;
+  readonly selfId: string;
+  readonly isHost: boolean;
+  readonly players: readonly LobbyPlayer[];
+  /** Fires when players join, leave, or change team, ship or ready state. */
+  onChange(cb: () => void): void;
+  setSelf(patch: Partial<Pick<LobbyPlayer, 'name' | 'team' | 'cls' | 'ready'>>): void;
+  /** Host only: start the match for everyone. */
+  start(opts: { durationSec: number; botSkill: number }): void;
+  /** Fires on every peer, host included, when the match begins. */
+  onStart(cb: (session: GameSession) => void): void;
+  /** Fires when the host is lost or the connection fails. */
+  onError(cb: (message: string) => void): void;
+  leave(): void;
+}
+
+/** What src/net exports to the rest of the game. */
+export interface NetApi {
+  createOfflineSession(config: MatchConfig): GameSession;
+  hostLobby(playerName: string): Promise<Lobby>;
+  joinLobby(code: string, playerName: string): Promise<Lobby>;
+}
+
+/** What src/ui gets from main.ts. */
+export interface UIDeps {
+  net: NetApi;
+  input: InputSource;
+  audio: GameAudio;
+  /** For HUD markers that track world positions. */
+  project: GameRenderer['project'];
+  /** A match is ready to play (offline or from a lobby). */
+  onSession(session: GameSession): void;
+  /** The player left the match; main.ts disposes the session. */
+  onQuit(): void;
+}
+
+/** src/ui. DOM overlay: menus, lobby, HUD, scoreboard, pause, end screen. */
+export interface GameUI {
+  /** Ship shown behind the menus. */
+  readonly showcase: { cls: ShipClassId; team: Team };
+  /** frame is null while in menus. Call once per rendered frame. */
+  update(frame: FrameResult | null, session: GameSession | null, dtSec: number): void;
+  dispose(): void;
+}
