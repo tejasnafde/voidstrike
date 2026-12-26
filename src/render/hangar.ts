@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { ShipClassId, Team } from '../shared/types';
 import type { ModelBuilders } from './fleet';
 import { SHIP_SIZE } from './fleet';
-import { NOISE } from './glsl';
 import { Builder, hullMaterial, type Plating } from './materials';
 import { SUN_COLOR, SUN_DIR, SUN_INTENSITY, TEAM_HDR } from './palette';
 import type { Quality } from './quality';
@@ -22,12 +21,11 @@ const SHAFT_FRAG = /* glsl */ `
 precision highp float;
 in vec2 vUv; in vec3 vP;
 layout(location = 0) out vec4 outColor;
-uniform vec3 uColor; uniform float uTime;
-${NOISE}
+uniform vec3 uColor; uniform float uTime; uniform sampler2D uNoise;
 void main(){
   float x = vUv.x * 2. - 1.;
   float a = (1. - x * x) * (1. - x * x) * smoothstep(0., .08, vUv.y) * smoothstep(1., .35, vUv.y);
-  float d = .55 + .9 * fbm(vP * .16 + vec3(0., uTime * .05, uTime * .03), 3);
+  float d = .30 + 1.3 * texture(uNoise, vP.xy * .021 + vec2(vP.z * .013, uTime * .006)).z;
   outColor = vec4(uColor * a * d, 0.);
 }`;
 
@@ -38,7 +36,7 @@ export interface Hangar {
   dispose(): void;
 }
 
-export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, environment: THREE.Texture, build: ModelBuilders, q: Quality): Hangar {
+export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: THREE.Texture, environment: THREE.Texture, build: ModelBuilders, q: Quality): Hangar {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(36, 1.6, 0.3, 130000);
   // Bay space: -Z out of the mouth, towards the giant; +Y as close to the sun as that allows.
@@ -199,12 +197,12 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, environm
   const shaftMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, ...PREMULTIPLIED,
     vertexShader: 'out vec2 vUv; out vec3 vP; void main(){ vUv = uv; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: SHAFT_FRAG, uniforms: { uColor: { value: SUN_COLOR.clone().multiplyScalar(0.030) }, uTime: { value: 0 } },
+    fragmentShader: SHAFT_FRAG, uniforms: { uColor: { value: SUN_COLOR.clone().multiplyScalar(0.070) }, uNoise: { value: noise }, uTime: { value: 0 } },
   });
   const sg: number[] = []; const su: number[] = [];
   const drop = sun.clone().multiplyScalar(-HEIGHT / Math.max(0.2, sun.y));
-  for (const z of slotZ) for (let k = 0; k < 7; k++) {
-    const zz = z - 1.6 + k * 0.53;
+  for (const z of slotZ) for (let k = 0; k < 3; k++) {
+    const zz = z - 1.3 + k * 1.3;
     const a = V(-span, HEIGHT, zz); const c = V(span, HEIGHT, zz);
     const [a2, c2] = [a.clone().add(drop), c.clone().add(drop)];
     for (const [p, u, v] of [[a, 0, 0], [c, 1, 0], [c2, 1, 1], [a, 0, 0], [c2, 1, 1], [a2, 0, 1]] as const) { sg.push(p.x, p.y, p.z); su.push(u, v); }

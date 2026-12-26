@@ -32,7 +32,7 @@ void main(){
   float tone = vLook.z;
   vec3 col = uSunColor * mix(vec3(.035, .032, .030), vec3(.30, .28, .25), tone) * (max(dot(n, uSun), 0.) * .32 + .012);
   // Torn edges glow, then cool.
-  float edge = smoothstep(.45, 1.1, length(vL));
+  float edge = smoothstep(.35, 1.15, vL.x * .8 + vL.z * .6 + .25 * sin(vL.x * 19. + vL.z * 13.));
   float heat = vLook.y * exp(-vAge * 1.1);
   col += vec3(1., .26, .05) * edge * heat * 6. + vec3(1., .6, .3) * edge * heat * heat * 5.;
   outColor = vec4(col, 1.);

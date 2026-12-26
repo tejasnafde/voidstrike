@@ -14,7 +14,7 @@ export interface Station {
   dispose(): void;
 }
 
-const BONE = [new THREE.Color(0.42, 0.385, 0.33), new THREE.Color(0.32, 0.30, 0.265), new THREE.Color(0.235, 0.125, 0.068), new THREE.Color(0.125, 0.155, 0.145)];
+const BONE = [new THREE.Color(0.42, 0.385, 0.33), new THREE.Color(0.32, 0.30, 0.265), new THREE.Color(0.215, 0.128, 0.078), new THREE.Color(0.17, 0.185, 0.17)];
 const STEEL = new THREE.Color(0.10, 0.094, 0.086);
 const WARM = new THREE.Color(5.5, 2.9, 1.1);
 const COLD = new THREE.Color(1.6, 2.6, 2.7);
@@ -42,13 +42,15 @@ export function createStation(plating: Plating): Station {
   };
   const paint = (b: Builder): void => {
     const k = r();
-    b.color.copy(BONE[k < 0.55 ? 0 : k < 0.8 ? 1 : k < 0.92 ? 3 : 2]!).multiplyScalar(0.8 + r() * 0.4);
+    b.color.copy(BONE[k < 0.72 ? 0 : k < 0.95 ? 1 : k < 0.975 ? 3 : 2]!).multiplyScalar(0.80 + r() * 0.26);
   };
 
   function buildArc(c: ArcCollider): void {
     const R = c.ringRadius;
     const T = c.outer;
     const hollow = c.inner > 0;
+    // Facets sag inside their corners; this puts the flats, not the corners, on the radius.
+    const poly = 1 / Math.cos(Math.PI / SIDES);
     // Point on the tube: a along the ring, k around the tube, q from the tube's centre.
     const at = (a: number, k: number, q: number): THREE.Vector3 => {
       const t = ((k + 0.5) / SIDES) * Math.PI * 2;
@@ -72,7 +74,7 @@ export function createStation(plating: Plating): Station {
         // Damage grows towards the torn ends.
         const toEnd = Math.min(i, n - 1 - i);
         const torn = toEnd < 3 ? 0.62 - toEnd * 0.17 : 0.055;
-        const band = r() < 0.16;
+        const band = r() < 0.05;
         for (let k = 0; k < SIDES; k++) {
           // Under-structure, always there: this is what the collider is.
           b.color.copy(STEEL).multiplyScalar(0.75 + r() * 0.3);
@@ -109,7 +111,7 @@ export function createStation(plating: Plating): Station {
           b.quad(at(a0 + w, k, hq), at(a0 + w, k, T - 5), at(a0 + w, k + 1, T - 5), at(a0 + w, k + 1, hq));
         }
         if (hollow) {
-          const q = c.inner + 7;
+          const q = (c.inner + 7) * poly;
           const lit = r() < 0.86;
           const flat = lit ? 1 : 0.22;
           // Light at side position k from the warm line (1.5) and the cold one (6.5).
@@ -125,7 +127,7 @@ export function createStation(plating: Plating): Station {
             for (const e of [0, 0.5]) {
               const m = a0 + da * e;
               const hw = 1.3 / R;
-              const iq = c.inner + (e ? 3.5 : 0.8);
+              const iq = (c.inner + (e ? 3.5 : 0.8)) * poly;
               bake(k, e ? 0.5 : 1.15, n1.color); bake(k + 1, e ? 0.5 : 1.15, n1.far!);
               n1.quad(at(m + hw, k, iq), at(m - hw, k, iq), at(m - hw, k + 1, iq), at(m + hw, k + 1, iq));
               n1.quad(at(m - hw, k, iq), at(m - hw, k, q), at(m - hw, k + 1, q), at(m - hw, k + 1, iq));
@@ -137,7 +139,7 @@ export function createStation(plating: Plating): Station {
             l.color.copy(k < 4 ? WARM : COLD).multiplyScalar(k < 4 ? 0.9 : 0.6);
             const m = a0 + da * e;
             const hw = 5 / R;
-            const iq = c.inner + 4;
+            const iq = c.inner + 5.4;
             l.quad(at(m + hw, k - 0.035, iq), at(m - hw, k - 0.035, iq), at(m - hw, k + 0.035, iq), at(m + hw, k + 0.035, iq));
           }
         }
@@ -281,10 +283,10 @@ export function createStation(plating: Plating): Station {
     for (let z = -236; z < 236; z += 59) {
       const lining = (r0: number, z0: number, r1: number, z1: number, out: 1 | -1, gain: number): void => {
         for (let k = 0; k < 20; k++) {
-          // Four lamp lines, one per quarter, alternately cold and warm.
+          // Four lamp lines, one per quarter.
           const near = 1 - Math.abs(((k + 0.5) % 5) - 2.5) / 2.5;
           const g = gain * (0.10 + 0.55 * near * near) * (0.75 + r() * 0.5);
-          if (Math.floor(k / 5) % 2) bore.color.setRGB(g * 0.62, g * 0.36, g * 0.16); else bore.color.setRGB(g * 0.20, g * 0.33, g * 0.34);
+          bore.color.setRGB(g * 0.60, g * 0.38, g * 0.19);
           const q = [p(r0, z0, k, 20), p(r0, z0, k + 1, 20), p(r1, z1, k + 1, 20), p(r1, z1, k, 20)] as const;
           if (out > 0) bore.quad(q[0], q[1], q[2], q[3], r(), r()); else bore.quad(q[1], q[0], q[3], q[2], r(), r());
         }
@@ -294,7 +296,7 @@ export function createStation(plating: Plating): Station {
       lining(58, z, 56, z, 1, 0.8); lining(56, z + 4, 58, z + 4, 1, 0.8);
       for (let j = 0; j < 4; j++) if (r() < 0.88) {
         const a = (j / 4) * Math.PI * 2 + 0.785;
-        l.color.copy(j % 2 ? WARM : COLD).multiplyScalar(j % 2 ? 0.9 : 0.6);
+        l.color.copy(WARM).multiplyScalar(0.8);
         l.frame.makeRotationZ(a).setPosition(Math.cos(a) * 56.4, Math.sin(a) * 56.4, z + 32);
         l.box(0, 0, 0, 0.8, 1.6, 17);
       }

@@ -12,7 +12,7 @@ import { MOON_MACRO_GLSL, WORLD } from './worldMap';
 /** Side of the sharp map, metres. It uses the sim's own surface coordinates (u, v). */
 const PATCH_SIZE = 15000;
 const GRID = 32;
-const MAX_NODES = 420;
+const MAX_NODES = 520;
 
 const RELIEF = /* glsl */ `
 ${NOISE}
@@ -96,13 +96,13 @@ void main(){
   float vis = 1.;
   if (dot(d, uSun) > -.05) {
     vec3 o = d * (R + a.w + 1.5);
-    float s = 14.;
-    for (int i = 0; i < 110; i++) {
+    float s = 9.;
+    for (int i = 0; i < 170; i++) {
       vec3 x = o + uSun * s; float l = length(x);
       float c = l - R - A(x / l).w;
       vis = min(vis, .5 + c / (s * .045 + 3.));
       if (vis < 0. || l - R > 700.) break;
-      s *= 1.025; s += 5.;
+      s += 4. + s * .003;
     }
   }
   vis = clamp(vis, 0., 1.);
@@ -207,8 +207,16 @@ void main(){
   float alb = b.r * .5;
   // Bedrock layers show where the ground is steep.
   float steep = smoothstep(.12, .45, 1. - dot(n, d));
-  float lay = a.w + (texture(uDetail, vec2(dot(d, uT), dot(d, uB)) * R / 900.).z - .5) * 34.;
-  alb *= 1. + steep * (.30 * sin(lay * .19) + .22 * sin(lay * .47 + 1.) + .10);
+  // Walls need their own projection: the ground plane smears on them.
+  vec3 wp = vec3(dot(d, uT) * R, dot(d, uB) * R, a.w);
+  float wx = dot(n, uB), wz = dot(n, uT); wx *= wx; wz *= wz; float ws = 1. / (wx + wz + 1e-4); wx *= ws; wz *= ws;
+  vec4 r1 = texture(uDetail, wp.xz / vec2(240., 170.)) * wx + texture(uDetail, wp.yz / vec2(240., 170.)) * wz;
+  vec4 r2 = texture(uDetail, wp.xz / vec2(47., 31.)) * wx + texture(uDetail, wp.yz / vec2(47., 31.)) * wz;
+  vec4 bed = texture(uDetail, vec2((wp.x + wp.y) / 2600., a.w / 210.));
+  float kw = steep * (1. - smoothstep(1500., 6000., vDist));
+  alb *= 1. + steep * ((bed.z - .52) * 1.3 + (bed.w - .5) * .4) + kw * ((r1.z - .5) * .9 + (r2.z - .5) * .6);
+  vec3 wn = (uT * wx + uB * wz) * ((r1.x - .5) * 1.7 + (r2.x - .5) * 1.1) + d * ((r1.y - .5) * 1.7 + (r2.y - .5) * 1.1);
+  n = normalize(n + wn * kw);
   // Close-up relief at three scales on the plane that faces us best.
   vec3 p = d * R; vec3 w = abs(d);
   vec2 uv = w.y > w.x && w.y > w.z ? p.xz : (w.x > w.z ? p.zy : p.xy);
@@ -217,6 +225,7 @@ void main(){
   vec4 d1 = texture(uDetail, uv / 610.), d2 = texture(uDetail, mat2(.8,-.6,.6,.8) * uv / 97.), d3 = texture(uDetail, mat2(.6,.8,-.8,.6) * uv / 14.);
   float k1 = 1. - smoothstep(2500., 9000., vDist), k2 = 1. - smoothstep(500., 2200., vDist), k3 = 1. - smoothstep(60., 380., vDist);
   vec2 dn = (d1.xy - .5) * 1.5 * k1 + (d2.xy - .5) * 1.3 * k2 + (d3.xy - .5) * .9 * k3;
+  dn *= 1. - steep * .85;
   n = normalize(n + tx * dn.x + ty * dn.y);
   alb *= 1. + (d1.w - .5) * .30 * k1 + (d2.z - .5) * .5 * k2 + (d3.w - .5) * .35 * k3;
   vec3 v = -normalize(vView);
@@ -230,7 +239,7 @@ void main(){
   vec3 key = uSunColor * mix(mu0, ls * .62, .6) * phase * vis;
   vec3 fill = uBounce * (max(dot(n, uBounceDir) * .6 + .4, 0.)) * b.b;
   // Light that sunlit ground throws back onto shadowed walls.
-  fill += uSunColor * .010 * b.b * max(dot(n, -reflect(uSun, d)) * .5 + .5, 0.) * smoothstep(-.05, .2, dot(d, uSun));
+  fill += uSunColor * .028 * b.b * max(dot(n, -reflect(uSun, d)) * .5 + .5, 0.) * smoothstep(-.05, .2, dot(d, uSun));
   vec3 col = alb * tint * (key + fill) / 1.1;
   float f = 1. - exp(-pow(vDist * uHazeD * .55, 2.));
   col = mix(col, uHaze * 1.4, f * .8);
@@ -338,7 +347,7 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
   }
 
   // A node splits while the camera is closer than SPLIT times its width.
-  const SPLIT = 1.9;
+  const SPLIT = 2.3;
   function visit(f: number, x: number, y: number, size: number, depth: number): void {
     faceDir(f, x + size / 2, y + size / 2, sphere.center);
     const width = size * radius * 0.85;

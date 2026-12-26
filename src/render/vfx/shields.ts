@@ -58,6 +58,8 @@ export class Shields {
   private readonly w = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
   private head = 0;
+  /** Drawn empty for the first frames, so the shader compiles at load. */
+  private warm = 2;
 
   constructor(noise: THREE.Texture) {
     const g = new THREE.IcosahedronGeometry(1, 12);
@@ -99,7 +101,7 @@ export class Shields {
       }
       this.mesh.setMatrixAt(i, this.m);
     }
-    this.mesh.visible = live > 0;
+    this.mesh.visible = live > 0 || this.warm-- > 0;
     this.mesh.instanceMatrix.needsUpdate = live > 0;
     this.material.uniforms.uTime!.value = this.time;
   }

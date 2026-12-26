@@ -47,9 +47,11 @@ export class CapitalView {
   readonly root = new THREE.Group();
   readonly alive = new Map<number, boolean>();
   hullFrac = 1;
-  /** Set once the hull has broken: the two halves replace the model. */
-  halves: { root: THREE.Object3D; plane: THREE.Plane; drift: THREE.Vector3; axis: THREE.Vector3; rate: number }[] | null = null;
-  brokenFor = 0;
+  /** True once the hull has broken and the halves have replaced the model. */
+  broken = false;
+  /** Frames left to draw the unbroken halves instead, so their shaders compile at load. */
+  warm = 2;
+  halves: { root: THREE.Object3D; plane: THREE.Plane; drift: THREE.Vector3; axis: THREE.Vector3; rate: number }[] = [];
 
   constructor(readonly id: number, readonly team: Team, readonly model: CapitalModel) {
     this.root.add(model.root);
@@ -122,7 +124,7 @@ export class Fleet {
   private syncCapital(c: CapitalState, dt: number): void {
     let v = this.capitals.get(c.id);
     // A living ship in the state after a wreck here means a new match: rebuild.
-    if (v && (v.team !== c.team || (c.alive && v.halves))) {
+    if (v && (v.team !== c.team || (c.alive && v.broken))) {
       this.dropCapital(c.id, v);
       v = undefined;
     }
@@ -131,6 +133,7 @@ export class Fleet {
       shadows(v.root);
       this.object.add(v.root);
       this.capitals.set(c.id, v);
+      this.makeHalves(v);
     }
     v.root.position.set(c.pos[0], c.pos[1], c.pos[2]);
     v.root.quaternion.set(c.rot[0], c.rot[1], c.rot[2], c.rot[3]);
@@ -142,16 +145,36 @@ export class Fleet {
       if (o) o.visible = h.alive;
     }
     v.model.update(dt, { hullFrac: v.hullFrac, shielded: c.shielded && c.alive });
-    if (v.halves) {
-      v.brokenFor += dt;
-      this.moveHalves(v, dt);
-    }
+    if (v.warm > 0) {
+      v.warm--;
+      // Closed up, the two halves look exactly like the whole ship.
+      for (const h of v.halves) {
+        h.root.position.copy(v.root.position);
+        h.root.quaternion.copy(v.root.quaternion);
+      }
+      this.moveHalves(v, 0);
+    } else if (v.broken) this.moveHalves(v, dt);
+    v.root.visible = !v.broken && v.warm === 0;
+    for (const h of v.halves) h.root.visible = !v.root.visible;
   }
 
-  /** Swap the model for two clipped copies that drift apart. */
+  /** Swap the model for its halves, as damaged as the model is now, and let them drift apart. */
   breakCapital(v: CapitalView): void {
-    if (v.halves) return;
-    v.root.updateMatrixWorld(true);
+    if (v.broken) return;
+    v.broken = true;
+    const lost = new Set<string>();
+    for (const [id, o] of v.model.hardpoints) if (v.alive.get(id) === false) lost.add(o.uuid);
+    for (const h of v.halves) {
+      h.root.position.copy(v.root.position);
+      h.root.quaternion.copy(v.root.quaternion);
+      h.root.traverse((o) => { if (lost.has(o.userData.source as string)) o.visible = false; });
+    }
+    this.moveHalves(v, 0);
+  }
+
+  /** Two copies of the model, each clipped to its side of the break. */
+  private makeHalves(v: CapitalView): void {
+    for (const o of v.model.hardpoints.values()) o.userData.source = o.uuid;
     v.halves = [-1, 1].map((side) => {
       const plane = new THREE.Plane();
       const copy = v.model.root.clone(true);
@@ -168,7 +191,10 @@ export class Fleet {
           mat.onBeforeCompile = src.onBeforeCompile;
           mat.customProgramCacheKey = src.customProgramCacheKey;
           mat.clippingPlanes = [plane];
+          mat.clipShadows = true;
+          // The torn hull is open: show its inside, but cast shadows as before.
           mat.side = THREE.DoubleSide;
+          mat.shadowSide = THREE.BackSide;
           swapped.set(src, mat);
         }
         m.material = mat;
@@ -182,12 +208,10 @@ export class Fleet {
       const axis = new THREE.Vector3(1, side * 0.35, 0.25 * side).normalize().applyQuaternion(v.root.quaternion);
       return { root, plane, drift, axis, rate: side * 0.021 };
     });
-    v.root.visible = false;
-    this.moveHalves(v, 0);
   }
 
   private moveHalves(v: CapitalView, dt: number): void {
-    v.halves!.forEach((h, i) => {
+    v.halves.forEach((h, i) => {
       const side = i === 0 ? -1 : 1;
       h.root.position.addScaledVector(h.drift, dt);
       h.root.rotateOnWorldAxis(h.axis, h.rate * dt);
@@ -202,7 +226,7 @@ export class Fleet {
   private dropCapital(id: number, v: CapitalView): void {
     this.capitals.delete(id);
     this.object.remove(v.root);
-    for (const h of v.halves ?? []) {
+    for (const h of v.halves) {
       this.object.remove(h.root);
       h.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).clippingPlanes) (m.material as THREE.Material).dispose(); });
     }

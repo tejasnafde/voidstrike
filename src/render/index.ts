@@ -8,6 +8,7 @@ import { createDust, type Dust } from './dust';
 import { Fleet, type ModelBuilders } from './fleet';
 import { createHangar, type Hangar } from './hangar';
 import { createPlating, type Plating } from './materials';
+import { bakeNoise } from './noise';
 import { createMoon, type Moon } from './moon';
 import { HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
 import { type FrameLook, Post } from './post';
@@ -31,6 +32,8 @@ export interface SceneRenderer extends GameRenderer {
   readonly gl: THREE.WebGLRenderer;
   /** Internal pixels per CSS pixel right now. */
   readonly scale: number;
+  /** The match scene once built, for the dev page and profiling. */
+  readonly scene: THREE.Scene | null;
 }
 
 const REAL_MODELS: ModelBuilders = { ship: buildShipModel, capital: buildCapitalModel };
@@ -53,6 +56,7 @@ interface World {
   effects: Effects;
   post: Post;
   plating: Plating;
+  noise: THREE.WebGLRenderTarget;
   hangar: Hangar | null;
 }
 
@@ -95,10 +99,11 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     scene.environment = backdrop.environment;
     scene.environmentIntensity = 0.85;
     const plating = createPlating();
+    const noise = bakeNoise(gl);
     const moon = createMoon(gl, q);
     const station = createStation(plating);
     const asteroids = createAsteroids(moon.detail, q);
-    const dust = createDust(q);
+    const dust = createDust(noise.texture, q);
     const sun = new THREE.DirectionalLight(SUN_COLOR, SUN_INTENSITY);
     if (q.shadowMap > 0) {
       sun.castShadow = true;
@@ -108,7 +113,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.7; sun.shadow.radius = 1.4;
     }
     const fleet = new Fleet(models);
-    const effects = new Effects(gl, fleet, {
+    const effects = new Effects(noise.texture, fleet, {
       shake: (x, y, z, s, r) => rig.shake(x, y, z, s, r),
       shock(x, y, z, radius, life, strength) {
         let pick = shocks[0]!;
@@ -120,7 +125,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     }, q);
     scene.add(backdrop.object, moon.object, station.object, asteroids.object, dust.object, sun, sun.target, fleet.object, effects.object);
     const post = new Post(gl, q);
-    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, sun, fleet, effects, post, plating, hangar: null };
+    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, sun, fleet, effects, post, plating, noise, hangar: null };
     size(made);
     return made;
   }
@@ -128,7 +133,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   function drop(x: World): void {
     x.hangar?.dispose();
     x.backdrop.dispose(); x.moon.dispose(); x.station.dispose(); x.asteroids.dispose(); x.dust.dispose();
-    x.sun.dispose(); x.fleet.dispose(); x.effects.dispose(); x.post.dispose(); x.plating.dispose();
+    x.sun.dispose(); x.fleet.dispose(); x.effects.dispose(); x.post.dispose(); x.plating.dispose(); x.noise.dispose();
   }
 
   function size(x: World): void {
@@ -236,6 +241,9 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     get scale() {
       return ratio;
     },
+    get scene() {
+      return world?.scene ?? null;
+    },
     renderMatch(frame: FrameResult, localShipId, dtSec) {
       const x = (world ??= build());
       govern(dtSec);
@@ -267,7 +275,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       const x = (world ??= build());
       govern(dtSec);
       if (!x.hangar) {
-        x.hangar = createHangar(gl, x.plating, x.backdrop.environment, models, x.q);
+        x.hangar = createHangar(gl, x.plating, x.noise.texture, x.backdrop.environment, models, x.q);
         size(x);
       }
       x.hangar.update(showcase, dtSec);

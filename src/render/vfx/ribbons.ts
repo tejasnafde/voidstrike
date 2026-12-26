@@ -30,7 +30,7 @@ void main(){
   vec3 side = cross(dv, normalize(c)); side /= max(length(side), .12);
   float wide = max(w, -c.z * uPxAngle * .7);
   gl_Position = projectionMatrix * vec4(c + side * position.x * wide, 1.);
-  vColor = vec4(aColor.rgb * (w / wide), 1.) * smoothstep(1.5, 12., length(c));
+  vColor = vec4(aColor.rgb * (w / wide), 1.) * smoothstep(5., 30., length(c));
   vQ = vec2(position.x, e); vAge = t; vKind = kind; vS = vec2(aKind.y, mix(aKind.z, aKind.w, e));
 }`;
 

@@ -54,9 +54,8 @@ export class Effects {
   private readonly w = new THREE.Vector3();
   private readonly dir = new THREE.Vector3();
 
-  constructor(gl: THREE.WebGLRenderer, private readonly fleet: Fleet, private readonly hooks: EffectHooks, private readonly q: Quality) {
-    this.particles = new Particles(gl, q.particles < 0.7 ? 5000 : 9000);
-    const noise = (this.particles.mesh.material as THREE.ShaderMaterial).uniforms.uNoise!.value as THREE.Texture;
+  constructor(noise: THREE.Texture, private readonly fleet: Fleet, private readonly hooks: EffectHooks, private readonly q: Quality) {
+    this.particles = new Particles(noise, q.particles < 0.7 ? 5000 : 9000);
     this.ribbons = new Ribbons(noise, 8000);
     this.shields = new Shields(noise);
     this.debris = new Debris(700);
@@ -332,8 +331,8 @@ export class Effects {
       this.fleet.breakCapital(v);
       const axis = new THREE.Vector3(0.12, 0.2, 1).applyQuaternion(v.root.quaternion).normalize();
       const p = this.particles;
-      p.spawn(FLASH, c.x, c.y, c.z, 0, 0, 0, 0, 0.7, 900, 1500, 60, 46, 32, 1);
-      p.spawn(GLOW, c.x, c.y, c.z, 0, 0, 0, 0, 2.4, 420, 800, 3.4, 1.6, 0.6, 1);
+      p.spawn(FLASH, c.x, c.y, c.z, 0, 0, 0, 0, 0.55, 620, 1050, 46, 34, 23, 1);
+      p.spawn(GLOW, c.x, c.y, c.z, 0, 0, 0, 0, 2.2, 380, 700, 2.4, 1.1, 0.42, 1);
       this.blast(c.x, c.y, c.z, 0, 0, 0, team, 9, { ring: false, streamers: 16, chunks: 70 });
       p.spawn(RING, c.x, c.y, c.z, axis.x, axis.y, axis.z, 0.05, 3.0, 60, 1700, 5, 3.2, 1.9, 1);
       p.spawn(RING, c.x, c.y, c.z, axis.x, axis.y, axis.z, 0.30, 2.6, 40, 950, 2.4, 1.2, 0.6, 1);
@@ -364,8 +363,8 @@ export class Effects {
     });
     // Stage 4: magazines in the halves.
     for (let i = 0; i < 7; i++) this.later(6.4 + i * 0.8 + Math.random() * 0.5, () => {
-      const half = v.halves?.[i % 2];
-      if (!half) return;
+      const half = v.halves[i % 2];
+      if (!half || !v.broken) return;
       const w = new THREE.Vector3((Math.random() - 0.5) * 110, (Math.random() - 0.5) * 80, i % 2 ? 130 + Math.random() * 150 : -60 - Math.random() * 240).applyQuaternion(half.root.quaternion).add(half.root.position);
       this.blast(w.x, w.y, w.z, 0, 0, 0, team, 2.2 + Math.random() * 2, { ring: false, streamers: 3, chunks: 14 });
       this.hooks.shake(w.x, w.y, w.z, 0.4, 1200);
@@ -473,9 +472,9 @@ export class Effects {
     const c = TEAM_HDR[v.team];
     const q = v.root.quaternion;
     const o = v.root.position;
-    const gain = v.boosting ? 2.6 : 0.35 + 0.75 * v.throttle;
-    const life = v.boosting ? 0.85 : 0.20 + 0.26 * v.throttle;
-    const width = (v.boosting ? 0.95 : 0.62) * (v.cls === 'bomber' ? 1.4 : 1);
+    const gain = v.boosting ? 1.7 : 0.16 + 0.34 * v.throttle;
+    const life = v.boosting ? 0.75 : 0.14 + 0.18 * v.throttle;
+    const width = (v.boosting ? 0.85 : 0.5) * (v.cls === 'bomber' ? 1.4 : 1);
     for (let i = 0; i < v.trails.length; i++) {
       this.v.copy(v.model.engines[i]!).applyQuaternion(q).add(o);
       this.ribbons.extend(v.trails[i]!, EXHAUST, this.v.x, this.v.y, this.v.z, width, c.r * gain, c.g * gain, c.b * gain, life, 1.6);
@@ -486,7 +485,7 @@ export class Effects {
       const tip = SHIP_SIZE[v.cls].shell.x * 0.72;
       for (let i = 0; i < 2; i++) {
         this.v.set(i ? tip : -tip, 0, 2).applyQuaternion(q).add(o);
-        this.ribbons.extend(v.tips[i]!, VAPOUR, this.v.x, this.v.y, this.v.z, 0.32, p.r * 1.5, p.g * 1.5, p.b * 1.5, 0.75, 1.2);
+        this.ribbons.extend(v.tips[i]!, VAPOUR, this.v.x, this.v.y, this.v.z, 0.17, p.r * 1.1, p.g * 1.1, p.b * 1.1, 0.7, 1.2);
       }
     }
     if (v.hullFrac < 0.42) {
@@ -527,7 +526,7 @@ export class Effects {
       if (e.until < this.time || !this.fleet.capitals.has(e.view.id)) { this.emitters.splice(i, 1); continue; }
       if (this.time < e.next) continue;
       e.next = this.time + 0.09 + Math.random() * 0.09;
-      const host = e.half >= 0 && e.view.halves ? e.view.halves[e.half]!.root : e.view.root;
+      const host = e.half >= 0 && e.view.broken ? e.view.halves[e.half]!.root : e.view.root;
       this.v.copy(e.local).applyQuaternion(host.quaternion).add(host.position);
       this.w.set(0, 0, 0).copy(e.local).setZ(0).normalize().applyQuaternion(host.quaternion);
       const k = 13 * e.size;

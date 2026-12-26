@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { NOISE } from './glsl';
 import { SUN_COLOR, SUN_DIR } from './palette';
 import type { Quality } from './quality';
 import { rng, WORLD } from './worldMap';
@@ -56,16 +55,15 @@ const CLOUD_FRAG = /* glsl */ `
 precision highp float;
 in vec2 vQ; in float vA; in vec4 vS; in vec3 vV;
 layout(location = 0) out vec4 outColor;
-uniform vec3 uSunView; uniform vec3 uSunColor;
-${NOISE}
+uniform vec3 uSunView; uniform vec3 uSunColor; uniform sampler2D uNoise;
 void main(){
   float r = length(vQ);
   if (r > 1.) discard;
-  vec3 p = vec3(vQ * 1.6, vS.y * 40.);
-  float n = fbm(p + .7 * fbm(p * 1.7 + 4., 2), 4);
-  float a = smoothstep(.0, .62, n + .34 - r * .55) * (1. - r) * vA;
+  vec4 w = texture(uNoise, vQ * .11 + vS.yz);
+  float n = texture(uNoise, vQ * .19 + vS.zy + w.zw * .16).z * 1.5 - .72;
+  float a = smoothstep(-.15, .85, n + .30 - r * .45) * pow(1. - r, 1.6) * vA;
   float ph = .30 + 2.2 * pow(max(dot(normalize(vV), uSunView), 0.), 4.);
-  float d = a * .30 * vS.w;
+  float d = a * .26 * vS.w;
   outColor = vec4(uSunColor * vec3(.105, .084, .064) * ph * d, d * .55);
 }`;
 
@@ -75,7 +73,7 @@ export interface Dust {
   dispose(): void;
 }
 
-export function createDust(q: Quality): Dust {
+export function createDust(noise: THREE.Texture, q: Quality): Dust {
   const object = new THREE.Group();
   const quad = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]);
   const layers: { material: THREE.ShaderMaterial; box: number }[] = [];
@@ -121,14 +119,14 @@ export function createDust(q: Quality): Dust {
     const s = new Float32Array(q.clouds * 4);
     for (let i = 0; i < q.clouds; i++) {
       const host = WORLD.asteroids[Math.floor(r() * WORLD.asteroids.length)]!;
-      p.set([host.pos[0] + (r() - 0.5) * 700, host.pos[1] + (r() - 0.5) * 300, host.pos[2] + (r() - 0.5) * 700, 520 + r() * 620], i * 4);
+      p.set([host.pos[0] + (r() - 0.5) * 700, host.pos[1] + (r() - 0.5) * 300, host.pos[2] + (r() - 0.5) * 700, 800 + r() * 900], i * 4);
       s.set([r(), r(), r(), 0.5 + r() * 0.5], i * 4);
     }
     g.setAttribute('aPos', new THREE.InstancedBufferAttribute(p, 4));
     g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(s, 4));
     cloudMaterial = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, vertexShader: CLOUD_VERT, fragmentShader: CLOUD_FRAG, ...additive,
-      uniforms: { uSunView: { value: sunView }, uSunColor: { value: SUN_COLOR.clone().multiplyScalar(3) } },
+      uniforms: { uNoise: { value: noise }, uSunView: { value: sunView }, uSunColor: { value: SUN_COLOR.clone().multiplyScalar(3) } },
     });
     const mesh = new THREE.Mesh(g, cloudMaterial);
     mesh.frustumCulled = false;

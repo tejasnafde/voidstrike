@@ -43,7 +43,7 @@ export function createPlating(seed = 5): Plating {
       }
       return;
     }
-    const tone = 188 + (r() - 0.5) * 34 + (r() < 0.07 ? -58 : 0);
+    const tone = 188 + (r() - 0.5) * 34 + (r() < 0.035 ? -40 : 0);
     m.fillStyle = grey(tone); m.fillRect(x, y, w, h);
     const lift = 128 + (r() - 0.5) * 26 + (r() < 0.12 ? -30 : 0);
     b.fillStyle = grey(lift); b.fillRect(x, y, w, h);
@@ -55,11 +55,11 @@ export function createPlating(seed = 5): Plating {
       const step = 12;
       for (let i = x + 8; i < x + w - 6; i += step) { b.fillRect(i, y + 5, 2, 2); b.fillRect(i, y + h - 7, 2, 2); }
     }
-    if (w > 56 && h > 40 && r() < 0.24) {
+    if (w > 56 && h > 40 && r() < 0.11) {
       // Vent slats or a recessed hatch.
       const iw = w * 0.5; const ih = h * 0.5; const ix = x + w * 0.25; const iy = y + h * 0.25;
       b.fillStyle = grey(66); b.fillRect(ix, iy, iw, ih);
-      m.fillStyle = grey(tone * 0.52); m.fillRect(ix, iy, iw, ih);
+      m.fillStyle = grey(tone * 0.66); m.fillRect(ix, iy, iw, ih);
       b.fillStyle = grey(150);
       if (r() < 0.6) for (let k = iy + 3; k < iy + ih - 2; k += 6) b.fillRect(ix + 2, k, iw - 4, 3);
       else b.fillRect(ix + 5, iy + 5, iw - 10, ih - 10);
