@@ -6,6 +6,7 @@ import { createSim } from '../../sim';
 
 export interface DevSession extends GameSession {
   notice: { text: string; fatal: boolean } | null;
+  remoteDelaySec: number;
   frozen: boolean;
 }
 
@@ -21,6 +22,7 @@ export function watchMatch(config: MatchConfig, shipId: number, role: GameSessio
     pingMs: role === 'client' ? 46 : 0,
     match: { mode: config.mode ?? 'fleet', killLimit: config.killLimit },
     notice: null,
+    remoteDelaySec: 0,
     frozen: false,
     update(dt): FrameResult {
       const events: SimEvent[] = [];

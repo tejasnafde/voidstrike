@@ -35,7 +35,7 @@ export function saveSetup(s: Setup): void {
 
 export const MODES: readonly Option<GameMode>[] = [
   { value: 'fleet', label: 'Fleet Assault', help: 'Destroy the enemy flagship. Its hull is sealed until all three shield generators are down.' },
-  { value: 'dogfight', label: 'Dogfight', help: 'Fighters only. First side to the kill limit wins.' },
+  { value: 'dogfight', label: 'Dogfight', help: 'Flagships cannot be harmed. First side to the kill limit wins.' },
 ];
 export const SIDES: readonly Option<Team>[] = [
   { value: 0, label: 'Helios Vanguard', help: 'Pale hulls, gold trim, cyan fire.' },

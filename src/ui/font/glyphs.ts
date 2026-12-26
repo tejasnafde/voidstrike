@@ -50,7 +50,7 @@ export const GLYPHS: Readonly<Record<string, GlyphDef>> = {
 
   a: { w: 470, d: '.04x 1x* 1b; 1h 0h* 0b* 1b' },
   b: { w: 490, d: '0c 0b 1b* 1x* 0x' },
-  c: { w: 450, d: '1@.5 1x* 0x* 0b* 1b* 1@.22' },
+  c: { w: 450, d: '1@.58 1x* 0x* 0b* 1b* 1@.13' },
   d: { w: 490, d: '1c 1b 0b* 0x* 1x' },
   e: { w: 480, d: '0h 1h 1x* 0x* 0b* .96b' },
   f: { w: 330, d: '1c .26c* .26b; -.1x 1x', tight: true },

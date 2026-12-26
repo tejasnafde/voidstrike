@@ -101,7 +101,7 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   join: { text: 'Join by code', go: () => ui.menus.open('join') },
   failed: { text: 'Room not found', go: async () => { ui.menus.open('join'); for (const k of 'ABC234') dispatchEvent(new KeyboardEvent('keydown', { key: k })); frame(0); (document.querySelector('.screen.show .act') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 1300)); } },
   lobby: { text: 'Lobby, as host', go: async () => { const team = side(); const l = await fakeNet.hostLobby('Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
-  guest: { text: 'Lobby, as guest', go: async () => ui.menus.enterLobby(await fakeNet.joinLobby('KX7-M2Q', 'Tamsin')) },
+  guest: { text: 'Lobby, as guest', go: async () => { const team = side(); const l = await fakeNet.joinLobby('KX7-M2Q', 'Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
   settings: { text: 'Settings', go: () => ui.menus.open('settings') },
   name: { text: 'Call sign', go: () => ui.menus.openName() },
   pause: { text: 'Pause', go: () => { seek('fight', side() * 5); ui.menus.showPause(last!.state, session!); } },
@@ -126,6 +126,13 @@ function reviewPanel(): void {
     'div', { id: 'review-list', hidden: true },
     ...Object.values(SCREENS).map((s) => h('button', { onclick: (e: Event) => { (e.target as HTMLElement).blur(); quit(); void s.go(); } }, s.text)),
     pick('Side', [['0', 'Helios'], ['1', 'Umbra']], (v) => { ui.menus.setup.team = Number(v) as Team; ui.menus.applySide(); ui.menus.refresh(); }),
+    pick('Notice', [['', 'None'], ['left', 'Host left'], ['fatal', 'Cannot connect']], (v) => {
+      if (!session) return;
+      (session as DevSession).notice = v === 'left' ? { text: 'Host left, resuming', fatal: false } : v === 'fatal' ? { text: 'Cannot connect to the host. Its network does not allow direct links.', fatal: true } : null;
+    }),
+    pick('Lag for lead', [['0', 'None'], ['0.1', '100 ms'], ['0.25', '250 ms']], (v) => {
+      if (session) (session as DevSession).remoteDelaySec = Number(v);
+    }),
     pick('Button hints', [['', 'Follow my device'], ['xbox', 'Xbox'], ['playstation', 'PlayStation'], ['switch', 'Switch']], (v) => input.pretend((v || null) as PadFamily | null)),
   );
   const toggle = h('button', { onclick: () => { list.hidden = !list.hidden; toggle.blur(); } }, 'Review');
@@ -141,6 +148,7 @@ async function boot(): Promise<void> {
   if (query.has('pad')) input.pretend(query.get('pad') as PadFamily);
   if (!query.has('bare')) reviewPanel();
   await SCREENS[query.get('view') ?? 'title']?.go();
+  if (query.has('lag') && session) (session as DevSession).remoteDelaySec = Number(query.get('lag'));
   if (query.has('freeze') && session) (session as DevSession).frozen = true;
   let was = performance.now();
   const loop = (now: number): void => {

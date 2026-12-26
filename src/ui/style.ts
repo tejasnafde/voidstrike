@@ -174,7 +174,7 @@ html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
 #vs .slot { width: 7.4rem; height: 9.6rem; background: var(--well); font: 7.2rem/9.8rem var(--hull); text-align: center; }
 #vs .slot.now { box-shadow: inset 0 -.8rem 0 var(--sig); }
 #vs .slot:nth-child(4) { margin-left: 2.4rem; }
-#vs .entry { position: absolute; left: 7.8rem; top: 19rem; height: 9.6rem; font: 7.2rem/9.8rem var(--hull); border-bottom: .8rem solid var(--sig); min-width: 50rem; text-transform: none; }
+#vs .entry { position: absolute; left: 7.8rem; top: 19rem; height: 9.6rem; font: 6.4rem/9.8rem var(--strong); border-bottom: .8rem solid var(--sig); min-width: 50rem; text-transform: none; }
 #vs .grid { position: absolute; left: 8rem; top: 33rem; display: grid; grid-template-columns: repeat(var(--cols), 5.6rem); gap: .4rem; }
 #vs .k { height: 5.6rem; font: 2.6rem/5.8rem var(--strong); text-align: center; background: var(--well); }
 #vs .k:last-child:not(:only-child) { font-size: 2.6rem; }
