@@ -399,6 +399,7 @@ function sphereHit(p: Vec3, dx: number, dy: number, dz: number, c: Vec3, r: numb
 }
 
 const at: Vec3 = [0, 0, 0];
+const MAX_RADIUS = Math.max(...Object.values(SHIP_STATS).map((s) => s.radius));
 
 export function stepProjectiles(ctx: Ctx): void {
   const { state } = ctx;
@@ -418,8 +419,18 @@ export function stepProjectiles(ctx: Ctx): void {
     let t = 2;
     let ship: ShipState | undefined;
     const pad = p.kind === 'laser' ? 1.5 : p.kind === 'missile' ? 7 : FLAK.burstRadius * 0.6;
-    for (const s of state.ships) {
-      if (!s.alive || s.team === p.team) continue;
+    const half = p.kind === 'laser' ? 10 : 5;
+    const mx = p.pos[0] + dx / 2;
+    const my = p.pos[1] + dy / 2;
+    const mz = p.pos[2] + dz / 2;
+    for (let j = 0; j < state.ships.length; j++) {
+      const s = state.ships[j]!;
+      // Most shots are nowhere near most ships: settle that with one cheap distance.
+      const x = s.pos[0] - mx;
+      const y = s.pos[1] - my;
+      const z = s.pos[2] - mz;
+      const near = MAX_RADIUS + pad + half;
+      if (x * x + y * y + z * z > near * near || !s.alive || s.team === p.team) continue;
       const e = sphereHit(p.pos, dx, dy, dz, s.pos, SHIP_STATS[s.cls].radius + pad);
       if (e < t) {
         t = e;

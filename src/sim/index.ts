@@ -93,10 +93,10 @@ export function createSim(config: MatchConfig): Sim {
     ),
     rng: Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0,
     nextProjectileId: 0,
-    bots: [],
   };
 
-  const brains = (): Brains => (state.bots ??= []) as Brains;
+  // A human's seat holds null.
+  const brains = (): Brains => (state.bots ??= Array.from({ length: TEAM_SIZE * 2 }, () => null)) as Brains;
 
   const ctx: Ctx = {
     state,
