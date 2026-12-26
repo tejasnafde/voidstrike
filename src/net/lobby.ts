@@ -1,6 +1,6 @@
 import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
 import type { GameSession, Lobby, LobbyPlayer, MatchConfig, Team } from '../shared/types';
-import { type Control, PROTOCOL, type PlayerPatch, type StartOptions, control, readControl } from './protocol';
+import { type Control, type LobbyOptions, PROTOCOL, type PlayerPatch, type StartOptions, control, readControl } from './protocol';
 import { MatchSession, type SessionDeps } from './session';
 import type { Rooms, Transport } from './transport';
 import { CLASSES } from './wire';
@@ -69,6 +69,7 @@ class NetLobby implements Lobby {
   private done = false;
   /** Client only: settles joinLobby(). */
   onWelcome: () => void = () => {};
+  private picked: LobbyOptions | undefined;
   onRefused: (reason: string) => void = () => {};
 
   constructor(
@@ -98,6 +99,19 @@ class NetLobby implements Lobby {
   }
   get allReady(): boolean {
     return this.roster.allReady;
+  }
+  get options(): LobbyOptions | undefined {
+    return this.picked;
+  }
+
+  /** Host only: what the match will be, so the guests see it before the start. */
+  setOptions(opts: LobbyOptions): void {
+    if (!this.isHost || this.done) return;
+    const same = this.picked && this.picked.mode === opts.mode && this.picked.durationSec === opts.durationSec
+      && this.picked.botSkill === opts.botSkill && this.picked.killLimit === opts.killLimit;
+    if (same) return;
+    this.picked = { ...opts };
+    this.changed(true);
   }
 
   onChange(cb: () => void): void {
@@ -154,7 +168,7 @@ class NetLobby implements Lobby {
 
   private changed(yes: boolean): void {
     if (!yes) return;
-    if (this.isHost) this.transport.send(null, control({ t: 'lobby', players: this.roster.players }), true);
+    if (this.isHost) this.transport.send(null, control(this.picked ? { t: 'lobby', players: this.roster.players, options: this.picked } : { t: 'lobby', players: this.roster.players }), true);
     for (const cb of this.changeCbs) cb();
   }
 
@@ -183,6 +197,7 @@ class NetLobby implements Lobby {
     if (from !== this.hostId) return;
     if (msg.t === 'lobby') {
       this.roster.players = msg.players;
+      this.picked = msg.options;
       this.onWelcome();
       this.changed(true);
     } else if (msg.t === 'reject') {

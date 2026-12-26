@@ -1,4 +1,4 @@
-import type { FrameResult, GameSession, InputCmd, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
+import type { FrameResult, GameMode, GameSession, InputCmd, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
 import { ClientCore } from './client';
 import { HostCore } from './host';
 import { type Control, KIND, control, packet, readControl, readInputs } from './protocol';
@@ -29,11 +29,18 @@ const LOST = { text: 'Connection lost', fatal: true } as const;
 
 const noNetwork = (): void => {};
 
+/** What is being played, for the HUD of a player who did not pick it. */
+function matchOf(config: MatchConfig): { mode: GameMode; killLimit?: number } {
+  const mode = config.mode ?? 'fleet';
+  return config.killLimit === undefined ? { mode } : { mode, killLimit: config.killLimit };
+}
+
 export function createOfflineSession(config: MatchConfig, deps: Pick<SessionDeps, 'createSim'>): GameSession {
   const sim = deps.createSim(config);
   const host = new HostCore(sim, sim.snapshot(), new Map(), config.players[0]?.pilotId ?? '', noNetwork);
   return {
     role: 'offline',
+    match: matchOf(config),
     get localShipId() {
       return host.localShipId;
     },
@@ -100,6 +107,9 @@ export class MatchSession implements GameSession, TransportListener {
     transport.listen(this);
   }
 
+  get match(): { mode: GameMode; killLimit?: number } {
+    return matchOf(this.config);
+  }
   get role(): 'host' | 'client' {
     return this.stage.name === 'host' ? 'host' : 'client';
   }

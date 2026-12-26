@@ -27,6 +27,25 @@ describe('lobby', () => {
     expect(host.allReady).toBe(true);
   });
 
+  test('guests see what the host has picked, and only the host can pick', async () => {
+    const w = new World({ latency: 30 });
+    const host = await w.host('Ada');
+    const a = await w.join(host.code, 'Bo');
+    await w.net.advance(300);
+    expect(a.options).toBeUndefined();
+    const picked = { mode: 'dogfight' as const, durationSec: 600, botSkill: 0.5, killLimit: 20 };
+    host.setOptions?.(picked);
+    await w.net.advance(300);
+    expect(a.options).toEqual(picked);
+    a.setOptions?.({ ...picked, killLimit: 5 });
+    await w.net.advance(300);
+    expect(host.options).toEqual(picked);
+    // A player who joins later is told too.
+    const b = await w.join(host.code, 'Cy');
+    await w.net.advance(300);
+    expect(b.options).toEqual(picked);
+  });
+
   test('at most 10 humans and 5 a team', async () => {
     const w = new World();
     const host = await w.host();

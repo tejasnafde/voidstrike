@@ -10,6 +10,8 @@ export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, po
 
 export type PlayerPatch = Partial<Pick<LobbyPlayer, 'name' | 'team' | 'cls' | 'ready'>>;
 export type StartOptions = { durationSec: number; botSkill: number; mode?: GameMode; killLimit?: number };
+/** What the host has picked in the lobby so far, shown to the guests before the start. */
+export type LobbyOptions = { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number };
 
 /** Reliable JSON messages. */
 export type Control =
@@ -18,7 +20,7 @@ export type Control =
   | { t: 'set'; patch: PlayerPatch }
   // Lobby, host to client
   | { t: 'reject'; reason: string }
-  | { t: 'lobby'; players: LobbyPlayer[] }
+  | { t: 'lobby'; players: LobbyPlayer[]; options?: LobbyOptions }
   /** order: peer ids in join order, the host first. The next one takes over when it is lost. */
   | { t: 'start'; config: MatchConfig; order: string[] }
   // Match, host to client
