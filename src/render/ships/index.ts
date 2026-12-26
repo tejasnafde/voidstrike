@@ -29,11 +29,16 @@ export interface CapitalModel {
 }
 
 export function buildShipModel(cls: ShipClassId, team: Team): ShipModel {
-  const skin = finish(team,false);
+  const skin = finish(team,false,cls);
   const root = new THREE.LOD();
   const near = fighter(cls,team,false);
-  const detailed = new THREE.Mesh(near.parts.geometry(),skin.material);
-  const far = new THREE.Mesh(fighter(cls,team,true).parts.geometry(),skin.material);
+  const detailed = new THREE.Mesh(near.geometry,skin.material);
+  const far = new THREE.Mesh(fighter(cls,team,true).geometry,skin.material);
+  const canopy = new THREE.Mesh(near.glass!,new THREE.MeshStandardMaterial({
+    color:team?0x361320:0x062842,roughness:.095,metalness:.56,
+    transparent:true,opacity:.52,envMapIntensity:2.1,
+  }));
+  detailed.add(canopy);
   root.addLevel(detailed,0);
   root.addLevel(far,220,.12);
   far.visible=false;
@@ -46,11 +51,13 @@ export function buildShipModel(cls: ShipClassId, team: Team): ShipModel {
       skin.animate(dt,hullFrac,throttle,Number(boosting),false);
     },
     dispose() {
+      canopy.geometry.dispose();
+      canopy.material.dispose();
       detailed.geometry.dispose();
       far.geometry.dispose();
       jets.geometry.dispose();
       jets.material.dispose();
-      skin.material.dispose();
+      skin.dispose();
     },
   };
 }
@@ -89,7 +96,7 @@ export function buildCapitalModel(team: Team, hardpoints: readonly HardpointStat
       exhaust.geometry.dispose();
       exhaust.material.dispose();
       for (const shape of shapes.values()) shape.dispose();
-      skin.material.dispose();
+      skin.dispose();
     },
   };
 }

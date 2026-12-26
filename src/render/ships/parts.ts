@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Vector3 } from 'three';
 import type { Vec3 } from '../../shared/types';
 
 // Stations along the keel, or along the span for wings. Width and height are radii.
@@ -8,7 +8,7 @@ type Vec2 = [number, number];
 export type Port = [x: number, y: number, z: number, radius: number, vent?: boolean];
 
 export const enum P {
-  Hull, Trim, Edge, Steel, Well, Glass, Drive, Lamp, Beacon, Shield, Stripe, Ceramic,
+  Hull, Trim, Edge, Steel, Well, Glass, Drive, Lamp, Beacon, Shield, Stripe, Ceramic, Core, Dial, Jet, Bronze,
 }
 
 // One buffer per independently visible piece. Surface IDs stay constant across
@@ -26,7 +26,18 @@ export class Parts {
     }
   }
 
+  // A small roof facet at the ends of each extrusion catches rim lighting.
   loft(rows: Row[], paint: P, axis: Axis = 'z', bevel = 0.36) {
+    const start=rows[0]!, end=rows.at(-1)!;
+    const cut = Math.min(.12*start[4],.12*end[4],(rows[1]![0]-start[0])*.15,(end[0]-rows.at(-2)![0])*.15);
+    if (cut>.016 && rows.length>2) {
+      rows = [
+        [start[0],start[1],start[2],start[3]*.94,start[4]*.87],
+        [start[0]+cut,start[1],start[2],start[3],start[4]],...rows.slice(1,-1),
+        [end[0]-cut,end[1],end[2],end[3],end[4]],
+        [end[0],end[1],end[2],end[3]*.94,end[4]*.87],
+      ];
+    }
     const k = 1 - bevel;
     const section = [[k,1],[-k,1],[-1,.46],[-1,-.46],[-k,-1],[k,-1],[1,-.46],[1,.46]] as const;
     let prev: Vec3[] | undefined;
@@ -62,6 +73,22 @@ export class Parts {
         this.tri(prev[j-1]!,next[j]!,prev[j]!,paint);
       }
       prev = next;
+    }
+  }
+
+  // Six-sided conduit or structural tube between arbitrary endpoints.
+  pipe(a: Vec3, b: Vec3, radius: number, paint: P, n=6) {
+    const start = new Vector3(...a), end = new Vector3(...b);
+    const dir = end.clone().sub(start).normalize();
+    const u = new Vector3(Math.abs(dir.x)>.95?0:1,Math.abs(dir.x)>.95?1:0,0).cross(dir).normalize();
+    const v = dir.clone().cross(u);
+    let left:Vec3=a,right:Vec3=b;
+    for(let i=0;i<=n;i++){
+      const t=2*Math.PI*i/n;
+      const d=u.clone().multiplyScalar(Math.cos(t)*radius).addScaledVector(v,Math.sin(t)*radius);
+      const c=start.clone().add(d).toArray(), e=end.clone().add(d).toArray();
+      if(i){this.tri(left,c,e,paint);this.tri(left,e,right,paint)}
+      left=c;right=e;
     }
   }
 
