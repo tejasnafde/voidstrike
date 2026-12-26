@@ -1,8 +1,8 @@
 import { createAudio } from './audio';
-import { createInput } from './input';
+import { createInput, rumbleFor } from './input';
 import { net } from './net';
 import { createRenderer } from './render';
-import type { GameSession } from './shared/types';
+import type { FrameResult, GameSession } from './shared/types';
 import { createUI } from './ui';
 
 // Integration only: build each module, run the frame loop. No game logic here.
@@ -13,6 +13,8 @@ const renderer = createRenderer(canvas);
 const input = createInput(canvas);
 const audio = createAudio();
 let session: GameSession | null = null;
+// The last frame of the running match, redrawn while an offline match is paused.
+let held: FrameResult | null = null;
 
 const ui = createUI(uiRoot, {
   net,
@@ -22,10 +24,12 @@ const ui = createUI(uiRoot, {
   onSession(next) {
     session?.dispose();
     session = next;
+    held = null;
   },
   onQuit() {
     session?.dispose();
     session = null;
+    held = null;
   },
 });
 
@@ -34,17 +38,31 @@ function resize(): void {
 }
 window.addEventListener('resize', resize);
 resize();
-window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
+// Browsers start sound only after a gesture. The desktop shell lifts that rule,
+// so a player with only a controller hears the menu too.
+for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => audio.unlock(), { once: true });
+window.addEventListener('gamepadconnected', () => audio.unlock());
 
 let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (session) {
-    const result = session.update(dt, input.poll(dt));
-    renderer.renderMatch(result, session.localShipId, dt);
-    audio.update(result, session.localShipId, dt);
-    ui.update(result, session, dt);
+    if (ui.paused && held) {
+      // Paused offline: the world stands still, and its events do not play twice.
+      const still: FrameResult = { state: held.state, events: [] };
+      renderer.renderMatch(still, session.localShipId, 0);
+      audio.update(still, session.localShipId, dt);
+      ui.update(still, session, dt);
+    } else {
+      const result = session.update(dt, input.poll(dt));
+      held = result;
+      renderer.renderMatch(result, session.localShipId, dt);
+      audio.update(result, session.localShipId, dt);
+      const shake = rumbleFor(result, session.localShipId);
+      if (shake) input.rumble(shake.weak, shake.strong, shake.ms);
+      ui.update(result, session, dt);
+    }
   } else {
     renderer.renderMenu(ui.showcase, dt);
     ui.update(null, null, dt);

@@ -1,0 +1,169 @@
+// Pure mapping from raw device values to flight and menu intent. No DOM here, so
+// every rule in this file has a unit test.
+
+export interface StickTuning {
+  /** Radius around the centre that reads as zero. */
+  inner: number;
+  /** Radius that already counts as full deflection. */
+  outer: number;
+  /** Output slope at the centre, 0..1. 1 is a straight line, lower is finer aim. */
+  centre: number;
+}
+
+/**
+ * The controller feel in one place. dev/input.html edits these live.
+ *
+ * aim (right stick): inner 0.10 covers the rest drift of worn Xbox and DualSense
+ * sticks (typically 0.03 to 0.08) without eating fine aim. outer 0.94 because many
+ * pads never report 1.0 on the diagonals. centre 0.38: half stick gives about 25%
+ * of the turn rate, so tracking a target 1 km out needs no trembling thumb, while
+ * the last third of travel climbs steeply to the full rate.
+ *
+ * lever (left stick): a wider inner of 0.16, because a thumb resting there must not
+ * change speed, and a straighter curve, because roll and throttle are coarse.
+ * crossGate widens each axis' deadzone by the other axis' deflection, so pushing
+ * throttle straight up does not also roll the ship.
+ */
+export const TUNING = {
+  aim: { inner: 0.1, outer: 0.94, centre: 0.38 } as StickTuning,
+  lever: { inner: 0.16, outer: 0.94, centre: 0.6 } as StickTuning,
+  crossGate: 0.22,
+  /**
+   * 'hold': the stick moves the throttle lever and it stays where you leave it.
+   * 'spring': centre is cruise, forward is full, back is idle.
+   */
+  throttleMode: 'hold' as 'hold' | 'spring',
+  /** Lever travel per second at full deflection (hold), and the spring centre. */
+  throttleRate: 1.3,
+  throttleCruise: 0.6,
+  /** Triggers fire early in the pull and let go a little lower, so they never chatter. */
+  fireOn: 0.3,
+  fireOff: 0.18,
+  missileOn: 0.5,
+  missileOff: 0.3,
+  mouse: {
+    /** Mouse counts from centre to full deflection at sensitivity 1. */
+    radius: 340,
+    /** How fast the virtual stick recentres, per second. */
+    recentre: 2.4,
+    inner: 0.03,
+    centre: 0.62,
+  },
+};
+
+export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+/** NaN and infinities from odd drivers become 0. */
+const finite = (v: number | undefined): number => (Number.isFinite(v) ? (v as number) : 0);
+
+/** 0..1 to 0..1: a straight part for fine aim plus a cubic part for the fast edge. */
+export function responseCurve(x: number, centre: number): number {
+  const v = clamp(x, 0, 1);
+  const c = clamp(centre, 0, 1);
+  return c * v + (1 - c) * v * v * v;
+}
+
+/**
+ * Radial deadzone and curve: works on the length and keeps the direction, so there
+ * is no snapping to the axes. Sensitivity bends the curve and never the end point:
+ * full stick is the full turn rate at every setting.
+ */
+export function shapeStick(x: number, y: number, t: StickTuning, sensitivity = 1): [x: number, y: number] {
+  const fx = finite(x);
+  const fy = finite(y);
+  const len = Math.hypot(fx, fy);
+  if (len <= t.inner) return [0, 0];
+  const travel = clamp((len - t.inner) / (t.outer - t.inner), 0, 1);
+  const k = responseCurve(travel, t.centre * sensitivity) / len;
+  return [fx * k, fy * k];
+}
+
+/** One axis with a deadzone that grows with the deflection of the other axis. */
+export function shapeAxis(v: number, other: number, t: StickTuning, gate: number): number {
+  const a = finite(v);
+  const inner = t.inner + gate * Math.min(1, Math.abs(finite(other)));
+  const mag = Math.abs(a);
+  if (mag <= inner) return 0;
+  return Math.sign(a) * responseCurve((mag - inner) / (t.outer - inner), t.centre);
+}
+
+/** Trigger with separate press and release points. */
+export function hysteresis(was: boolean, value: number, on: number, off: number): boolean {
+  return was ? value > off : value >= on;
+}
+
+/** Moves the throttle for one frame. axis is 1 for full forward. */
+export function stepThrottle(current: number, axis: number, dt: number, mode: 'hold' | 'spring'): number {
+  if (mode === 'spring') {
+    const cruise = TUNING.throttleCruise;
+    return axis >= 0 ? cruise + axis * (1 - cruise) : cruise * (1 + axis);
+  }
+  return clamp(current + axis * TUNING.throttleRate * dt, 0, 1);
+}
+
+/** Moves a digital key axis toward its target, so a tap is a nudge and a hold is full. */
+export function approach(current: number, target: number, maxStep: number): number {
+  return current + clamp(target - current, -maxStep, maxStep);
+}
+
+/** Virtual stick of the mouse: motion pushes it, time pulls it back to the centre. */
+export function stepMouseStick(
+  stick: readonly [number, number], dx: number, dy: number, dt: number, sensitivity: number,
+): [number, number] {
+  const decay = Math.exp(-TUNING.mouse.recentre * dt);
+  const gain = sensitivity / TUNING.mouse.radius;
+  const x = stick[0] * decay + finite(dx) * gain;
+  const y = stick[1] * decay + finite(dy) * gain;
+  const over = Math.max(1, Math.hypot(x, y));
+  return [x / over, y / over];
+}
+
+export function shapeMouse(stick: readonly [number, number]): [number, number] {
+  const { inner, centre } = TUNING.mouse;
+  return shapeStick(stick[0], stick[1], { inner, outer: 1, centre });
+}
+
+/** Screen-down stick or mouse travel to pitch: up is nose up, inverted is flight-stick style. */
+export const pitchFrom = (down: number, invertY: boolean): number => (invertY ? down : -down) || 0;
+
+/** Turns held directions into menu steps: one at once, then repeats while held. */
+export class NavRepeat {
+  private heldFor = 0;
+  private was = false;
+  step(held: boolean, dt: number): boolean {
+    if (!held) {
+      this.was = false;
+      return false;
+    }
+    if (!this.was) {
+      this.was = true;
+      this.heldFor = 0;
+      return true;
+    }
+    const before = this.heldFor;
+    this.heldFor += dt;
+    const ticks = (t: number): number => (t < 0.42 ? 0 : 1 + Math.floor((t - 0.42) / 0.12));
+    return ticks(this.heldFor) > ticks(before);
+  }
+}
+
+/**
+ * Keeps a press alive for a minimum time. The sim samples input at 60 Hz, so on a
+ * 144 Hz display a one-frame tap could fall between two ticks and be lost.
+ */
+export class PressLatch {
+  private left = 0;
+  private queued = false;
+  /** Record a press that may start and end between two polls. */
+  press(): void {
+    this.queued = true;
+  }
+  step(held: boolean, dt: number): boolean {
+    this.left = this.queued ? 0.04 : Math.max(0, this.left - dt);
+    this.queued = false;
+    return held || this.left > 0;
+  }
+  clear(): void {
+    this.left = 0;
+    this.queued = false;
+  }
+}

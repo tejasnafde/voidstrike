@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Voidstrike controls</title>
+    <style>
+      :root { --bg: #15181c; --panel: #1d2126; --line: #333a42; --ink: #e8e4da; --dim: #98a0a8; --amber: #ffb000; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 "Avenir Next", "Segoe UI", sans-serif; }
+      header { padding: 20px 24px 12px; }
+      h1 { margin: 0; font-size: 22px; font-weight: 600; }
+      h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+      p { margin: 8px 0 0; color: var(--dim); }
+      main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; padding: 8px 24px 40px; align-items: start; }
+      @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+      .col { display: grid; gap: 16px; }
+      .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
+      canvas { display: block; }
+      #range { width: 100%; border-radius: 6px; cursor: crosshair; }
+      .bar-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 10px; }
+      .sticks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+      .sticks canvas { width: 100%; }
+      .sticks figure { margin: 0; }
+      figcaption { margin-top: 6px; color: var(--dim); }
+      dl { display: grid; grid-template-columns: 84px 1fr 130px; gap: 6px 12px; margin: 0; align-items: center; }
+      dd { margin: 0; }
+      .binding { color: var(--dim); }
+      .bar { position: relative; height: 22px; background: #111417; border-radius: 3px; overflow: hidden; }
+      .bar i { position: absolute; top: 0; bottom: 0; background: var(--amber); opacity: 0.6; }
+      .bar span { position: relative; display: block; text-align: right; padding: 0 6px; line-height: 22px; font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+      .lamp { height: 22px; line-height: 22px; text-align: right; padding: 0 6px; background: #111417; border-radius: 3px; font-variant-numeric: tabular-nums; }
+      .lamp[data-on="true"] { background: var(--amber); color: #1a1300; }
+      button, select { font: inherit; color: var(--ink); background: #2a3037; border: 1px solid #434b54; border-radius: 4px; padding: 7px 11px; cursor: pointer; }
+      button:hover { background: #343b43; }
+      :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+      .row { display: flex; flex-wrap: wrap; gap: 6px; }
+      label.slide { display: grid; grid-template-columns: 140px 1fr 42px; gap: 10px; align-items: center; margin-top: 8px; }
+      label.slide output { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+      input[type="range"] { width: 100%; accent-color: var(--amber); }
+      input[type="checkbox"] { accent-color: var(--amber); width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
+      .check { display: block; margin-top: 10px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Voidstrike controls</h1>
+      <p id="device"></p>
+    </header>
+    <main>
+      <div class="col">
+        <div>
+          <canvas id="range" width="1200" height="620"></canvas>
+          <div class="bar-row">
+            <span id="score"></span>
+            <span class="row">
+              <select id="cls" aria-label="Turn rates of">
+                <option value="interceptor">Interceptor</option>
+                <option value="fighter" selected>Fighter</option>
+                <option value="bomber">Bomber</option>
+              </select>
+              <button id="reset">Reset the count</button>
+            </span>
+          </div>
+          <p>Keep the ring on the drone and fire. For mouse flight, click the picture first; Esc lets the mouse go.</p>
+        </div>
+        <div class="panel sticks">
+          <figure><canvas id="left" width="300" height="300"></canvas><figcaption>Left stick</figcaption></figure>
+          <figure><canvas id="right" width="300" height="300"></canvas><figcaption>Right stick</figcaption></figure>
+          <figure><canvas id="curve" width="300" height="300"></canvas><figcaption>Aim curve: stick travel to turn rate</figcaption></figure>
+          <figcaption style="grid-column: 1 / -1">White is the raw stick, amber is what the ship gets. <span id="triggers"></span>.</figcaption>
+        </div>
+      </div>
+      <div class="col">
+        <div class="panel"><h2>Flight</h2><dl id="axes"></dl></div>
+        <div class="panel"><h2>Buttons and how often each was pressed</h2><dl id="actions"></dl><p id="nav">Last menu input: none</p></div>
+        <div class="panel">
+          <h2>Rumble</h2>
+          <div class="row" id="rumbles"></div>
+          <p>Works for ten seconds after you last touched the controller.</p>
+          <label class="check"><input id="rumble-on" type="checkbox" />Rumble on</label>
+        </div>
+        <div class="panel">
+          <h2>Feel</h2>
+          <div id="tuning"></div>
+          <label class="check"><input id="spring" type="checkbox" />Throttle springs back to cruise when you let go</label>
+          <label class="check"><input id="invert" type="checkbox" />Invert pitch</label>
+          <p>Changes here last until you reload, except sensitivity, invert and rumble, which are saved.</p>
+        </div>
+      </div>
+    </main>
+    <script type="module" src="/src/input/devpage.ts"></script>
+  </body>
+</html>

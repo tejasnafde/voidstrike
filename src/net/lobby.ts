@@ -1,0 +1,252 @@
+import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
+import type { GameSession, Lobby, LobbyPlayer, MatchConfig, Team } from '../shared/types';
+import { type Control, type LobbyOptions, PROTOCOL, type PlayerPatch, type StartOptions, control, readControl } from './protocol';
+import { MatchSession, type SessionDeps } from './session';
+import type { Rooms, Transport } from './transport';
+import { CLASSES } from './wire';
+
+export interface LobbyDeps extends SessionDeps {
+  rooms: Rooms;
+  /** Seed for the match. */
+  newSeed(): number;
+}
+
+const NAME_LENGTH = 16;
+const WELCOME_TIMEOUT_MS = 10_000;
+
+const cleanName = (name: unknown): string => {
+  // Control characters and runs of spaces have no place on a scoreboard.
+  const text = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim() : '';
+  return [...text].slice(0, NAME_LENGTH).join('').trim() || 'Pilot';
+};
+
+const onTeam = (players: readonly LobbyPlayer[], team: Team): number => players.filter((p) => p.team === team).length;
+
+/** The players of a room under its rules. Only the host's copy decides. */
+export class Roster {
+  players: LobbyPlayer[] = [];
+
+  /** Joins the smaller team. False when the room is full. */
+  add(pilotId: string, name: unknown, isHost: boolean): boolean {
+    if (this.players.length >= MAX_PLAYERS || this.players.some((p) => p.pilotId === pilotId)) return false;
+    const team: Team = onTeam(this.players, 1) < onTeam(this.players, 0) ? 1 : 0;
+    this.players = [...this.players, { pilotId, name: cleanName(name), team, cls: 'fighter', isHost, ready: false }];
+    return true;
+  }
+
+  remove(pilotId: string): boolean {
+    const before = this.players.length;
+    this.players = this.players.filter((p) => p.pilotId !== pilotId);
+    return this.players.length < before;
+  }
+
+  /** Applies what is allowed and skips the rest: patches come from other machines. */
+  patch(pilotId: string, patch: PlayerPatch): boolean {
+    const old = this.players.find((p) => p.pilotId === pilotId);
+    if (!old || typeof patch !== 'object' || patch === null) return false;
+    const next = { ...old };
+    if (patch.name !== undefined) next.name = cleanName(patch.name);
+    if (patch.cls !== undefined && CLASSES.includes(patch.cls)) next.cls = patch.cls;
+    if (typeof patch.ready === 'boolean') next.ready = patch.ready;
+    if ((patch.team === 0 || patch.team === 1) && patch.team !== old.team && onTeam(this.players, patch.team) < TEAM_SIZE) next.team = patch.team;
+    this.players = this.players.map((p) => (p === old ? next : p));
+    return true;
+  }
+
+  /** Every player but the host is ready. */
+  get allReady(): boolean {
+    return this.players.every((p) => p.isHost || p.ready);
+  }
+}
+
+class NetLobby implements Lobby {
+  private readonly roster = new Roster();
+  private changeCbs: (() => void)[] = [];
+  private startCbs: ((session: GameSession) => void)[] = [];
+  private errorCbs: ((message: string) => void)[] = [];
+  private session: GameSession | null = null;
+  private error: string | null = null;
+  private done = false;
+  /** Client only: settles joinLobby(). */
+  onWelcome: () => void = () => {};
+  private picked: LobbyOptions | undefined;
+  onRefused: (reason: string) => void = () => {};
+
+  constructor(
+    readonly code: string,
+    private readonly hostId: string,
+    private readonly transport: Transport,
+    private readonly deps: LobbyDeps,
+  ) {
+    transport.listen({
+      onJoin: () => {},
+      onLeave: (id) => this.onLeave(id),
+      onMessage: (id, data) => {
+        const msg = readControl(data);
+        if (msg) this.onControl(id, msg);
+      },
+    });
+  }
+
+  get selfId(): string {
+    return this.transport.selfId;
+  }
+  get isHost(): boolean {
+    return this.hostId === this.selfId;
+  }
+  get players(): readonly LobbyPlayer[] {
+    return this.roster.players;
+  }
+  get allReady(): boolean {
+    return this.roster.allReady;
+  }
+  get options(): LobbyOptions | undefined {
+    return this.picked;
+  }
+
+  /** Host only: what the match will be, so the guests see it before the start. */
+  setOptions(opts: LobbyOptions): void {
+    if (!this.isHost || this.done) return;
+    const same = this.picked && this.picked.mode === opts.mode && this.picked.durationSec === opts.durationSec
+      && this.picked.botSkill === opts.botSkill && this.picked.killLimit === opts.killLimit;
+    if (same) return;
+    this.picked = { ...opts };
+    this.changed(true);
+  }
+
+  onChange(cb: () => void): void {
+    this.changeCbs.push(cb);
+  }
+  onStart(cb: (session: GameSession) => void): void {
+    this.startCbs.push(cb);
+    if (this.session) cb(this.session);
+  }
+  onError(cb: (message: string) => void): void {
+    this.errorCbs.push(cb);
+    if (this.error !== null) cb(this.error);
+  }
+
+  hostAdds(id: string, name: string): void {
+    this.roster.add(id, name, id === this.selfId);
+  }
+
+  setSelf(patch: PlayerPatch): void {
+    if (this.done) return;
+    if (this.isHost) this.changed(this.roster.patch(this.selfId, patch));
+    else this.transport.send(this.hostId, control({ t: 'set', patch }), true);
+  }
+
+  start(opts: StartOptions): void {
+    if (!this.isHost || this.done) return;
+    this.transport.lock();
+    const order = this.players.map((p) => p.pilotId);
+    const config: MatchConfig = {
+      seed: this.deps.newSeed(),
+      mode: opts.mode ?? 'fleet',
+      players: this.players.map(({ pilotId, name, team, cls }) => ({ pilotId, name, team, cls })),
+      durationSec: opts.durationSec,
+      botSkill: opts.botSkill,
+    };
+    if (opts.killLimit !== undefined) config.killLimit = opts.killLimit;
+    this.transport.send(null, control({ t: 'start', config, order }), true);
+    this.begin(config, order);
+  }
+
+  /** Once the match has started this does nothing: the session owns the connection then. */
+  leave(): void {
+    if (this.done) return;
+    this.done = true;
+    this.transport.close();
+  }
+
+  private begin(config: MatchConfig, order: string[]): void {
+    this.done = true;
+    const session = new MatchSession(config, order, this.transport, this.deps);
+    this.session = session;
+    for (const cb of this.startCbs) cb(session);
+  }
+
+  private changed(yes: boolean): void {
+    if (!yes) return;
+    if (this.isHost) this.transport.send(null, control(this.picked ? { t: 'lobby', players: this.roster.players, options: this.picked } : { t: 'lobby', players: this.roster.players }), true);
+    for (const cb of this.changeCbs) cb();
+  }
+
+  private fail(message: string): void {
+    if (this.done) return;
+    this.done = true;
+    this.transport.close();
+    this.error = message;
+    this.onRefused(message);
+    for (const cb of this.errorCbs) cb(message);
+  }
+
+  private onLeave(id: string): void {
+    if (this.done) return;
+    if (this.isHost) this.changed(this.roster.remove(id));
+    else if (id === this.hostId) this.fail('The host closed the room.');
+  }
+
+  private onControl(from: string, msg: Control): void {
+    if (this.done) return;
+    if (this.isHost) {
+      if (msg.t === 'hello') this.greet(from, msg);
+      else if (msg.t === 'set') this.changed(this.roster.patch(from, msg.patch));
+      return;
+    }
+    if (from !== this.hostId) return;
+    if (msg.t === 'lobby') {
+      this.roster.players = msg.players;
+      this.picked = msg.options;
+      this.onWelcome();
+      this.changed(true);
+    } else if (msg.t === 'reject') {
+      this.fail(msg.reason);
+    } else if (msg.t === 'start') {
+      this.begin(msg.config, msg.order);
+    }
+  }
+
+  private greet(from: string, msg: Extract<Control, { t: 'hello' }>): void {
+    if (msg.protocol !== PROTOCOL) {
+      this.transport.send(from, control({ t: 'reject', reason: 'You and the host have different versions of the game. Update both.' }), true);
+    } else if (this.roster.add(from, msg.name, false)) {
+      this.changed(true);
+    } else {
+      this.transport.send(from, control({ t: 'reject', reason: 'That room is full.' }), true);
+    }
+  }
+}
+
+export async function hostLobby(playerName: string, deps: LobbyDeps): Promise<Lobby> {
+  const { code, transport } = await deps.rooms.create();
+  const lobby = new NetLobby(code, transport.selfId, transport, deps);
+  lobby.hostAdds(transport.selfId, playerName);
+  return lobby;
+}
+
+export async function joinLobby(typed: string, playerName: string, deps: LobbyDeps): Promise<Lobby> {
+  const { code, hostId, transport } = await deps.rooms.join(typed);
+  const lobby = new NetLobby(code, hostId, transport, deps);
+  const welcome = new Promise<void>((resolve, reject) => {
+    lobby.onWelcome = resolve;
+    lobby.onRefused = (reason) => reject(new Error(reason));
+  });
+  // Awaited below; this keeps an early refusal from counting as unhandled.
+  welcome.catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await transport.connect(hostId);
+    transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName }), true);
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('The host does not answer. Try again.')), WELCOME_TIMEOUT_MS);
+    });
+    await Promise.race([welcome, late]);
+    return lobby;
+  } catch (err) {
+    lobby.leave();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}

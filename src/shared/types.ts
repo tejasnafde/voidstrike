@@ -237,6 +237,19 @@ export interface GameSession {
   readonly localShipId: number | null;
   /** Round trip to the host in ms; 0 for offline and host. */
   readonly pingMs: number;
+  /**
+   * Client only: other ships are drawn this many seconds behind the local one,
+   * and the host judges hits against where they really are. A lead marker must
+   * aim at pos + vel * (distance / shot speed + remoteDelaySec).
+   */
+  readonly remoteDelaySec?: number;
+  /**
+   * Show this over the match while set: the host left and the match is about to
+   * resume, or (fatal) the match is over for this player and only quitting is left.
+   */
+  readonly notice?: { text: string; fatal: boolean } | null;
+  /** What is being played, so the HUD of a joined match can name the goal. The UI knows it for matches it started itself. */
+  readonly match?: { mode: GameMode; killLimit?: number };
   /** Call once per rendered frame with real elapsed seconds and the latest local input. */
   update(dtSec: number, input: InputCmd): FrameResult;
   dispose(): void;
@@ -258,13 +271,28 @@ export interface MenuNav {
   accept: boolean;
   back: boolean;
   pause: boolean;
+  /** Held, not an edge: show the scoreboard over the match (Tab, or View / Create / Minus on a pad). */
+  scoreboard?: boolean;
 }
+
+export type PadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
+
+/** Things the UI can name a button for. */
+export type BindingAction =
+  | 'steer' | 'throttle' | 'roll' | 'firePrimary' | 'fireSecondary' | 'boost' | 'brake'
+  | 'evadeLeft' | 'evadeRight' | 'cycleTarget' | 'pause' | 'scoreboard' | 'menuAccept' | 'menuBack';
 
 /** src/input. */
 export interface InputSource {
   readonly device: InputDevice;
   /** Name of the connected controller, or null. */
   readonly gamepadName: string | null;
+  /** Family of the connected pad, for the shape of its button hints. */
+  readonly padFamily?: PadFamily | null;
+  /** Button names for the device in use. The UI falls back to its own table for a missing one. */
+  readonly labels?: Readonly<Partial<Record<BindingAction, string>>>;
+  /** The UI opened or closed a menu over the match: flight input rests while it is open. */
+  setMenuOpen?(open: boolean): void;
   /** Flight input for this frame. seq is filled in by the session. */
   poll(dtSec: number): InputCmd;
   pollMenu(): MenuNav;
@@ -306,7 +334,12 @@ export interface Lobby {
   onChange(cb: () => void): void;
   setSelf(patch: Partial<Pick<LobbyPlayer, 'name' | 'team' | 'cls' | 'ready'>>): void;
   /** Host only: start the match for everyone. */
-  start(opts: { durationSec: number; botSkill: number }): void;
+  start(opts: { durationSec: number; botSkill: number; mode?: GameMode; killLimit?: number }): void;
+  /** Every player but the host is ready. A hint for the UI: the host may start anyway. */
+  readonly allReady?: boolean;
+  /** Match settings the host has picked so far, shown to the others. The host's UI writes them with setOptions. */
+  readonly options?: { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number };
+  setOptions?(opts: { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number }): void;
   /** Fires on every peer, host included, when the match begins. */
   onStart(cb: (session: GameSession) => void): void;
   /** Fires when the host is lost or the connection fails. */
@@ -338,6 +371,8 @@ export interface UIDeps {
 export interface GameUI {
   /** Ship shown behind the menus. */
   readonly showcase: { cls: ShipClassId; team: Team };
+  /** True while the pause menu is open in an offline match: main.ts should not advance the session. */
+  readonly paused?: boolean;
   /** frame is null while in menus. Call once per rendered frame. */
   update(frame: FrameResult | null, session: GameSession | null, dtSec: number): void;
   dispose(): void;

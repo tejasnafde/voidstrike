@@ -145,7 +145,7 @@ class Baker:
         sc.render.engine = 'CYCLES'
         sc.cycles.device = 'CPU'
         sc.render.threads_mode = 'FIXED'
-        sc.render.threads = 6
+        sc.render.threads = 2     # shared machine: see guard.sh
         sc.cycles.use_denoising = False
         sc.cycles.sample_clamp_direct = 0
         sc.cycles.sample_clamp_indirect = 0

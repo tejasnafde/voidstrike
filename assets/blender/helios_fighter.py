@@ -250,6 +250,6 @@ def np_frac(a):
 
 if __name__ == '__main__':
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    size = int(args[0]) if args else 2048
+    size = int(args[0]) if args else 1024
     export.reset()
     export.finish_ship(build(), paint, size=size, samples=24 if size > 1024 else 8)

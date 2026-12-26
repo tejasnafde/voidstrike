@@ -1,19 +1,125 @@
-import { LOCAL_PILOT_ID } from '../shared/constants';
-import type { GameUI, UIDeps } from '../shared/types';
+import type { FrameResult, GameSession, GameUI, MenuNav, UIDeps } from '../shared/types';
+import { getSettings } from '../shared/settings';
+import { createBoard } from './board';
+import { h } from './dom';
+import { loadFonts } from './font';
+import { Hud, type MatchRules } from './hud';
+import { Menus } from './menus';
+import { installStyle } from './style';
 
-// STUB. The ui module replaces this file's body and keeps the signature.
-// For now it drops straight into an offline match.
-export function createUI(root: HTMLElement, deps: UIDeps): GameUI {
-  root.textContent = '';
-  queueMicrotask(() =>
-    deps.onSession(
-      deps.net.createOfflineSession({
-        seed: 1,
-        players: [{ pilotId: LOCAL_PILOT_ID, name: 'Pilot', team: 0, cls: 'fighter' }],
-        durationSec: 600,
-        botSkill: 0.5,
-      }),
-    ),
-  );
-  return { showcase: { cls: 'fighter', team: 0 }, update() {}, dispose() {} };
+/** The result stays over the last seconds of the fight before the end screen covers it. */
+const VERDICT_SEC = 3;
+
+/** GameUI plus the menus themselves, so dev/ui.html can jump to a screen. */
+export interface UIHandle extends GameUI {
+  readonly menus: Menus;
+}
+
+export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
+  void loadFonts();
+  const style = installStyle();
+  const el = h('div', { id: 'vs' });
+  const hud = new Hud(deps.project, deps.input);
+  const held = h('div.held');
+  const heldBoard = createBoard();
+  held.append(heldBoard.el);
+  el.append(hud.el, held);
+  root.replaceChildren(el);
+
+  let rules: MatchRules = { mode: 'fleet', killLimit: 30 };
+  let playing: GameSession | null = null;
+  let last: FrameResult | null = null;
+  let verdict = 0;
+  let boardAge = 1;
+
+  const menus = new Menus(el, deps, {
+    resume: () => menus.open(null),
+    quitMatch(stay) {
+      playing = null;
+      last = null;
+      hud.reset();
+      deps.onQuit();
+      if (stay) return;
+      if (menus.lobby) {
+        menus.lobby.leave();
+        menus.lobby = null;
+      }
+      menus.open('title');
+    },
+    started: (match) => (rules = match),
+  });
+
+  let menuOpen: boolean | null = null;
+  function flightMode(): void {
+    const open = menus.current !== null;
+    if (open === menuOpen) return;
+    menuOpen = open;
+    deps.input.setMenuOpen?.(open);
+    el.classList.toggle('menu', open);
+  }
+
+  deps.audio.setVolume(getSettings().masterVolume);
+  menus.open('title');
+  flightMode();
+
+  function inMatch(frame: FrameResult, session: GameSession, dt: number, nav: MenuNav): void {
+    const { state } = frame;
+    if (session !== playing) {
+      playing = session;
+      verdict = 0;
+      if (session.match) rules = { mode: session.match.mode, killLimit: session.match.killLimit ?? 30 };
+      hud.reset();
+      menus.open(null);
+    }
+    last = frame;
+    const me = state.ships.find((s) => s.id === session.localShipId);
+    hud.take(frame.events, state, me);
+
+    if (session.notice?.fatal && menus.current !== 'lost' && menus.current !== 'end') {
+      menus.showLost(session.notice.text);
+    } else if (state.phase === 'ended' && menus.current !== 'end' && menus.current !== 'lost') {
+      verdict += dt;
+      if (verdict > VERDICT_SEC) {
+        menus.showEnd(state, session);
+      }
+    } else if (nav.pause && menus.current === null) {
+      menus.showPause(state, session);
+      flightMode();
+      return; // the press that opened the menu must not also close it
+    }
+
+    const board = !!nav.scoreboard && menus.current === null;
+    held.classList.toggle('show', board);
+    boardAge += dt;
+    if (board && boardAge > 0.25) {
+      heldBoard.showScore(state, session.localShipId);
+      boardAge = 0;
+    }
+    if (menus.current === null) hud.draw(frame, session, dt, rules);
+    else menus.update(nav);
+    flightMode();
+  }
+
+  return {
+    menus,
+    get showcase() {
+      return { cls: menus.setup.cls, team: menus.setup.team };
+    },
+    get paused() {
+      return playing?.role === 'offline' && last?.state.phase !== 'ended' && menus.current !== null;
+    },
+    update(frame, session, dt) {
+      const nav = deps.input.pollMenu();
+      if (frame && session) return inMatch(frame, session, dt, nav);
+      held.classList.remove('show');
+      menus.update(nav);
+      flightMode();
+    },
+    dispose() {
+      menus.dispose();
+      hud.dispose();
+      style.remove();
+      el.remove();
+    },
+  };
 }

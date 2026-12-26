@@ -9,8 +9,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --maxWorkers=2",
-    "build:models": "blender -b --factory-startup --python-exit-code 1 -P assets/blender/build_all.py --"
+    "test": "vitest run --maxWorkers=2 --exclude \".switchboard/**\"",
+    "build:models": "python3 assets/blender/build_all.py"
   },
   "dependencies": {
     "three": "^0.188.0"

@@ -1,36 +1,23 @@
-import { TICK_DT } from '../shared/constants';
-import type { GameSession, InputCmd, MatchConfig, NetApi, SimEvent } from '../shared/types';
+import type { NetApi } from '../shared/types';
 import { createSim } from '../sim';
+import { type LobbyDeps, hostLobby, joinLobby } from './lobby';
+import { createOfflineSession } from './session';
+import { webRtcRooms } from './webrtc';
 
-// STUB. The net module replaces this file's body and keeps the export.
-function createOfflineSession(config: MatchConfig): GameSession {
-  const sim = createSim(config);
-  let acc = 0;
-  let seq = 0;
-  return {
-    role: 'offline',
-    get localShipId() {
-      return sim.shipIdForPilot(config.players[0]?.pilotId ?? '');
-    },
-    pingMs: 0,
-    update(dtSec: number, input: InputCmd) {
-      acc += Math.min(dtSec, 0.25);
-      const events: SimEvent[] = [];
-      const inputs = new Map<number, InputCmd>();
-      while (acc >= TICK_DT) {
-        acc -= TICK_DT;
-        const id = this.localShipId;
-        if (id !== null) inputs.set(id, { ...input, seq: seq++ });
-        events.push(...sim.step(inputs));
-      }
-      return { state: sim.state, events };
-    },
-    dispose() {},
-  };
-}
+/** Set VITE_SIGNAL_URL at build time to the deployed Worker, for example wss://signal.example.com. */
+const env = import.meta.env as { readonly VITE_SIGNAL_URL?: string };
+const SIGNAL_URL = env.VITE_SIGNAL_URL ?? 'ws://localhost:8787';
+const STUN_URLS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
+
+const deps: LobbyDeps = {
+  createSim,
+  now: () => performance.now(),
+  newSeed: () => crypto.getRandomValues(new Uint32Array(1))[0]!,
+  rooms: webRtcRooms({ signalUrl: SIGNAL_URL, stunUrls: STUN_URLS }),
+};
 
 export const net: NetApi = {
-  createOfflineSession,
-  hostLobby: () => Promise.reject(new Error('net: not implemented')),
-  joinLobby: () => Promise.reject(new Error('net: not implemented')),
+  createOfflineSession: (config) => createOfflineSession(config, deps),
+  hostLobby: (playerName) => hostLobby(playerName, deps),
+  joinLobby: (code, playerName) => joinLobby(code, playerName, deps),
 };

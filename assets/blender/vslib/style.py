@@ -105,7 +105,7 @@ def main(name, build, paint, **kw):
     import sys
     from . import export
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    size = int(args[0]) if args else 2048
+    size = int(args[0]) if args else 1024
     export.reset()
     ship = build()
     assert ship.name == name

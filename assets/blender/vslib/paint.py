@@ -134,13 +134,14 @@ class Painter:
         self.mask = g['mask']
         self.idx = np.flatnonzero(self.mask.ravel())
         pick = lambda a: a.reshape(-1, *a.shape[2:])[self.idx]
-        self.P = pick(g['P']).astype(np.float32)
-        self.N = pick(g['N']).astype(np.float32)
-        self.mat = pick(g['mat'])
-        self.s, self.t = pick(g['pc']).astype(np.float32).T
-        self.edge = pick(g['edge'])
-        self.ao = pick(g['ao'])
-        self.TN = pick(g['TN'])
+        self.P = pick(g.pop('P')).astype(np.float32)
+        self.N = pick(g.pop('N')).astype(np.float32)
+        self.mat = pick(g.pop('mat'))
+        self.s, self.t = pick(g.pop('pc')).astype(np.float32).T
+        self.edge = pick(g.pop('edge'))
+        self.ao = pick(g.pop('ao'))
+        self.TN = pick(g.pop('TN'))
+        # g is emptied as it is read: the full-size grids are the memory peak.
         self.seed = seed
         n = len(self.idx)
         table = dict(MATS)

@@ -1,0 +1,18 @@
+{
+  "name": "voidstrike-signal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Signaling Worker: one Durable Object per room code relays WebRTC offers, answers and ICE candidates",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --maxWorkers=1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}
