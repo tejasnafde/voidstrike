@@ -142,8 +142,14 @@ export interface PlayerSlot {
   cls: ShipClassId;
 }
 
+export type GameMode = 'fleet' | 'dogfight';
+
 export interface MatchConfig {
   seed: number;
+  /** Default 'fleet'. */
+  mode?: GameMode;
+  /** Dogfight only: first team to this many kills wins. Default 30. */
+  killLimit?: number;
   /** Humans. Every other seat up to TEAM_SIZE per team is a bot. */
   players: PlayerSlot[];
   durationSec: number;

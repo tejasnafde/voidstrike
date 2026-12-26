@@ -29,21 +29,51 @@ the sim runs.
 - **Topology:** star. One player hosts; the host's machine runs the only
   authoritative `Sim`, bots included. Up to 9 clients connect to it over WebRTC
   data channels.
-- **Signaling** (how peers find each other): a room code maps to a room on free
-  public relays through Trystero (Nostr relays or BitTorrent trackers). No
-  server of ours.
-- **NAT traversal:** free public STUN servers. Peers behind strict (symmetric)
-  NAT need a TURN relay; that is optional config, off by default.
+- **Signaling** (how peers find each other): a room code maps to one Durable
+  Object on a Cloudflare Worker (free plan) that passes WebRTC offers, answers
+  and ICE candidates over a WebSocket. It lives in `signal/` as its own package.
+  The transport sits behind an interface, so tests use an in-memory loopback.
+- **NAT traversal:** free public STUN servers. No TURN relay (owner decision):
+  a peer behind a strict symmetric NAT gets a clear "cannot connect" message.
 - **Protocol:** clients send `InputCmd` every tick on an unreliable channel; the
   host sends world snapshots at `SNAPSHOT_RATE` (unreliable) and lobby, start
   and kill-feed messages reliably. Clients predict their own ship and replay
   unacknowledged inputs on each snapshot, and interpolate everything else about
   100 ms in the past.
-- **Host leaves:** the match ends for everyone (v1). Host migration is later.
+- **Host migration:** every client keeps the latest full snapshot. When the
+  host is lost, the next peer in a fixed order (lobby join order) calls
+  `sim.restore(snapshot)`, becomes host, and the others reconnect to it through
+  the same room. Players see a short "Host left, resuming" pause. Bots may
+  re-pick targets after a migration; scores and positions carry over.
 
-## Game mode: Fleet Assault
-Two fleets of 5 fighters (humans first, bots fill the rest), each defending one
-capital ship. Kills score points. A capital ship's hull is immune until its
-shield generators are destroyed; destroying the capital ship wins at once,
-otherwise the higher score wins when the clock runs out. Dead pilots respawn
-from their capital ship's hangar after a few seconds.
+## Game modes
+- **Fleet Assault:** two fleets of 5 fighters (humans first, bots fill the
+  rest), each defending one capital ship. Kills score points. A capital ship's
+  hull is immune until its shield generators are destroyed; destroying it wins
+  at once, otherwise the higher score wins when the clock runs out.
+- **Dogfight:** team deathmatch to a kill limit or the clock. Same map, capital
+  ships present as terrain and spawn points but indestructible.
+- Later: Horde (co-op against bot waves and a boss ship).
+Dead pilots respawn from their capital ship's hangar after a few seconds.
+
+## The map and its scale
+The map is a static description in `src/shared/map.ts` (owned by the sim),
+read by both sim (collision) and render (drawing):
+- Fighters 10 to 25 m, capital ships about 800 m with a hangar you can fly through.
+- A derelict ring station about 3 km across with gaps and a tunnel to thread.
+- An asteroid field for cover (sphere colliders).
+- A cratered moon, radius about 20 km, close enough to skim: its surface is a
+  real collider and its canyons are a place to shake a pursuer.
+- A gas giant with rings that fills a third of the sky. It is backdrop only,
+  drawn at true angular size, never reachable.
+Things you can touch are in metres in one coordinate space; render draws
+camera-relative so the far moon stays precise.
+
+## Release and signing
+GitHub Actions builds the installers. macOS builds are signed and notarized
+with the owner's Developer ID (same secrets and `afterSign` approach as the
+owner's other desktop app). Windows builds are unsigned.
+
+## Later experiment
+Port `src/sim` to Blood compiled to WebAssembly behind the same `Sim`
+interface, once the game is fun and tuned.
