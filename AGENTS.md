@@ -9,8 +9,15 @@ Read `docs/ARCHITECTURE.md` before you write code.
 - **Original universe only.** The feel is inspired by classic space dogfight
   games, but never use names, ship designs, logos, sounds or text from Star Wars
   or any other franchise. Factions are Helios Vanguard and Umbra Syndicate.
-- **No asset files.** Models, textures, sounds and music are generated in code
-  (procedural geometry, shaders, canvas textures, WebAudio). No downloads.
+- **Assets are built here or are CC0** (owner decision, 2026-12-26). Sounds,
+  music, effects and the environment are generated in code (shaders, canvas
+  textures, WebAudio). Ship and capital ship models may be built by Blender
+  Python scripts kept in `assets/blender/` and exported to glTF in
+  `public/models/`: the script is the source, the `.glb` is its committed
+  output. Texture files are allowed only when CC0 (for example Poly Haven),
+  each listed in `THIRD-PARTY.md` with its source URL. Nothing else is
+  downloaded, and nothing enters the repo without a licence that allows
+  redistribution: a download link is not a licence.
 - **Stay in your module.** Each folder under `src/` has one owner. Import
   siblings only through `src/shared/types.ts` and the factory each `index.ts`
   exports. `src/main.ts` belongs to the integrator.

@@ -119,8 +119,11 @@ Owns `src/render/ships/` and `dev/gallery.html`.
    cyan engines. Umbra Syndicate: angular, dark hull, crimson engines. Original
    silhouettes that read at a glance from 500 m; nothing that resembles a
    known franchise ship.
-2. Built in code: BufferGeometry, lathe and extrude, panel lines and wear from
-   canvas or shader textures, PBR materials, emissive windows and engines.
+2. Built by Blender Python scripts in `assets/blender/` (run headless, one
+   Blender process at a time), exported to glTF in `public/models/` and loaded
+   in `src/render/ships/`. PBR materials with baked or CC0 normal, roughness and
+   occlusion maps, emissive windows and engines. Moving parts, engine emitters
+   and hardpoints are named nodes that the code animates.
 3. Budgets: a fighter under 15k triangles and 6 draw calls with a low-detail
    version for distance; a capital ship under 150k triangles using instanced
    greebles, with a hangar bay, towers, engine banks and one object per
