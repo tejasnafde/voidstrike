@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Builder, hullMaterial, type Plating } from './materials';
-import type { ArcCollider, BoxCollider, CapsuleCollider } from './mapSnapshot';
+import type { ArcCollider, BoxCollider, CapsuleCollider } from '../shared/map';
 import { rng, WORLD } from './worldMap';
 
 // The derelict ring, drawn over the sim's collider list part by part. Dead long

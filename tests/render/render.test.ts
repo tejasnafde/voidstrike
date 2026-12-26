@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
-import { canyonCrossV, canyonLongU, moonHeight } from '../../src/render/mapSnapshot';
+import { canyonCrossV, canyonLongU, moonHeight } from '../../src/shared/map';
 import { FakeBattle } from '../../src/render/dev/battle';
 import { InstancePool, QUAD } from '../../src/render/vfx/pool';
 import { MOON_MACRO_GLSL } from '../../src/render/worldMap';

@@ -1,11 +1,10 @@
 import type { Vec3 } from '../shared/types';
-// THE one edit for the integrator: change './mapSnapshot' to '../shared/map'.
-import * as MAP from './mapSnapshot';
+import * as MAP from '../shared/map';
 
 // Everything render knows about the arena comes through here. Capital ship poses
 // and hardpoints are not listed: they come from WorldState.
 
-export { moonHeight, moonSurfaceRadius } from './mapSnapshot';
+export { moonHeight, moonSurfaceRadius } from '../shared/map';
 
 export const WORLD = {
   moon: { ...MAP.MOON, frame: MAP.MOON_FRAME, craters: MAP.MOON_CRATERS, canyon: MAP.CANYON },
