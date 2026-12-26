@@ -124,12 +124,14 @@ export function outline(def: GlyphDef, style: FontStyle): Outline {
       const prev = raw[i - 1]?.p ?? (closed ? raw.at(-1)!.p : null);
       const next = raw[i + 1]?.p ?? (closed ? raw[0]!.p : null);
       if (!c || !prev || !next) return void pts.push(p);
-      const toward = (q: Pt): Pt => {
+      const n = raw.length;
+      // Two cuts share the side between them; a free end leaves more room.
+      const toward = (q: Pt, other: number): Pt => {
         const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-        const k = Math.min(c, l * 0.48) / l;
+        const k = Math.min(c, l * (raw[(other + n) % n]!.cut ? 0.48 : 0.96)) / l;
         return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
       };
-      pts.push(toward(prev), toward(next));
+      pts.push(toward(prev, i - 1), toward(next, i + 1));
     });
     contours.push(...strokePath(pts, closed, w));
   }

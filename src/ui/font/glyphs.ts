@@ -39,7 +39,7 @@ export const GLYPHS: Readonly<Record<string, GlyphDef>> = {
   P: { w: 535, d: '0b 0c 1c* 1@.41* 0@.41' },
   Q: { w: 560, d: '0b* 0c* 1c* 1b* z; /.58@.3 1.02b' },
   R: { w: 550, d: '0b 0c 1c* 1@.43* 0@.43; /.46@.43 1b' },
-  S: { w: 535, d: '1@.68 1c* 0c* 0m* 1m* 1b* 0b* 0@.32' },
+  S: { w: 535, d: '1@.84 1c* 0c* 0m* 1m* 1b* 0b* 0@.16' },
   T: { w: 510, d: '0c 1c; .5c .5b', tight: true },
   U: { w: 560, d: '0c 0b* 1b* 1c' },
   V: { w: 570, d: '/0c .5b; /1c .5b', tight: true },
