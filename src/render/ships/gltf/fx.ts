@@ -8,6 +8,8 @@ export interface EngineSpec {
   radius: number;
   /** Distance from the core to the nozzle lip. */
   depth: number;
+  /** Plume length against a fighter's; capital ships need more. */
+  stretch?: number;
 }
 
 export interface LampSpec {
@@ -55,7 +57,7 @@ void main() {
     p.xy *= r;
   } else if (vKind < 2.5) {
     bool inner = vKind < 1.5;
-    float len = pow(r, 0.7) * 0.86 * (inner ? mix(2.2, 4.2, uPower) + uBoost * 3.6 : mix(2.6, 6.5, uPower) + uBoost * 6.0) * flick;
+    float len = pow(r, 0.7) * 0.86 * (inner ? mix(2.2, 4.2, uPower) + uBoost * 3.6 : mix(2.6, 6.5, uPower) + uBoost * 6.0) * flick * max(1.0, aBlink.x);
     float t = position.z;
     // Held by the nozzle at first, then a slight swell and a long taper.
     float w = inner ? 0.62 * (1.0 - 0.9 * pow(t, 1.3)) : mix(0.86, 1.05, smoothstep(0.0, 0.16, t)) * (1.0 - 0.72 * pow(t, 1.5));
@@ -173,8 +175,8 @@ export function buildFx(engines: EngineSpec[], lamps: LampSpec[], fires: THREE.V
   const plume = (): THREE.BufferGeometry => new THREE.CylinderGeometry(1, 1, 1, 12, 6, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
   engines.forEach((e, i) => {
     parts.push(tag(new THREE.CircleGeometry(0.96, 16), e.pos, [CORE, e.radius, e.depth, i * 0.37], tint));
-    parts.push(tag(plume(), e.pos, [PLUME_IN, e.radius, e.depth, i * 0.37], tint));
-    parts.push(tag(plume(), e.pos, [PLUME_OUT, e.radius, e.depth, i * 0.37 + 0.2], tint));
+    parts.push(tag(plume(), e.pos, [PLUME_IN, e.radius, e.depth, i * 0.37], tint, [e.stretch ?? 1, 0]));
+    parts.push(tag(plume(), e.pos, [PLUME_OUT, e.radius, e.depth, i * 0.37 + 0.2], tint, [e.stretch ?? 1, 0]));
   });
   lamps.slice(0, MAX_LAMPS).forEach((l, i) => {
     parts.push(tag(new THREE.SphereGeometry(1, 6, 4), new THREE.Vector3(), [LAMP, l.size, i, 0], l.color, [l.blink, l.phase]));

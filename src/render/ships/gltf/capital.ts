@@ -85,7 +85,7 @@ ${DAMAGE}`,
     vec3 n = normalize(cross(dFdx(vHull), dFdy(vHull)));
     float facing = 0.5 + 0.5 * n.y;
     float bars = 0.75 + 0.25 * cos(q.x * 0.2856);
-    totalEmissiveRadiance += diffuseColor.rgb * uLight * inside * (0.22 + 0.62 * facing) * bars * (1.0 - uDamage * 0.5);
+    totalEmissiveRadiance += diffuseColor.rgb * uLight * inside * (0.45 + 0.95 * facing) * bars * (1.0 - uDamage * 0.5);
   } else if (uRole == 2) {
     float d = max(vHull.z - uBurner.x, 0.0) / uBurner.y;
     float r = length(vHull.xy) / uBurner.y;
@@ -111,7 +111,7 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
   const skin = ship.children.find((c) => c.name === 'lod1');
   let sample: THREE.Mesh | null = null;
   skin?.traverse((c) => { if (!sample && c instanceof THREE.Mesh) sample = c; });
-  const hits = sample ? pickHits(sample, 13, 8, team + 3) : [];
+  const hits = sample ? pickHits(sample, 28, 8, team + 3) : [];
   while (hits.length < 8) hits.push(new THREE.Vector4());
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const paint = (o: THREE.Object3D, role: Role): void =>
@@ -140,7 +140,7 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
       const kind = String(u.kind);
       paint(o, kind === 'engine' || kind === 'shieldgen' ? kind : 'mount');
       if (kind === 'engine') {
-        const fx = buildFx([{ pos: new THREE.Vector3(0, 0, BURNER.z), radius: BURNER.radius, depth: BURNER.lip }], [], [], tint);
+        const fx = buildFx([{ pos: new THREE.Vector3(0, 0, BURNER.z), radius: BURNER.radius, depth: BURNER.lip, stretch: 3.4 }], [], [], tint);
         effects.push(fx);
         o.add(fx.mesh);
       }

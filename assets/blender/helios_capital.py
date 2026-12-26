@@ -43,7 +43,7 @@ def build():
 
     # Fore hull.
     fw = shape((-48, 38), (-22, 70), (14, 72), (48, 42))
-    flank = [('plate', 16, 0), ('pipes', 5, 2.5, SHADE), ('plate', 8, 0), ('decks', 12, .8), ('rib', 2, -1), ('machinery', 9, 4.5, SHADE), ('rib', 2, -1), ('decks', 12, .8), ('plate', 12, 0), ('vents', 6, 1), ('plate', 12, 0)]
+    flank = [('plate', 16, 0, .7), ('pipes', 5, 2.5, SHADE), ('plate', 8, 0, .82), ('decks', 12, .8), ('rib', 2, -1), ('machinery', 9, 4.5, SHADE), ('rib', 2, -1), ('decks', 12, .8), ('plate', 12, 0), ('vents', 6, 1), ('plate', 12, 0)]
     fore = C.section(fw, -48, 48, flank, top=[('plate', 12, 0), ('machinery', 9, 3, SHADE), ('plate', 24, 0), ('machinery', 9, 3, SHADE), ('plate', 12, 0)],
                      bottom=[('plate', 20, 0), ('machinery', 10, 3, DARK), ('plate', 20, 0)])
     s.sweep(fore, [(-270, .50, .56), (-262, .60, .64), (-225, .87, .88), (-185, 1, 1), (-134.6, 1, 1)], cap=(True, False))
@@ -60,7 +60,7 @@ def build():
         lid = [('plate', 26, 0), ('machinery', 10, 3.5, SHADE), ('plate', 14, 0), ('vents', 6, 1), ('plate', 48, 0), ('vents', 6, 1), ('plate', 14, 0), ('machinery', 10, 3.5, SHADE), ('plate', 26, 0)]
         sec = C.section(w, 36, 72, side, top=lid, bottom=[(None, 1, 0)]) if up > 0 else C.section(w, -72, -36, side[::-1], bottom=lid, top=[(None, 1, 0)])
         # No inner face (None): hangar() draws the deck and the ceiling.
-        s.sweep(sec, [(-133, .97, 1), (-124, 1, 1), (44, 1, 1), (53, .97, 1)], cy=36 * up, clutter=1.0)
+        s.sweep(sec, [(-136, .97, 1), (-127, 1, 1), (47, 1, 1), (56, .97, 1)], cy=36 * up, clutter=1.0)
         for z in (-128, -84, -42, 0, 42):
             s.box((0, 71.4 * up, z), (164, 2.6, 3), side='rib', tint=SHADE, bottom=True)
             for q in (-1, 1):
@@ -75,11 +75,12 @@ def build():
             s.box((q * 97, 0, z), (5, 74, 13), side='rib', tint=GOLD, bottom=True)
             for y in (-30, -10, 10, 30):
                 s.lamp((q * 101, y, z), '#9fd0ff', 1.0, 0.08 * (y + 30) / 10, 1.3)
+    s.letters('HV-01', (0, 72, -63), (1, 0, 0), (0, 0, -1), 11, 0.22, 0.4)
     C.hangar(s, GOLD, 5)
 
     # Aft hull.
     aw = shape((-62, 52), (-30, 92), (18, 95), (62, 62))
-    flank = [('plate', 14, 0), ('machinery', 8, 4, SHADE), ('plate', 10, 0), ('decks', 12, .8), ('rib', 2, -1), ('pipes', 6, 3, SHADE), ('machinery', 10, 6, SHADE), ('rib', 2, -1), ('decks', 12, .8), ('plate', 12, 0), ('vents', 6, 1.2), ('plate', 8, 0), ('decks', 12, .8), ('plate', 10, 0)]
+    flank = [('plate', 14, 0, .7), ('machinery', 8, 4, SHADE), ('plate', 10, 0, .82), ('decks', 12, .8), ('rib', 2, -1), ('pipes', 6, 3, SHADE), ('machinery', 10, 6, SHADE), ('rib', 2, -1), ('decks', 12, .8), ('plate', 12, 0), ('vents', 6, 1.2), ('plate', 8, 0), ('decks', 12, .8), ('plate', 10, 0)]
     aft = C.section(aw, -62, 62, flank, top=[('plate', 26, 0), ('machinery', 9, 3.5, SHADE), ('plate', 54, 0), ('machinery', 9, 3.5, SHADE), ('plate', 26, 0)],
                     bottom=[('plate', 30, 0), ('machinery', 12, 4, DARK), ('plate', 20, 0), ('machinery', 12, 4, DARK), ('plate', 30, 0)])
     s.sweep(aft, [(54.6, .97, .97), (62, 1, 1), (250, 1, 1), (300, .97, .94), (328, .92, .84)], cap=(False, True))
@@ -88,7 +89,7 @@ def build():
     s.sweep([(x, y, k, GOLD) for x, y, k, _ in aft], [(76, 1.006, 1.006), (90, 1.006, 1.006)], clutter=0)
     for q in (-1, 1):
         C.barbette(s, q * 68, 67, 290, 1, 30)
-        s.letters('HV-01', (q * 73.2, -8 + 60, 200), (0, 0, -q), (-q * 33 / 55, 44 / 55, 0), 13, 0.3, 1.0)
+        s.frame_box((q * 63, 42, 290), (17, 0, 0), (0, 17.5, 0), (0, 0, 27), side='decks', tint=0.95, taper=0.8)      # turret house
         for k in range(5):                 # escape craft in their cradles
             s.box((q * 91, -26, 116 + k * 20), (7, 7, 13), side='doors', tint=0.9, bottom=True)
 
@@ -105,12 +106,12 @@ def build():
 
     # Deckhouse, tower and head.
     y = C.stack(s, 0, 176, 61, [('decks', 12, 44, 66, 1.0), ('rib', 2, 45, 67, SHADE), ('decks', 12, 34, 54, .97, 0, 4)])
-    y = C.stack(s, 0, 170, y, [('machinery', 6, 21, 33, SHADE), ('decks', 12, 23, 37, 1.0), ('rib', 2, 24, 38, GOLD), ('decks', 12, 22, 35, 1.0), ('vents', 6, 20, 33, .8), ('decks', 12, 20, 32, .97), ('plate', 8, 24, 34, .9), ('rib', 2, 25, 35, SHADE)])
+    y = C.stack(s, 0, 170, y, [('machinery', 6, 21, 33, SHADE), ('plate', 9, 24, 38, 1.0), ('decks', 12, 21, 35, 1.0), ('rib', 2, 23, 37, GOLD), ('plate', 14, 21, 34, .92), ('machinery', 5, 18, 30, SHADE), ('deck', 4, 20, 32, .97), ('plate', 6, 22, 33, .9), ('rib', 2, 23, 34, SHADE)], 0.96)
     for q in (-1, 1):                      # buttress fins and lift shafts
         s.frame_box((q * 23, 108, 196), (1.6, 0, 0), (0, 46, 0), (0, 0, 12), side='plate', tint=0.9, taper=0.6)
         s.box((q * 24.4, 112, 160), (3, 76, 7), side='pipes', tint=SHADE)
     s.box((0, 158, 164), (74, 6, 40), side='pipes', tint=SHADE, bottom=True)
-    C.stack(s, 0, 160, 160, [('decks', 12, 50, 23, 1.0), ('rib', 2, 52, 24, GOLD), ('deck', 4, 42, 19, .95)])
+    C.stack(s, 0, 160, 160, [('plate', 5, 46, 21, .9), ('deck', 4, 50, 23, 1.0), ('plate', 3, 52, 24, 1.0), ('rib', 2, 50, 23, GOLD), ('deck', 4, 40, 18, .95)], 0.95)
     s.rail([(-50, 174, 137), (50, 174, 137)])
     s.box((0, 172, 139), (36, 16, 8), side='machinery', tint=SHADE, bottom=True)
     for x, h, r in ((-44, 7, .5), (-34, 8.5, .6), (0, 8, .6), (30, 7, .5), (44, 6, .4)):

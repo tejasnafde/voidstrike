@@ -1,4 +1,5 @@
-// Screenshots of the real game: assets/blender/shoot-game.mjs <outdir> [plan]
+// Screenshots of the real game: assets/blender/shoot-game.mjs <outdir> [flight]
+// With `flight` it flies straight on from the launch, through the enemy hangar, a frame every 1.5 s
 // Same rules as shoot.mjs: checks the machine, one page, stops everything after.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { createServer } from 'vite';
 
 execFileSync(new URL('./guard.sh', import.meta.url).pathname, { stdio: 'inherit' });
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
-const [out] = process.argv.slice(2);
+const [out, plan] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const server = await createServer({
   cacheDir: join(tmpdir(), 'voidstrike-shoot-vite'),
@@ -43,6 +44,15 @@ try {
   for (let i = 0; i < 5; i++) { await press('ArrowDown'); await page.waitForTimeout(200); }
   await shot('menu-solo');
   await press('Enter');
+  if (plan === 'flight') {
+    const start = Date.now();
+    for (let i = 0; i < 28; i++) {
+      await page.waitForTimeout(Math.max(0, start + 700 + i * 1500 - Date.now()));
+      await page.screenshot({ path: `${out}/flight-${String(i).padStart(2, '0')}.jpg`, type: 'jpeg', quality: 86 });
+      if (i === 12) console.log('FPS', JSON.stringify(await fps(1200)));
+    }
+    throw 'done';
+  }
   await page.waitForTimeout(9000);
   await shot('ingame-chase');
   console.log('FPS cruise', JSON.stringify(await fps(3000)));
@@ -51,6 +61,8 @@ try {
   console.log('FPS boost', JSON.stringify(await fps(3000)));
   await shot('ingame-boost');
   await page.keyboard.up('Shift');
+} catch (e) {
+  if (e !== 'done') throw e;
 } finally {
   await browser?.close();
   await server.close();

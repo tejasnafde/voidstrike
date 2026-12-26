@@ -338,7 +338,8 @@ def wing(s, side, st, edge, tint=1.0, clutter=1.0):
     for a, b in zip(st[:-1], st[1:]):
         facing(s, P(a, a[2], a[4]), P(b, b[2], b[4]), P(b, b[1], b[4]), P(a, a[1], a[4]), (0, 1, 0), 'plate', tint)
         facing(s, P(a, a[2], a[3]), P(b, b[2], b[3]), P(b, b[1], b[3]), P(a, a[1], a[3]), (0, -1, 0), 'plate', tint)
-        s.clutter(P(a, a[1], a[4]), (0, 0, a[2] - a[1]), np.subtract(P(b, b[1], b[4]), P(a, a[1], a[4])), 'plate', clutter * 1.6, tint, up=(0, 1, 0))
+        z0, z1 = max(a[1], b[1]), min(a[2], b[2])      # only where both ends have wing under them
+        s.clutter(P(a, z0, a[4]), (0, 0, z1 - z0), np.subtract(P(b, z0, b[4]), P(a, z0, a[4])), 'plate', clutter * 1.6, tint, up=(0, 1, 0))
     runs = [((a, 1), (b, 1), (0, 0, -1)) for a, b in zip(st[:-1], st[1:])] + [((a, 2), (b, 2), (0, 0, 1)) for a, b in zip(st[:-1], st[1:])]
     runs.append(((st[-1], 1), (st[-1], 2), (side, 0, 0)))
     for (a, i), (b, j), ref in runs:
@@ -350,12 +351,12 @@ def wing(s, side, st, edge, tint=1.0, clutter=1.0):
             t += e[1]
 
 
-def stack(s, x, z, y, levels):
+def stack(s, x, z, y, levels, taper=1.0):
     """Storeys on top of each other: (kind, height, half x, half z[, tint, dx, dz])."""
     for lv in levels:
         kind, h, hx, hz = lv[:4]
         t, dx, dz = (list(lv[4:]) + [0.9, 0, 0][len(lv) - 4:])[:3]
-        s.box((x + dx, y + h / 2, z + dz), (hx * 2, h, hz * 2), side=kind, tint=t, bottom=True)
+        s.box((x + dx, y + h / 2, z + dz), (hx * 2, h, hz * 2), side=kind, tint=t, bottom=True, taper=taper)
         s.clutter((x + dx - hx, y + h, z + dz - hz), (0, 0, 2 * hz), (2 * hx, 0, 0), 'plate', 1.2, t, up=(0, 1, 0))
         y += h
     return y
@@ -536,7 +537,7 @@ def _mesh(name, faces, mats, dist, ao=True):
         shade = _occlusion(verts, starts, counts, faces, dist)
     rgba = np.ones((len(verts), 4), np.float32)
     rgba[:, :3] = np.clip(tint * shade[:, None], 0, 1)
-    c = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER')
+    c = me.color_attributes.new('Color', 'BYTE_COLOR', 'CORNER')
     c.data.foreach_set('color', rgba.ravel())
     me.color_attributes.active_color = c
     me.color_attributes.render_color_index = 0
@@ -624,7 +625,8 @@ def finish(s, pal, seed, size, first_id):
             maps = fn(size, pal, seed)
             if k == 'plate':
                 maps['emit'][:] = 0
-            mats.append(export.material(k, maps, tmp, {'orm': size // 2, 'emit': size // 2}))
+            # Painted large, stored at 1024: from 40 m off the hull the two look alike.
+            mats.append(export.material(k, maps, tmp, dict.fromkeys(('base', 'normal', 'orm', 'emit'), min(size, 1024))))
             print(f'PAINT {k} {size} px {time.time() - t:.1f} s', flush=True)
             del maps
         root = bpy.data.objects.new(s.name, None)

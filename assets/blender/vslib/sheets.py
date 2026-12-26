@@ -114,7 +114,7 @@ class Sheet:
                     orm=q(np.stack([cav, self.rough, self.metal], -1)), emit=q(srgb(self.emit)))
 
 
-def plating(s, y0, height, rows, length, seed, groove=0.05, tones=(), spread=0.14, depth=0.10):
+def plating(s, y0, height, rows, length, seed, groove=0.05, tones=(), spread=0.14, depth=0.10, swap=0.22):
     """Irregular plates in a band of the sheet; seams, steps and rows of bolts."""
     rng = np.random.default_rng(seed)
     y = y0
@@ -130,7 +130,7 @@ def plating(s, y0, height, rows, length, seed, groove=0.05, tones=(), spread=0.1
             t = 1 + (rng.random() - 0.5) * spread * 2
             lift = rng.choice([0, 0, 0, depth, depth * 0.5, -depth * 0.4])
             s.rect(a, y, b - a, h, add=lift, tone=t)
-            if tones and rng.random() < 0.22:
+            if tones and rng.random() < swap:
                 c, r, m = tones[int(rng.integers(len(tones)))]
                 s.rect(a, y, b - a, h, color=c, rough=r, metal=m)
                 s.rect(a, y, b - a, h, tone=t)
@@ -201,8 +201,8 @@ def pipework(s, y0, height, seed, count, z, r=(0.07, 0.3)):
             y = y2
 
 
-def windows(s, y0, decks, seed, lit=0.62, warm=(1.0, 0.72, 0.40), cool=(0.62, 0.82, 1.0)):
-    """Deck lines at human scale: 4 m a deck, windows 0.9 by 1.1 m in groups, a ledge and pipes between."""
+def windows(s, y0, decks, seed, lit=0.42, warm=(1.0, 0.72, 0.40), cool=(0.62, 0.82, 1.0)):
+    """Deck lines at human scale: 4 m a deck, small windows in groups with long blank runs, a ledge and pipes between."""
     rng = np.random.default_rng(seed)
     for d in range(decks):
         y = y0 + d * 4
@@ -210,21 +210,21 @@ def windows(s, y0, decks, seed, lit=0.62, warm=(1.0, 0.72, 0.40), cool=(0.62, 0.
         s.rect(0, y + 3.15, METRES, 0.22, add=0.24, tone=1.05)
         x = rng.uniform(0, 2)
         while x < METRES - 1.5:
-            g = int(rng.integers(3, 11))
+            g = int(rng.integers(2, 9))
             on = rng.random() < lit + 0.15
             tint = np.array(cool if rng.random() < 0.16 else warm)
             for k in range(g):
                 if x > METRES - 1.3:
                     break
-                s.rect(x, y + 1.25, 1.0, 1.35, z=-0.30, color=(30, 32, 36), rough=0.12, metal=0.0)
-                s.rect(x - 0.09, y + 1.16, 1.18, 0.1, add=0.12)
+                s.rect(x, y + 1.5, 0.66, 0.85, z=-0.30, color=(30, 32, 36), rough=0.12, metal=0.0)
+                s.rect(x - 0.07, y + 1.4, 0.8, 0.08, add=0.1)
                 if on and rng.random() < 0.86:
                     v = tint * rng.uniform(0.28, 1.0)
-                    s.rect(x + 0.06, y + 1.32, 0.88, 1.2, emit=v)
+                    s.rect(x + 0.05, y + 1.56, 0.56, 0.73, emit=v)
                     if rng.random() < 0.4:     # somebody, or a console, in the way
-                        s.rect(x + rng.uniform(0.1, 0.5), y + 1.9, 0.3, 0.62, emit=v * 0.2)
-                x += 1.38
-            x += rng.uniform(1.0, 5.0)
+                        s.rect(x + rng.uniform(0.05, 0.3), y + 1.9, 0.22, 0.4, emit=v * 0.2)
+                x += 1.05
+            x += rng.uniform(1.5, 9.0)
             if rng.random() < 0.4 and x < METRES - 2:
                 s.rect(x - 0.9, y + 1.0, 0.8, 1.9, add=0.2, tone=0.75)
 
@@ -239,7 +239,7 @@ def trim_sheet(size, pal, seed):
     for n in ('decks', 'deck', 'vents', 'doors', 'hangar'):
         plating(s, y[n], dict(ROWS)[n], (1.0, 2.2), (2.0, 7.0), seed + int(y[n]), tones=pal['swaps'], spread=0.1)
     windows(s, y['decks'], 3, seed + 1, warm=pal['warm'])
-    windows(s, y['deck'], 1, seed + 2, 0.75, warm=pal['warm'])
+    windows(s, y['deck'], 1, seed + 2, 0.55, warm=pal['warm'])
     machinery(s, y['machinery'], 10, seed + 3, 420, 1.3, pal['parts'])
     pipework(s, y['machinery'] + 0.4, 9.2, seed + 4, 5, -0.5)
     machinery(s, y['pipes'], 6, seed + 5, 90, 0.9, pal['parts'], 0.7)
@@ -301,18 +301,18 @@ def trim_sheet(size, pal, seed):
 def plate_sheet(size, pal, seed):
     s = Sheet(size, pal['hull'], 0.55, 0.0, seed)
     s.wrap = True
-    plating(s, 0, 64, (1.6, 5.2), (3.0, 13.0), seed + 20, tones=pal['swaps'], spread=pal['spread'])
+    plating(s, 0, 64, (1.6, 5.2), (3.0, 13.0), seed + 20, tones=pal['swaps'], spread=pal['spread'], swap=pal['swap'])
     rng = np.random.default_rng(seed + 21)
     for _ in range(26):              # larger doors and doubler plates over the pattern
         x, y, w, h = rng.uniform(0, 64), rng.uniform(0, 64), rng.uniform(2, 6), rng.uniform(1.5, 4)
         s.rect(x, y, w, h, add=0.1, tone=rng.uniform(0.82, 1.1))
         s.rect(x, y, w, 0.05, add=-0.12)
         s.rect(x, y, 0.05, h, add=-0.12)
-    return s.finish(0.55, pal['grime'] * 0.8)
+    return s.finish(pal['wear'], pal['grime'] * 0.8)
 
 
 HELIOS = dict(hull=(176, 173, 163), dark=(84, 87, 90), accent=(158, 116, 44), swaps=[((150, 148, 138), 0.6, 0.0), ((132, 134, 133), 0.5, 0.0), ((158, 150, 130), 0.6, 0.0)],
-              parts=[(120, 121, 118), (88, 90, 92), (150, 138, 112), (70, 72, 76)], warm=(1.0, 0.76, 0.46), strip=(0.75, 0.88, 1.0), grime=0.8, spread=0.1)
+              parts=[(120, 121, 118), (88, 90, 92), (150, 138, 112), (70, 72, 76)], warm=(1.0, 0.76, 0.46), strip=(0.75, 0.88, 1.0), grime=0.8, spread=0.1, swap=0.16, wear=0.5)
 UMBRA = dict(hull=(70, 69, 70), dark=(42, 42, 45), accent=(96, 27, 23), swaps=[((88, 82, 73), 0.62, 0.0), ((52, 58, 64), 0.55, 0.0), ((76, 46, 37), 0.7, 0.1), ((104, 101, 95), 0.45, 0.8)],
-             parts=[(78, 78, 79), (56, 58, 61), (98, 88, 72), (80, 54, 42)], warm=(1.0, 0.50, 0.20), strip=(1.0, 0.34, 0.14), grime=1.0, spread=0.24)
+             parts=[(78, 78, 79), (56, 58, 61), (98, 88, 72), (80, 54, 42)], warm=(1.0, 0.50, 0.20), strip=(1.0, 0.34, 0.14), grime=1.0, spread=0.15, swap=0.08, wear=0.28)
 _ = h2

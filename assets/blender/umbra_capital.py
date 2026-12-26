@@ -85,7 +85,7 @@ def build():
         side = [('hazard', 2, 0), ('machinery', 9, 4, SHADE), ('plate', 13, 0), ('decks', 12, 0)]
         lid = [('plate', 30, 0), ('machinery', 14, 4, SHADE), ('plate', 40, 0, RUST), ('pipes', 6, 2, SHADE), ('plate', 32, 0), ('machinery', 20, 4, SHADE), ('plate', 30, 0)]
         sec = C.section(w, 36, 72, side, top=lid, bottom=[(None, 1, 0)]) if up > 0 else C.section(w, -72, -36, side[::-1], bottom=lid, top=[(None, 1, 0)])
-        s.sweep(sec, [(-133, 1, 1), (53, 1, 1)], cy=36 * up, clutter=1.2)
+        s.sweep(sec, [(-136, 1, 1), (56, 1, 1)], cy=36 * up, clutter=1.2)
         for q in (-1, 1):
             slabs(s, q, 97.2, 47 * up - 6.5, 47 * up + 6.5, (-131, -98, -72, -30, 6, 28, 51), 2.6, 9 + q + up)
             s.box((q * 34, 73 * up, 10 * q), (22, 5, 48), side='deck', tint=0.95, bottom=True)
@@ -122,7 +122,8 @@ def build():
         s.box((-90, -22, z), (2.4, 42, 1.4), side='rib', tint=DARK, bottom=True)
     for q in (-1, 1):
         C.barbette(s, q * 68, 67, 290, 1, 30, 14, DARK)
-    s.letters('US-13', (83.2, 40, 186), (0, 0, -1), (0, 1, 0), 13, (1, .95, .85), 1.0)
+        s.box((q * 62, 42, 290), (34, 34, 50), side='machinery', tint=SHADE)
+        s.box((q * 64, 40, 290), (34, 28, 40), side='plate', tint=RUST if q < 0 else 0.9)
 
     # Stub wings: a girder and slab each side, not a matched pair.
     C.wing(s, -1, [(84, 126, 294, -18, 2), (150, 126, 294, -18, 2), (150.1, 140, 270, -18, 2), (208, 168, 262, -16, 0)], [('plate', 5), ('machinery', 7, SHADE), ('deck', 4), ('plate', 4)], RUST, 1.4)
