@@ -116,3 +116,22 @@ export function stencil(team:Team, number:number) {
   map.anisotropy=4;
   return map;
 }
+
+// Each row is a 4 m deck. Averaging the lit area down the mip chain keeps
+// sub-pixel windows stable during a flyby.
+export function decks() {
+  if(typeof document==='undefined')return new Texture();
+  const canvas=document.createElement('canvas');
+  canvas.width=512;
+  canvas.height=256;
+  const ctx=canvas.getContext('2d')!;
+  for(let y=0;y<8;y++)for(let x=0;x<24;x++){
+    if((x*137+y*53+x*y*17)%23<7 || x%8===0)continue;
+    ctx.fillStyle=(x+y)%7===0?'#ffbc69':'#acddff';
+    ctx.fillRect(21*x+3,32*y+11,14,7);
+  }
+  const map=new CanvasTexture(canvas);
+  map.wrapS=map.wrapT=RepeatWrapping;
+  map.anisotropy=4;
+  return map;
+}

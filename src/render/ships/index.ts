@@ -70,7 +70,7 @@ export function buildCapitalModel(team: Team, hardpoints: readonly HardpointStat
   root.add(gear,vents);
   const objects = new Map<number,THREE.Object3D>();
   const shapes = new Map<HardpointState['kind'],THREE.BufferGeometry>();
-  const exhaust = plumes([[0,0,19,23]],skin);
+  const exhaust = plumes([[0,0,24,23]],skin);
   for (const {kind,localPos,id,alive} of hardpoints) {
     if (!shapes.has(kind)) shapes.set(kind,mount(kind,team).geometry());
     const obj = new THREE.Mesh(shapes.get(kind),skin.material);
@@ -84,8 +84,12 @@ export function buildCapitalModel(team: Team, hardpoints: readonly HardpointStat
   }
   return {
     root, hardpoints:objects,
-    update(dt,{hullFrac,shielded}) {
-      skin.animate(dt,hullFrac,.54,0,shielded);
+    update(dt,state) {
+      // A stationary capital has no pilot controls in a match. The turntable
+      // can still exercise the full engine range with the fighter controls.
+      const throttle='throttle' in state ? Number(state.throttle):.54;
+      const boost='boosting' in state ? Number(state.boosting):0;
+      skin.animate(dt,state.hullFrac,throttle,boost,state.shielded);
     },
     dispose() {
       root.geometry.dispose();

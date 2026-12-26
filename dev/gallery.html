@@ -153,7 +153,7 @@ const inputs=all('input');
 const types=['interceptor','fighter','bomber','capital'];
 const names=['Kestrel','Halcyon','Petrel','Meridian','Thorn','Scythe','Maul','Bastion'];
 let model,index,team,large,points,angle=0,last=0,turn=false;
-let printing=query.has('sheet');
+let printing=query.has('sheet'),dirty=true;
 const boost=inputs[1];
 const damage=inputs[2];
 function select(i){
@@ -189,6 +189,7 @@ function select(i){
   view(angle);
 }
 function view(i){
+  dirty=true;
   angle=i;
   all('#views button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
   const dirs=large ? [[-1.4,.83,-1.02],[0,1,.001],[-1.15,.42,1],[1,-.38,-.35]]
@@ -217,7 +218,7 @@ function view(i){
       distance=Math.max(distance,extent*pad/tan+v.dot(dir));
     }
     if(k===1){
-      if(large)target.set(0,139,157);
+      if(large)target.set(0,146,157);
       else target.set(0,1,[-1.1,-1.27,-6.3,0,1.3,-.94,-4.6][index]);
       distance=large?262:index%4===2?8.7:6.45;
     }
@@ -244,6 +245,9 @@ function sheet(){
   view(0);
 }
 function frame(time){
+  requestAnimationFrame(frame);
+  if(printing && !dirty)return;
+  dirty=false;
   const dt=Math.min(.1,(time-last)*.001);
   last=time;
   if(turn && !printing) controls.update(dt);
@@ -270,7 +274,6 @@ function frame(time){
     }
   }
   document.body.dataset.ready=index;
-  requestAnimationFrame(frame);
 }
 all('nav button').forEach((b,i)=>b.onclick=()=>select(team*4+i));
 all('#teams button').forEach((b,i)=>b.onclick=()=>select(i*4+index%4));
@@ -287,6 +290,7 @@ $('#rotate').onclick=()=>{
 controls.addEventListener('start',()=>{if(turn) $('#rotate').click()});
 window.onkeydown=e=>{
   if(e.target.tagName==='INPUT') return;
+  if(/^[1-8]$/.test(e.key))select(Number(e.key)-1);
   if(e.key==='ArrowRight')select(index+1);
   if(e.key==='ArrowLeft')select(index-1);
   if(e.key==='Escape'&&printing)$('#spec button').click();

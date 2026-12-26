@@ -2,7 +2,7 @@ import {
   Vector2, Vector4, AdditiveBlending, BufferGeometry, Color, DoubleSide, Float32BufferAttribute,
   Mesh, MeshStandardMaterial, ShaderMaterial,
 } from 'three';
-import { panelMap, stencil } from './maps';
+import { panelMap, stencil, decks } from './maps';
 import type { Team, ShipClassId } from '../../shared/types';
 import { P, type Port } from './parts';
 
@@ -18,7 +18,7 @@ const common = /* glsl */ `
 // Stable local projections keep the cut lines running across adjoining plates.
 // Fade subpixel grooves before they turn into noise at combat distances.
 const skin = /* glsl */ `
-  uniform sampler2D panelMap, stencilMap;
+  uniform sampler2D panelMap, stencilMap, deckMap;
   uniform vec4 marking;
   uniform vec2 muzzle;
   float hash21(vec2 p) {
@@ -90,11 +90,14 @@ const surface = /* glsl */ `
   if (id == ${P.Shield}) totalEmissiveRadiance += ion*shields*(1.6+.4*sin(clockSec*3.));
   if (id == ${P.Lamp}) totalEmissiveRadiance += ion*1.9;
   if (id == ${P.Beacon}) totalEmissiveRadiance += vec3(3.,1.3,.45)*(.12+step(.88,fract(clockSec*.85)));
-  if (unitSize > 2. && id == ${P.Well} && axis.y < .3) {
-    vec2 deck = local.yz * vec2(.22,.33);
-    if (axis.z > axis.x) deck.y = local.x*.33;
-    float windows = step(.66,fract(deck.x))*step(.48,fract(deck.y))*step(.47,hash21(floor(deck)));
-    totalEmissiveRadiance += windows*vec3(1.4,1.65,1.8)*(1.-smoothstep(.24,.84,length(fwidth(deck))));
+  if (unitSize > 2.) {
+    vec2 deck = vec2(axis.z > axis.x ? local.x : local.z,local.y);
+    vec3 glass = texture2D(deckMap,deck/vec2(72.,32.)).rgb;
+    if(id == ${P.Well} && axis.y < .35)totalEmissiveRadiance += glass*.94;
+    if(local.z > -130. && local.z < 50. && abs(local.y) < 38.){
+      float band=1.-smoothstep(22.,40.,abs(local.z+40.));
+      totalEmissiveRadiance+=ion*(.055+band*.11)*(.3+base);
+    }
   }
   totalEmissiveRadiance *= 1.-damage*step(.82,hash21(vec2(floor(clockSec*13.),seed)));
   totalEmissiveRadiance += vec3(.9,.12,.01)*soot*soot*scratches;
@@ -113,13 +116,13 @@ export function finish(team: Team, large: boolean, cls?: ShipClassId) {
     [[3.54,3.35,.94,1.7],[6.22,-.35,-.98,2.05],[8.64,2.4,.38,3.1],[63,106,1.57,68]];
   palette.push(0xffffff,0x061111,0x100f16,0xa57247);
   const uniforms = {
-    panelMap:{value:panelMap()}, stencilMap:{value:stencil(team, [31,72,58,90][index]!+team)},
+    deckMap:{value:large?decks():null}, panelMap:{value:panelMap()}, stencilMap:{value:stencil(team, [31,72,58,90][index]!+team)},
     stencilColor:{value:new Color(team?0xe0e5db:0x152435)},
     marking:{value:new Vector4().fromArray(labels[index]!)},
     muzzle:{value:new Vector2(index===0?3.2:index===1?4.5:5.5,index===2?-9:-6)},
     enamel: { value: palette.map(c => new Color(c)) },
     ion: { value: new Color(team ? 0xff153a : 0x19cdff) },
-    unitSize: { value: large ? 14 : 1 },
+    unitSize: { value: large ? 8 : 1 },
     clockSec: { value: 0 }, damage: { value: 0 }, shields: { value: 0 },
     powerLevel: { value: 0 }, burn: { value: 0 },
   };
@@ -147,6 +150,7 @@ export function finish(team: Team, large: boolean, cls?: ShipClassId) {
   }
   return { material, uniforms, animate, dispose(){
     uniforms.stencilMap.value.dispose();
+    uniforms.deckMap.value?.dispose();
     material.dispose();
   }};
 }
