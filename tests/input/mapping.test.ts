@@ -1,0 +1,132 @@
+import { describe, expect, test } from 'vitest';
+import {
+  hysteresis, NavRepeat, pitchFrom, PressLatch, responseCurve, shapeAxis, shapeMouse, shapeStick, stepMouseStick, stepThrottle, TUNING,
+} from '../../src/input/mapping';
+
+const len = (v: readonly [number, number]): number => Math.hypot(v[0], v[1]);
+
+describe('stick shaping', () => {
+  test('drift inside the deadzone is exactly zero', () => {
+    expect(shapeStick(0.07, -0.07, TUNING.aim)).toEqual([0, 0]);
+  });
+
+  test('output rises from zero at the deadzone edge, without a jump', () => {
+    expect(len(shapeStick(TUNING.aim.inner + 0.001, 0, TUNING.aim))).toBeLessThan(0.002);
+  });
+
+  test('direction survives, so diagonals do not snap to an axis', () => {
+    const [x, y] = shapeStick(0.3, 0.52, TUNING.aim);
+    expect(Math.atan2(y, x)).toBeCloseTo(Math.atan2(0.52, 0.3), 10);
+  });
+
+  test('full deflection is the full rate at every sensitivity', () => {
+    for (const s of [0.5, 1, 2]) {
+      expect(len(shapeStick(0.95, 0, TUNING.aim, s))).toBeCloseTo(1);
+      expect(len(shapeStick(1, 1, TUNING.aim, s))).toBeCloseTo(1);
+    }
+  });
+
+  test('half stick is fine aim and the edge is steep', () => {
+    const half = shapeStick(0.5, 0, TUNING.aim)[0];
+    expect(half).toBeGreaterThan(0.15);
+    expect(half).toBeLessThan(0.32);
+    const slope = (x: number): number => (responseCurve(x + 0.01, 0.38) - responseCurve(x, 0.38)) / 0.01;
+    expect(slope(0.95)).toBeGreaterThan(4 * slope(0.02));
+  });
+
+  test('the curve never goes back and sensitivity raises the middle', () => {
+    let last = -1;
+    for (let x = 0; x <= 1; x += 0.02) {
+      const v = responseCurve(x, 0.38);
+      expect(v).toBeGreaterThan(last);
+      last = v;
+    }
+    const at = (s: number): number => shapeStick(0.5, 0, TUNING.aim, s)[0];
+    expect(at(0.5)).toBeLessThan(at(1));
+    expect(at(1)).toBeLessThan(at(2));
+  });
+
+  test('broken drivers cannot send NaN into the sim', () => {
+    expect(shapeStick(NaN, 0, TUNING.aim)).toEqual([0, 0]);
+    expect(shapeAxis(Infinity, NaN, TUNING.lever, 0.2)).toBe(0);
+  });
+
+  test('a slightly crooked throttle push does not roll', () => {
+    expect(shapeAxis(0.3, 0.95, TUNING.lever, TUNING.crossGate)).toBe(0);
+    expect(shapeAxis(0.3, 0, TUNING.lever, TUNING.crossGate)).toBeGreaterThan(0);
+  });
+});
+
+describe('triggers, throttle and presses', () => {
+  test('a trigger near its threshold does not chatter', () => {
+    let on = false;
+    let changes = 0;
+    for (const v of [0.1, 0.31, 0.28, 0.31, 0.25, 0.3, 0.1]) {
+      const next = hysteresis(on, v, TUNING.fireOn, TUNING.fireOff);
+      if (next !== on) changes++;
+      on = next;
+    }
+    expect(changes).toBe(2);
+  });
+
+  test('the lever holds its place, stays in range and ignores the frame rate', () => {
+    const run = (fps: number): number => {
+      let t = 0.2;
+      for (let i = 0; i < fps / 4; i++) t = stepThrottle(t, 1, 1 / fps, 'hold');
+      return t;
+    };
+    expect(run(40)).toBeCloseTo(run(240));
+    expect(stepThrottle(0.7, 0, 1, 'hold')).toBe(0.7);
+    expect(stepThrottle(0.7, 1, 9, 'hold')).toBe(1);
+    expect(stepThrottle(0.7, -1, 9, 'hold')).toBe(0);
+  });
+
+  test('the spring throttle covers idle, cruise and full', () => {
+    expect(stepThrottle(0, -1, 0.1, 'spring')).toBe(0);
+    expect(stepThrottle(0, 0, 0.1, 'spring')).toBe(TUNING.throttleCruise);
+    expect(stepThrottle(0, 1, 0.1, 'spring')).toBe(1);
+  });
+
+  test('a tap between two frames lasts longer than a sim tick, then ends', () => {
+    const latch = new PressLatch();
+    latch.press();
+    let ms = 0;
+    while (latch.step(false, 0.007)) ms += 7;
+    expect(ms).toBeGreaterThan(1000 / 60);
+    expect(ms).toBeLessThan(60);
+  });
+
+  test('a held direction steps once, waits, then repeats', () => {
+    const r = new NavRepeat();
+    let steps = 0;
+    for (let t = 0; t < 0.4; t += 0.02) if (r.step(true, 0.02)) steps++;
+    expect(steps).toBe(1);
+    for (let t = 0; t < 0.5; t += 0.02) if (r.step(true, 0.02)) steps++;
+    expect(steps).toBeGreaterThanOrEqual(4);
+    r.step(false, 0.02);
+    expect(r.step(true, 0.02)).toBe(true);
+  });
+});
+
+describe('mouse', () => {
+  test('the virtual stick is round, recentres, and does not depend on the frame rate', () => {
+    expect(len(stepMouseStick([0, 0], 5000, 5000, 0.016, 1))).toBeCloseTo(1);
+    const settle = (fps: number): number => {
+      let s: [number, number] = [0.8, 0];
+      for (let i = 0; i < fps; i++) s = stepMouseStick(s, 0, 0, 1 / fps, 1);
+      return s[0];
+    };
+    expect(settle(30)).toBeCloseTo(settle(144));
+    expect(settle(60)).toBeLessThan(0.1);
+  });
+
+  test('sensitivity scales mouse travel', () => {
+    const at = (s: number): number => shapeMouse(stepMouseStick([0, 0], 100, 0, 0, s))[0];
+    expect(at(2)).toBeGreaterThan(at(1) * 1.8);
+  });
+
+  test('up is nose up, and invert flips it', () => {
+    expect(pitchFrom(-0.5, false)).toBe(0.5);
+    expect(pitchFrom(-0.5, true)).toBe(-0.5);
+  });
+});

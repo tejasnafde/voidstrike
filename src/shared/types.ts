@@ -269,6 +269,8 @@ export interface MenuNav {
   accept: boolean;
   back: boolean;
   pause: boolean;
+  /** Not an edge: true for as long as the scoreboard button is held during a match. */
+  scoreboard?: boolean;
 }
 
 /** src/input. */
@@ -281,6 +283,12 @@ export interface InputSource {
   pollMenu(): MenuNav;
   /** Controller rumble, 0..1 for each motor; a no-op without support. */
   rumble(weak: number, strong: number, ms: number): void;
+  /** Button names for the device in use ("RT", "R2", "Left click"), keyed by action; see src/input/labels.ts. */
+  readonly labels?: Readonly<Record<string, string>>;
+  /** Make of the connected controller, or null. */
+  readonly padFamily?: 'xbox' | 'playstation' | 'switch' | 'generic' | null;
+  /** Call when a menu opens over a running match (pause): frees the mouse and holds the controls neutral. */
+  setMenuOpen?(open: boolean): void;
   dispose(): void;
 }
 
