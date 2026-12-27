@@ -16,7 +16,7 @@ function stubs(): SampleSet {
   const set: SampleSet = new Map();
   for (const inst of RENDER_ORDER) {
     const v = INSTRUMENTS[inst];
-    const seconds = v.loop ? 1 : 0.2;
+    const seconds = v.loop ? 1 : inst === 'swell' ? 0.4 : 0.2;
     set.set(inst, v.roots.map((root) => {
       const b = new Buffer({ length: RATE * seconds, numberOfChannels: 2, sampleRate: RATE });
       // Whole cycles, so a loop closes and a hit starts and ends at zero.
@@ -28,18 +28,19 @@ function stubs(): SampleSet {
   return set;
 }
 
-/** Start times of every note, by the length of its buffer: hits and arps are 0.2 s, loops 1 s. */
-function starts(steps: readonly Step[], seconds: number): { hits: number[]; all: number[] } {
+/**
+ * Start times of the notes that carry the beat. The buffer's length tells them apart: hits and arps are
+ * 0.2 s. The reverse swell is left out: it peaks on the beat, so it starts beside it.
+ */
+function starts(steps: readonly Step[], seconds: number): number[] {
   const ctx = new Offline(2, RATE, RATE);
   const hits: number[] = [];
-  const all: number[] = [];
   const make = ctx.createBufferSource.bind(ctx);
   ctx.createBufferSource = () => {
     const src = make();
     const start = src.start.bind(src);
     src.start = (at = 0, offset = 0) => {
-      all.push(at);
-      if (src.buffer!.duration < 0.5 && !offset) hits.push(at);
+      if (src.buffer!.duration < 0.3) hits.push(at);
       start(at, offset);
     };
     return src;
@@ -52,15 +53,14 @@ function starts(steps: readonly Step[], seconds: number): { hits: number[]; all:
     player.intensity = heat;
     player.schedule(t + 0.35);
   }
-  return { hits, all };
+  return hits;
 }
 
 test('one clock: no state change moves the beat', () => {
-  const { hits } = starts([[0, 'menu', 0], [4, 'battle', 0.1], [9, 'battle', 0.95], [14, 'battle', 0.4], [18, 'menu', 0], [22, 'battle', 0.6], [27, 'victory', 0]], 45);
+  const hits = starts([[0, 'menu', 0], [4, 'battle', 0.1], [9, 'battle', 0.95], [14, 'battle', 0.4], [18, 'menu', 0], [22, 'battle', 0.6], [27, 'victory', 0]], 45);
   expect(hits.length).toBeGreaterThan(200);
   for (const at of hits) {
     const steps = (at - 0.05) / SIXTEENTH;
-    // The entrance swell starts between the lines on purpose, but it is never a hit from its first sample.
     expect(Math.abs(steps - Math.round(steps)), `note at ${at}`).toBeLessThan(1e-3);
   }
 });

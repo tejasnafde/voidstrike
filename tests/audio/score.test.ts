@@ -101,7 +101,9 @@ test('levels do not flicker around a threshold', () => {
   }
   expect(changes).toBe(1);
   expect([0.1, 0.36, 0.6, 0.95].map((h) => tierOf(h, 0))).toEqual([0, 1, 2, 3]);
-  expect(tierOf(MEDIUM, 3)).toBe(1);
+  // A level lets go a little below where it came in.
+  expect(tierOf(MEDIUM, 3)).toBe(2);
+  expect(tierOf(MEDIUM - 0.06, 3)).toBe(1);
   expect(tierOf(HIGH - 0.06, 3)).toBe(2);
   expect(tierOf(0, 3)).toBe(0);
 });
