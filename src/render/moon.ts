@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createBoulders } from './boulders';
-import { bakeCube, blit, fullscreenMaterial } from './fullscreen';
+import { bake, fullscreenMaterial } from './fullscreen';
 import { CUBE_DIR, NOISE } from './glsl';
 import { FILL_COLOR, HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
 import type { Quality } from './quality';
@@ -294,7 +294,7 @@ export interface Moon {
   dispose(): void;
 }
 
-/** Pauses between bakes, so the GPU works them off one at a time. */
+/** Pauses between strips of each bake, so the GPU works them off a few at a time. */
 export function* createMoon(gl: THREE.WebGLRenderer, q: Quality): Generator<void, Moon> {
   const { craters, radius } = WORLD.moon;
   const up = new THREE.Vector3(...WORLD.moon.frame.pole);
@@ -314,23 +314,16 @@ export function* createMoon(gl: THREE.WebGLRenderer, q: Quality): Generator<void
   const detail = new THREE.WebGLRenderTarget(1024, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
 
   const a = fullscreenMaterial(BAKE_A, { ...macro, ...frame, uFace: { value: 0 }, uPatch: { value: true }, uEps: { value: PATCH_SIZE / q.moonPatch } });
-  blit(gl, a, patchA);
-  gl.setRenderTarget(null);
-  yield;
+  yield* bake(gl, a, patchA, 4);
   a.uniforms.uPatch!.value = false;
   a.uniforms.uEps!.value = (radius * 1.6) / q.moonFace;
-  bakeCube(gl, a, cubeA);
-  yield;
+  yield* bake(gl, a, cubeA, 4);
   const b = fullscreenMaterial(BAKE_B, { ...macro, ...frame, uFace: { value: 0 }, uPatch: { value: true }, uSun: { value: SUN_DIR }, uPatchA: { value: patchA.texture }, uCubeA: { value: cubeA.texture } });
-  blit(gl, b, patchB);
-  gl.setRenderTarget(null);
-  yield;
+  yield* bake(gl, b, patchB, 4);
   b.uniforms.uPatch!.value = false;
-  bakeCube(gl, b, cubeB);
-  yield;
+  yield* bake(gl, b, cubeB, 4);
   const dm = fullscreenMaterial(DETAIL_BAKE, {});
-  blit(gl, dm, detail);
-  gl.setRenderTarget(null);
+  yield* bake(gl, dm, detail);
   a.dispose(); b.dispose(); dm.dispose();
 
   const GRID = q.moonGrid;

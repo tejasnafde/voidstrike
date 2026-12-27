@@ -3,6 +3,7 @@
 cd "${0:h}/../.." || exit 1
 zmodload zsh/zselect zsh/stat
 assets/blender/guard.sh 5 || exit 75
+export VOIDSTRIKE_RAW=${TMPDIR:-/tmp}/voidstrike-raw
 log=$(mktemp -t voidstrike-blender)
 taskpolicy -b nice -n 19 ${BLENDER:-/opt/homebrew/bin/blender} -b -t 2 --factory-startup --python-exit-code 1 -P "assets/blender/$1.py" -- "${@:2}" > $log 2>&1 &
 pid=$!
@@ -22,4 +23,8 @@ wait $pid; code=$?
 grep -E '^(MESH|BAKE|PAINT|WARN|DONE|SIZE)|Error|Traceback|File "' $log | grep -vE 'is not valid'
 print "RUN ${why:+KILLED: $why, }exit $code, peak ${peak} MB resident, highest load $top"
 rm -f $log
+(( code == 0 )) || exit $code
+# Blender's file is large and plain: this writes the packed one to public/models.
+taskpolicy -b nice -n 19 node assets/blender/pack.mjs $VOIDSTRIKE_RAW public/models ${1//_/-} | grep '^PACK'
+code=$pipestatus[1]
 exit $code

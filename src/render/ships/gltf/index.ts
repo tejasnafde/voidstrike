@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { SHIP_STATS } from '../../../shared/ships';
 import type { HardpointState, ShipClassId, Team } from '../../../shared/types';
 import type { CapitalModel, ShipModel } from '../index';
@@ -9,7 +11,8 @@ import { hullMaterial, pickHits } from './hull';
 
 export { gallerySpecs } from './capital';
 
-// Ship models built by assets/blender and stored as public/models/*.glb.
+// Ship models built by assets/blender and stored as public/models/*.glb: geometry packed
+// with meshopt, pictures as KTX2, which workers turn into what this GPU reads directly.
 // Call preloadShipModels() once before the first build call; after that builds
 // are synchronous and share geometry and textures between ships.
 
@@ -24,9 +27,12 @@ const templates = new Map<string, THREE.Group>();
 let loading: Promise<void> | null = null;
 let settled = false;
 
-export function preloadShipModels(): Promise<void> {
+/** gl: the renderer that will draw them, asked which compressed texture formats it takes. */
+export function preloadShipModels(gl: THREE.WebGLRenderer): Promise<void> {
   loading ??= (async () => {
-    const loader = new GLTFLoader();
+    const pictures = new KTX2Loader().detectSupport(gl).setWorkerLimit(2);
+    MeshoptDecoder.useWorkers?.(1);
+    const loader = new GLTFLoader().setKTX2Loader(pictures).setMeshoptDecoder(MeshoptDecoder);
     const names = FACTION.flatMap((f) => [...CLASSES, 'capital'].map((c) => `${f}-${c}`));
     await Promise.all(
       names.map(async (name) => {
@@ -39,6 +45,8 @@ export function preloadShipModels(): Promise<void> {
         }
       }),
     );
+    pictures.dispose();
+    MeshoptDecoder.useWorkers?.(0);
     settled = true;
   })();
   return loading;
@@ -90,18 +98,19 @@ function prepare(scene: THREE.Group): void {
     const m = o.material as THREE.MeshStandardMaterial;
     for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap, m.emissiveMap]) if (t) t.anisotropy = 8;
     const g = o.geometry as THREE.BufferGeometry;
-    // Every array is a view into the whole file, so one left behind keeps all of it.
-    // Hit points are picked from the far mesh: that one keeps a copy of its corners.
+    // Hit points are picked from the far mesh: that one keeps its corners in memory.
     let far = false;
     for (let p: THREE.Object3D | null = o; p; p = p.parent) far ||= p.name === 'lod1';
-    if (far) g.setAttribute('position', (g.getAttribute('position') as THREE.BufferAttribute).clone());
-    for (const [name, a] of Object.entries(g.attributes)) if (!far || name !== 'position') (a as THREE.BufferAttribute).onUpload(release);
+    for (const [name, a] of Object.entries(g.attributes)) {
+      if (far && name === 'position') continue;
+      (a instanceof THREE.InterleavedBufferAttribute ? a.data : (a as THREE.BufferAttribute)).onUpload(release);
+    }
     g.index?.onUpload(release);
   });
 }
 
 /** Drops the main-memory copy once the GPU has its own. */
-function release(this: THREE.BufferAttribute): void {
+function release(this: THREE.BufferAttribute | THREE.InterleavedBuffer): void {
   (this as { array: unknown }).array = null;
 }
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bakeCube, blit, fullscreenMaterial } from './fullscreen';
+import { bake, fullscreenMaterial } from './fullscreen';
 import { CUBE_DIR, NOISE } from './glsl';
 import { SUN_COLOR, SUN_DIR } from './palette';
 import type { Quality } from './quality';
@@ -304,19 +304,19 @@ export interface Backdrop {
   dispose(): void;
 }
 
-export function createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenerator, q: Quality): Backdrop {
+export function* createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenerator, q: Quality): Generator<void, Backdrop> {
   const sky = new THREE.WebGLCubeRenderTarget(q.skyFace, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter });
   const skyBake = fullscreenMaterial(SKY_BAKE, { uFace: { value: 0 } });
-  bakeCube(gl, skyBake, sky);
+  yield* bake(gl, skyBake, sky, 2);
   skyBake.dispose();
 
   const bands = new THREE.WebGLRenderTarget(3072, 1536, { depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter });
   const giantBake = fullscreenMaterial(GIANT_BAKE, {});
-  blit(gl, giantBake, bands);
-  gl.setRenderTarget(null);
+  yield* bake(gl, giantBake, bands, 3);
   giantBake.dispose();
 
   const ring = ringTexture();
+  yield;
   const giant = {
     uGDir: { value: new THREE.Vector3(...WORLD.giant.dir).normalize() },
     uGAxis: { value: new THREE.Vector3(...WORLD.giant.ringNormal).normalize() },
@@ -339,6 +339,7 @@ export function createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenera
 
   const starUniforms = { ...giant, uPx: { value: 1 } };
   const stars = starPoints(starUniforms);
+  yield;
 
   // Prefilter for reflections without the sun disc: the key light already is the sun.
   const envScene = new THREE.Scene();

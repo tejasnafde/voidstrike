@@ -1,4 +1,4 @@
-"""Split the baked mesh into nodes, add the low-detail copy, write the GLB."""
+"""Split the baked mesh into nodes, add the low-detail copy, write the GLB that pack.mjs then shrinks."""
 import json
 import math
 import os
@@ -11,8 +11,8 @@ import numpy as np
 
 from . import bake, geo
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-OUT = os.path.join(ROOT, 'public', 'models')
+# run.sh says where; pack.mjs turns what lands there into public/models.
+OUT = os.environ.get('VOIDSTRIKE_RAW') or os.path.join(tempfile.gettempdir(), 'voidstrike-raw')
 
 
 def reset():

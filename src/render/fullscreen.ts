@@ -40,15 +40,42 @@ export function blit(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, ta
   gl.render(quadScene, quadCamera);
 }
 
-/** Bake all six faces of a cube target; the material needs a uFace int uniform. */
-export function bakeCube(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLCubeRenderTarget): void {
-  // Mipmaps are generated when a target is unbound, so only ask for them on the last face.
-  const mips = target.texture.generateMipmaps;
-  for (let f = 0; f < 6; f++) {
-    material.uniforms.uFace!.value = f;
-    target.texture.generateMipmaps = mips && f === 5;
-    blit(gl, material, target, f);
+/** Pixels baked in one step: grows and shrinks with how long frames take, so any GPU keeps the menu moving. */
+let share = 1 << 16;
+let lastStep = 0;
+
+function pace(): number {
+  const now = performance.now();
+  const gap = now - lastStep;
+  lastStep = now;
+  if (gap > 30) share = Math.max(1 << 14, share / 2);
+  // Steps right after each other belong to one frame, or to a pilot who would not wait.
+  else if (gap > 4) share = Math.min(1 << 20, share * 1.25);
+  return share;
+}
+
+/**
+ * Bakes a target in strips, one per step, so no frame waits for a whole one. weight: cost of a
+ * pixel next to the others. A cube target gets all six faces; its material needs a uFace int uniform.
+ */
+export function* bake(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget, weight = 1): Generator<void, void> {
+  const faces = target instanceof THREE.WebGLCubeRenderTarget ? 6 : 1;
+  const { width, height, texture } = target;
+  const mips = texture.generateMipmaps;
+  target.scissorTest = true;
+  for (let f = 0; f < faces; f++) {
+    if (faces > 1) material.uniforms.uFace!.value = f;
+    for (let y = 0; y < height;) {
+      const rows = Math.min(height - y, Math.max(8, Math.round(pace() / weight / width)));
+      target.scissor.set(0, y, width, rows);
+      y += rows;
+      // Mipmaps are made after a draw, so only ask for them on the last.
+      texture.generateMipmaps = mips && f === faces - 1 && y >= height;
+      blit(gl, material, target, f);
+      gl.setRenderTarget(null);
+      yield;
+    }
   }
-  target.texture.generateMipmaps = mips;
-  gl.setRenderTarget(null);
+  texture.generateMipmaps = mips;
+  target.scissorTest = false;
 }

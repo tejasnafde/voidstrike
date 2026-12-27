@@ -137,7 +137,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     scene.matrixAutoUpdate = false;
     scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
     scene.fog.color.copy(HAZE_COLOR);
-    const backdrop = timed('backdrop', () => createBackdrop(gl, pmrem, q));
+    const backdrop = yield* createBackdrop(gl, pmrem, q);
     scene.environment = backdrop.environment;
     scene.environmentIntensity = 0.85;
     yield;
