@@ -1,35 +1,70 @@
 // The score itself: harmony, melody and rhythm as data, turned into notes one bar
 // at a time. Pure, so the music can be tested without a speaker.
 //
-// Battle: 126 bpm, D minor. A theme that climbs A D F and falls back by step, over
-// i i VI VI iv iv bII V. The answer (B) lifts the same shape a minor third to F
-// minor; the break (C) sits on a D pedal. Forty bars, then the orchestration turns
-// over, so the second pass is not the first one again.
-// Menu: 72 bpm, the same theme on piano, slowly, moving to F major and back.
+// D minor with the raised sixth of the Dorian mode, 104 bpm throughout. Menu,
+// cruise and combat are one piece on one clock: they share the chords, the theme
+// and the bar count, and differ only in who plays. The menu feels like 52 bpm
+// because nothing in it moves faster than a half note.
+//
+// Chords last two bars (a "cell"), eight cells to a section, two sections to the
+// form. docs/audio/SOUNDTRACK.md explains how to change it.
 
 import { makeRng } from './synth';
 
 export type Instrument =
-  | 'strings' | 'spicc' | 'brass' | 'choir' | 'piano' | 'pluck' | 'bass'
-  | 'taiko' | 'tom' | 'boom' | 'snare' | 'metal' | 'shaker' | 'crash' | 'riser';
+  | 'pad' | 'drone' | 'air' | 'lead' | 'ping' | 'arp' | 'pulse' | 'brass'
+  | 'kick' | 'boom' | 'tom' | 'crack' | 'tick' | 'impact' | 'swell';
 
 export interface Note {
   inst: Instrument;
   /** In beats from the start of the bar. */
   at: number;
+  /** Ignored by the drums. */
   beats: number;
   /** Ignored by the drums. */
   midi: number;
   /** 0..1 */
   vel: number;
+  /** Fades in as the intensity climbs past this value. */
+  from?: number;
+  /** Fades out as the intensity climbs past this value. */
+  until?: number;
+  /** Brass only: opens slowly over most of the note. */
+  swell?: boolean;
 }
 
 export type Theme = 'menu' | 'battle' | 'victory' | 'defeat';
-/** 0 drift, 1 hunt, 2 fight, 3 climax. */
+/** 0 cruise, 1 low, 2 medium, 3 high. */
 export type Tier = 0 | 1 | 2 | 3;
 
-export const TEMPO: Record<Theme, number> = { menu: 72, battle: 126, victory: 96, defeat: 66 };
+export const TEMPO = 104;
 export const BEATS = 4;
+
+/** Where each combat level starts to be heard. */
+export const LOW = 0.2;
+export const MEDIUM = 0.42;
+export const HIGH = 0.68;
+/** How much further the intensity must climb until a layer is at full level. */
+const FADE = 0.12;
+
+/** How present a note is at this intensity, 0..1. */
+export function presence(n: Note, intensity: number): number {
+  const ramp = (from: number): number => {
+    const x = Math.max(0, Math.min(1, (intensity - from) / FADE));
+    return x * x * (3 - 2 * x);
+  };
+  return (n.from === undefined ? 1 : ramp(n.from)) * (n.until === undefined ? 1 : 1 - ramp(n.until));
+}
+
+/** The combat level as a word: for the entrance hits and the soundboard. The layers fade by presence(). */
+export function tierOf(intensity: number, was: Tier): Tier {
+  // Each step down sits lower than the step up, so a level is not announced twice.
+  const up = [LOW, MEDIUM, HIGH].map((v) => v + FADE / 3);
+  let t = was;
+  while (t < 3 && intensity >= up[t]!) t = (t + 1) as Tier;
+  while (t > 0 && intensity < up[t - 1]! - 0.09) t = (t - 1) as Tier;
+  return t;
+}
 
 interface Chord {
   bass: number;
@@ -39,10 +74,10 @@ interface Chord {
 
 const NOTE: Record<string, number> = { C: 0, 'C#': 1, Db: 1, D: 2, Eb: 3, E: 4, F: 5, 'F#': 6, Gb: 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
 const QUALITY: Record<string, readonly number[]> = {
-  '': [0, 4, 7], m: [0, 3, 7], m9: [0, 3, 7, 14], maj7: [0, 4, 7, 11], sus: [0, 5, 7], add9: [0, 4, 7, 14], m7: [0, 3, 7, 10], '7': [0, 4, 7, 10],
+  '': [0, 4, 7], m: [0, 3, 7], m7: [0, 3, 7, 10], m9: [0, 3, 7, 14], maj7: [0, 4, 7, 11], sus2: [0, 2, 7], sus: [0, 5, 7], add9: [0, 4, 7, 14],
 };
 
-/** "Bbmaj7", "F/A", "Asus". */
+/** "Bbmaj7", "G/D", "Asus". */
 export function chord(name: string): Chord {
   const [head = '', bass] = name.split('/');
   const m = /^([A-G](?:#|b)?)(.*)$/.exec(head);
@@ -72,297 +107,233 @@ export function voiceLead(from: readonly number[], c: Chord): number[] {
 type Line = readonly (readonly [at: number, beats: number, midi: number])[];
 
 interface Section {
+  /** One entry per cell. */
   chords: readonly string[];
-  /** One entry per bar. */
+  /** One entry per cell, in beats from its start. */
   tune: readonly Line[];
-  /** Quiet middle section: no full drums below the climax. */
-  sparse?: boolean;
 }
 
-const THEME: readonly Line[] = [
-  [[0, 1.5, 57], [1.5, 0.5, 62], [2, 2, 65]],
-  [[0, 1, 64], [1, 1, 62], [2, 2, 69]],
-  [[0, 3, 70], [3, 0.5, 69], [3.5, 0.5, 67]],
-  [[0, 2, 65], [2, 2, 62]],
-  [[0, 1.5, 67], [1.5, 0.5, 69], [2, 2, 70]],
-  [[0, 2, 74], [2, 1, 72], [3, 1, 70]],
-  [[0, 2, 67], [2, 1, 70], [3, 1, 75]],
-  [[0, 1, 74], [1, 3, 73]],
-];
+const CELL_BARS = 2;
+const CELL = CELL_BARS * BEATS;
+const SECTION_BARS = 8 * CELL_BARS;
 
-const THEME_ANSWER: readonly Line[] = [
-  [[0, 1.5, 62], [1.5, 0.5, 65], [2, 2, 69]],
-  [[0, 1, 67], [1, 1, 65], [2, 2, 72]],
-  [[0, 3, 74], [3, 0.5, 72], [3.5, 0.5, 70]],
-  [[0, 2, 70], [2, 2, 67]],
-  [[0, 1.5, 69], [1.5, 0.5, 70], [2, 2, 69]],
-  [[0, 2, 70], [2, 1, 67], [3, 1, 63]],
-  [[0, 2, 64], [2, 2, 62]],
-  [[0, 2, 64], [2, 2, 61]],
-];
-
-const LIFT: readonly Line[] = [
-  [[0, 1.5, 60], [1.5, 0.5, 65], [2, 2, 68]],
-  [[0, 1, 65], [1, 1, 68], [2, 2, 73]],
-  [[0, 3, 72], [3, 0.5, 70], [3.5, 0.5, 68]],
-  [[0, 2, 67], [2, 2, 70]],
-  [[0, 1.5, 68], [1.5, 0.5, 70], [2, 2, 72]],
-  [[0, 2, 77], [2, 1, 75], [3, 1, 73]],
-  [[0, 2, 73], [2, 1, 70], [3, 1, 77]],
-  [[0, 4, 76]],
-];
-
-const BREAK: readonly Line[] = [
-  [[0, 4, 69]],
-  [[0, 2, 70], [2, 2, 67]],
-  [[0, 4, 65]],
-  [[0, 2, 64], [2, 2, 67]],
-  [[0, 4, 70]],
-  [[0, 2, 74], [2, 2, 70]],
-  [[0, 4, 73]],
-  [[0, 2, 76], [2, 2, 73]],
-];
-
-const A: Section = { chords: ['Dm', 'Dm', 'Bb', 'Bb', 'Gm', 'Gm', 'Eb', 'A'], tune: THEME };
-const A2: Section = { chords: ['Dm', 'F/C', 'Bb', 'Gm', 'Dm/A', 'Eb', 'Asus', 'A'], tune: THEME_ANSWER };
-const B: Section = { chords: ['Fm', 'Db', 'Ab', 'Eb', 'Fm', 'Db', 'Bbm', 'C'], tune: LIFT };
-const C: Section = { chords: ['Dm', 'Eb/D', 'Bb/D', 'C/D', 'Gm/D', 'Gm/D', 'A/D', 'A'], tune: BREAK, sparse: true };
-const FORM: readonly Section[] = [A, A2, B, C, B];
-
-/** Chords change here per bar; the menu holds each one longer in time because it is slower. */
-const MENU: readonly Section[] = [
-  { chords: ['Dm9', 'Bbmaj7', 'F/A', 'Cadd9', 'Gm7', 'Dm/F', 'Eb', 'A'], tune: THEME.map((l, i) => (i < 7 ? l : [[0, 1, 74], [1, 3, 73]])) },
-  { chords: ['Dm9', 'Bbmaj7', 'Gm7', 'Dm/A', 'Bb', 'F/A', 'Gm', 'Asus'], tune: THEME_ANSWER },
-  { chords: ['F', 'C/E', 'Dm7', 'Bbmaj7', 'F/A', 'Gm7', 'Bb', 'C'], tune: [
-    [[0, 1.5, 60], [1.5, 0.5, 65], [2, 2, 69]],
-    [[0, 1, 67], [1, 3, 64]],
-    [[0, 1.5, 65], [1.5, 0.5, 69], [2, 2, 72]],
-    [[0, 2, 74], [2, 2, 70]],
-    [[0, 3, 72], [3, 1, 69]],
-    [[0, 2, 70], [2, 2, 67]],
-    [[0, 1, 65], [1, 1, 67], [2, 2, 70]],
-    [[0, 4, 67]],
-  ] },
-];
-
-export const BATTLE_BARS = FORM.length * 8;
-export const MENU_BARS = MENU.length * 8;
-
-export function tierOf(intensity: number, was: Tier): Tier {
-  // Each step down sits lower than the step up, so the band does not flicker.
-  const up = [0.24, 0.46, 0.72];
-  let t = was;
-  while (t < 3 && intensity >= up[t]!) t = (t + 1) as Tier;
-  while (t > 0 && intensity < up[t - 1]! - 0.09) t = (t - 1) as Tier;
-  return t;
-}
-
-const at = (sections: readonly Section[], bar: number) => {
-  const pass = Math.floor(bar / (sections.length * 8));
-  const s = sections[Math.floor(bar / 8) % sections.length]!;
-  const i = bar % 8;
-  return { section: s, i, pass, index: Math.floor(bar / 8) % sections.length };
+// The call falls (E D A) and is answered by three notes that hang on B, the one
+// that does not belong to plain D minor. Everything else grows out of that.
+const CALL: Section = {
+  chords: ['Dsus2', 'Dm7', 'G/D', 'Bbmaj7', 'Dsus2', 'Am7', 'Gm9', 'Asus'],
+  tune: [
+    [[0, 3, 76], [3, 1, 74], [4, 4, 69]],
+    [[4, 3, 69], [7, 1, 72]],
+    [[0, 7, 71]],
+    [[4, 4, 69]],
+    [[0, 3, 76], [3, 1, 74], [4, 4, 69]],
+    [[4, 3, 67], [7, 1, 69]],
+    [[0, 5, 70], [5, 3, 69]],
+    [[0, 7, 64]],
+  ],
 };
+const ANSWER: Section = {
+  chords: ['Bbmaj7', 'Csus2', 'Dm7', 'Am7/C', 'Bbmaj7', 'Gm9', 'Ebmaj7', 'Asus'],
+  tune: [
+    [[0, 3, 77], [3, 1, 76], [4, 4, 72]],
+    [[4, 3, 72], [7, 1, 76]],
+    [[0, 7, 74]],
+    [[4, 4, 67]],
+    [[0, 3, 81], [3, 1, 79], [4, 4, 74]],
+    [[4, 3, 74], [7, 1, 77]],
+    [[0, 5, 79], [5, 3, 75]],
+    [[0, 7, 76]],
+  ],
+};
+const FORM: readonly Section[] = [CALL, ANSWER];
+export const FORM_BARS = FORM.length * SECTION_BARS;
 
 /** Replays the voice leading from the start of the section, so any bar can be written on its own. */
-function voicing(section: Section, i: number, start: readonly number[]): number[] {
-  let v = [...start];
-  for (let k = 0; k <= i; k++) v = voiceLead(v, chord(section.chords[k]!));
+function voicing(chords: readonly string[], cell: number): number[] {
+  let v = [50, 57, 62, 64];
+  for (let k = 0; k <= cell; k++) v = voiceLead(v, chord(chords[k]!));
   return v;
 }
 
-export interface BarOptions {
-  tier: Tier;
-  /** The tier of the bar before, to mark a jump. */
-  from: Tier;
-}
+type Add = (inst: Instrument, at: number, beats: number, midi: number, vel: number, more?: Pick<Note, 'from' | 'until' | 'swell'>) => void;
 
-export function composeBar(theme: Theme, bar: number, { tier, from }: BarOptions = { tier: 0, from: 0 }): Note[] {
-  if (theme === 'menu') return menuBar(bar);
-  if (theme === 'battle') return battleBar(bar, tier, from);
-  return endingBar(theme, bar);
-}
-
-function battleBar(bar: number, tier: Tier, from: Tier): Note[] {
+function sheet(): { out: Note[]; add: Add } {
   const out: Note[] = [];
-  const add = (inst: Instrument, t: number, beats: number, midi: number, vel: number): void => {
-    out.push({ inst, at: t, beats, midi, vel: Math.max(0.05, Math.min(1, vel)) });
+  return { out, add: (inst, at, beats, midi, vel, more) => void out.push({ inst, at, beats, midi, vel: Math.max(0.03, Math.min(1, vel)), ...more }) };
+}
+
+/** Every layer of the bar, whatever the intensity: the player asks presence() when each note is due. */
+export function composeBar(theme: Theme, bar: number): Note[] {
+  if (theme === 'victory' || theme === 'defeat') return endingBar(theme, bar);
+  const { out, add } = sheet();
+  const index = Math.floor(bar / SECTION_BARS) % FORM.length;
+  const pass = Math.floor(bar / FORM_BARS);
+  const cell = Math.floor(bar / CELL_BARS) % 8;
+  const second = bar % CELL_BARS === 1;
+  const section = FORM[index]!;
+  const c = chord(section.chords[cell]!);
+  const here: Place = {
+    add, c, cell, second, pass, index,
+    voices: voicing(section.chords, cell),
+    // The part of the tune that starts in this bar.
+    tune: section.tune[cell]!.filter(([t]) => t >= BEATS === second).map(([t, b, m]) => [t % BEATS, b, m] as const),
+    rng: makeRng(bar * 7919 + 3),
+    bar,
   };
-  const { section, i, pass, index } = at(FORM, bar);
-  const c = chord(section.chords[i]!);
-  const rng = makeRng(bar * 7919 + tier);
-  const human = (v: number): number => v * (0.9 + rng() * 0.2);
-  const low = nearest(c.bass, 38);
-  const thin = !!section.sparse && tier < 3;
-  const lastBar = i === 7;
-
-  // Strings hold the harmony. They open up as the fight does.
-  const chordVoices = voicing(section, i, [50, 57, 62, 65]);
-  chordVoices.forEach((m) => add('strings', 0, 4, m, [0.42, 0.36, 0.34, 0.5][tier]!));
-  if (tier >= 3) add('strings', 0, 4, chordVoices[3]! + 12, 0.42);
-
-  // The low pulse.
-  if (tier === 0) {
-    add('bass', 0, 3, low, 0.4);
-    if (i % 2 === 0) add('boom', 0, 4, 0, 0.34);
-    else add('taiko', 3, 1, 0, 0.16);
-  } else {
-    const steps = tier === 1 ? [0, 1.5, 3] : [0, 0.75, 1.5, 2, 2.75, 3.5];
-    steps.forEach((t, k) => add('bass', t, 0.55, low + (tier >= 2 && k === 3 ? 12 : 0), human(k === 0 ? 0.72 : 0.52) * (thin ? 0.75 : 1)));
+  space(here, theme === 'menu');
+  if (theme === 'battle') {
+    machine(here);
+    drums(here);
+    horns(here);
   }
-
-  // Ostinato in sixteenths grouped 3 3 2 3 3 2: always running, always leaning forward.
-  if (tier >= 1) {
-    const root = nearest(c.bass, 50);
-    const third = nearest(c.tones[1]!, root + 4);
-    const fifth = nearest(c.tones[2]!, root + 7);
-    // Every second bar turns the figure over so it breathes in two-bar phrases.
-    const cell = i % 2 ? [root, fifth, root + 12, third + 12, fifth, root, third, fifth] : [root, root, fifth, root, root, third, root, fifth];
-    const accents = new Set([0, 3, 6, 8, 11, 14]);
-    for (let s = 0; s < 16; s++) {
-      const strong = accents.has(s);
-      if (tier === 1 && !strong && s % 2) continue;
-      if (thin && !strong) continue;
-      add('spicc', s / 4, 0.25, cell[s % 8]!, human((strong ? 0.74 : 0.38) * [0, 0.8, 0.9, 1][tier]!));
-      if (tier >= 2 && strong) add('spicc', s / 4, 0.25, cell[s % 8]! + 12, human(0.42 + 0.14 * (tier - 2)));
-    }
-  }
-
-  // The tune. Who plays it depends on the tier and changes on the second pass.
-  const tune = section.tune[i]!;
-  const turned = pass % 2 === 1;
-  if (tier === 0) {
-    // Fragments: the theme is only hinted at, every other pair of bars.
-    if (i % 4 < 2 || section.sparse) for (const [t, b, m] of tune) add(turned ? 'piano' : 'pluck', t, b, m + (turned ? 0 : 12), human(0.42));
-  } else if (tier === 1) {
-    if (index !== 0 || turned || i >= 4) for (const [t, b, m] of tune) add(section.sparse ? 'choir' : 'strings', t, b, m, 0.62);
-    if (i % 2 === 0) for (const t of [0.5, 1.25, 2.5]) add('pluck', t, 0.5, nearest(c.tones[Math.floor(rng() * 3)]!, 79), human(0.26));
-  } else {
-    for (const [t, b, m] of tune) {
-      add('brass', t, b, m - (turned && !section.sparse ? 12 : 0), human(tier === 3 ? 0.92 : 0.74));
-      if (turned || tier === 3) add('strings', t, b, m + 12, 0.66);
-      if (section.sparse) add('choir', t, b, m, 0.6);
-    }
-  }
-  if (tier === 3) {
-    // Choir on the chord, above the ostinato and below the tune.
-    chordVoices.slice(1).forEach((m) => add('choir', 0, 4, m, 0.62));
-    if (i % 2 === 0) for (const m of [low + 12, low + 19]) add('brass', 0, 1.4, m, 0.8);
-  } else if (tier === 2 && (i === 0 || i === 4)) {
-    for (const m of [low + 12, low + 19]) add('brass', 0, 1.2, m, 0.66);
-  }
-
-  // Drums.
-  if (tier === 1) {
-    add('taiko', 0, 1, 0, human(0.68));
-    add('taiko', 2.75, 1, 0, human(0.46));
-    for (let s = 0; s < 8; s++) add('shaker', s / 2, 0.25, 0, human(s % 2 ? 0.34 : 0.2));
-  }
-  if (tier >= 2) {
-    const full = tier === 3 ? 1 : 0.84;
-    if (thin) {
-      add('taiko', 0, 1, 0, human(0.8));
-      add('tom', 1.5, 1, 0, human(0.5));
-      add('taiko', 3, 1, 0, human(0.6));
-    } else {
-      for (const [t, v] of [[0, 1], [0.75, 0.62], [1.5, 0.82], [2.75, 0.6], [3.5, 0.55]] as const) add('taiko', t, 1, 0, human(v * full));
-      for (const t of i % 2 ? [1.25, 2.25, 3.25, 3.75] : [1.25, 2.25]) add('tom', t, 0.5, 0, human(0.5 * full));
-      for (const t of [1, 3]) add('snare', t, 1, 0, human(0.72 * full));
-      for (let s = 0; s < 16; s++) if (tier === 3 || s % 2 === 0) add('shaker', s / 4, 0.25, 0, human([0.42, 0.18, 0.3, 0.2][s % 4]!));
-      if (tier === 3) for (const t of i % 2 ? [0.5, 2, 2.5] : [2, 3.5]) add('metal', t, 0.5, 0, human(0.42));
-    }
-    if (i === 0) add('crash', 0, 4, 0, 0.6 * full);
-    if (i === 0 || i === 4) add('boom', 0, 4, 0, 0.7);
-  }
-  // Fills lead into the next section.
-  if (lastBar && tier >= 1) {
-    add('riser', 0, 4, 0, 0.28 + 0.14 * tier);
-    if (tier >= 2) for (let s = 0; s < 6; s++) add(s < 3 ? 'tom' : 'snare', 2.5 + s / 4, 0.25, 0, human(0.45 + s * 0.08));
-  }
-  // A jump in tier lands with a hit, so the change feels meant.
-  if (tier > from) {
-    add('boom', 0, 4, 0, 0.6 + 0.12 * tier);
-    if (tier >= 2) add('crash', 0, 4, 0, 0.7);
-  } else if (tier < from) add('crash', 0, 4, 0, 0.28);
   return out;
 }
 
-function menuBar(bar: number): Note[] {
-  const out: Note[] = [];
-  const add = (inst: Instrument, t: number, beats: number, midi: number, vel: number): void => void out.push({ inst, at: t, beats, midi, vel });
-  const { section, i, pass, index } = at(MENU, bar);
-  const c = chord(section.chords[i]!);
-  const rng = makeRng(bar * 104729 + 5);
-  const human = (v: number): number => v * (0.86 + rng() * 0.28);
-  const opening = pass === 0 && index === 0;
-  const voices = voicing(section, i, [50, 57, 60, 65]);
+interface Place {
+  add: Add;
+  c: Chord;
+  cell: number;
+  second: boolean;
+  pass: number;
+  index: number;
+  voices: readonly number[];
+  tune: Line;
+  rng: () => number;
+  bar: number;
+}
 
-  // Left hand: broken chords that never land twice in quite the same way.
-  const bass = nearest(c.bass, 41);
-  const ladder = [bass, bass + 7, nearest(c.tones[1]!, bass + 15), nearest(c.tones[2]!, bass + 19), nearest(c.tones[c.tones.length - 1]!, bass + 23)]
-    .map((m, k) => (k === 1 && !c.tones.includes((((bass + 7) % 12) + 12) % 12) ? nearest(c.tones[0]!, bass + 8) : m));
-  const order = i % 2 ? [0, 2, 3, 4, 3, 2, 1, 2] : [0, 1, 2, 3, 4, 3, 2, 3];
-  order.forEach((k, s) => {
-    if (s > 0 && rng() < 0.12) return;
-    add('piano', s / 2, s === 0 ? 4 : 1.6, ladder[k]!, human(s === 0 ? 0.42 : 0.24));
+/** Pads, drone, theme and distant signals: the whole menu, and the bed under a match. */
+function space({ add, c, cell, second, pass, index, voices, tune, rng, bar }: Place, menu: boolean): void {
+  if (!second) {
+    voices.forEach((m, k) => add('pad', 0, CELL, m, (menu ? 0.62 : 0.5) - k * 0.03));
+    // An open fifth far above, on every other chord.
+    if (cell % 2 === 0) for (const m of [voices[1]! + 24, voices[3]! + 24]) add('air', 2, CELL - 2, m, menu ? 0.4 : 0.32, { until: HIGH });
+    add('drone', 0, CELL, nearest(c.bass, 31), menu ? 0.6 : 0.5);
+  }
+  // The theme leaves whole passes to the pads, so it stays something to wait for.
+  const speaks = menu ? pass % 2 === 0 || index === 0 : index === 0 || pass % 2 === 1;
+  if (speaks) for (const [t, b, m] of tune) add('lead', t, b, m, menu ? 0.62 : 0.5, menu ? {} : { until: MEDIUM });
+  // A far-off beacon: two short pips, never in the same place twice running.
+  if (bar % 4 === 3) {
+    const t = 1 + Math.floor(rng() * 4) / 2;
+    const m = nearest(c.tones[rng() < 0.5 ? 0 : c.tones.length - 1]!, 91);
+    add('ping', t, 0.5, m, 0.42, { until: MEDIUM });
+    add('ping', t + 0.5, 0.5, m, 0.24, { until: MEDIUM });
+  }
+}
+
+/** The sequencer and the bass under it. */
+function machine({ add, c, second, voices, index, rng }: Place): void {
+  const human = (v: number): number => v * (0.94 + rng() * 0.12);
+  // Four chord notes and their octaves; the order never changes, the chord does.
+  const ladder = [...voices].sort((a, b) => a - b);
+  const steps = second ? [0, 2, 1, 3, 4, 2, 3, 1, 0, 2, 1, 3, 5, 4, 3, 2] : [0, 2, 1, 3, 4, 2, 3, 1, 0, 2, 4, 3, 5, 3, 4, 2];
+  const accents = new Set([0, 3, 6, 10, 12]);
+  steps.forEach((k, s) => {
+    const m = ladder[k % 4]! + (k > 3 ? 12 : 0);
+    add('arp', s / 4, 0.25, m, human(accents.has(s) ? 0.66 : 0.42));
+    // The same figure an octave up when it gets serious.
+    if (accents.has(s)) add('arp', s / 4, 0.25, m + 12, human(0.44), { from: MEDIUM });
   });
-
-  // Right hand plays the theme; strings take it over in the second section.
-  const tune = section.tune[i]!;
-  if (index !== 1) for (const [t, b, m] of tune) add('piano', t, b + 0.5, m + 12, human(0.52));
-  else for (const [t, b, m] of tune) add('strings', t, b, m + 12, 0.4);
-  if (index === 2) for (const [t, b, m] of tune) if (b >= 1) add('strings', t, b, m, 0.34);
-
-  if (!opening || i >= 4) voices.forEach((m) => add('strings', 0, 4, m, opening ? 0.2 : 0.28));
-  if (index === 2 || (pass > 0 && i >= 4)) voices.slice(1).forEach((m) => add('choir', 0, 4, m, 0.3));
-  add('bass', 0, 3.6, nearest(c.bass, 33), opening ? 0.2 : 0.32);
-  // Far-off bells answer the tune in the gaps.
-  if (i % 2 === 1) add('pluck', 2.5, 1.5, nearest(c.tones[2]!, 86), human(0.22));
-  if (i % 4 === 3) add('pluck', 3, 1, nearest(c.tones[0]!, 84), human(0.18));
-  if (i === 0 && !opening) add('boom', 0, 4, 0, 0.34);
-  if (i === 7) add('riser', 0, 4, 0, 0.1);
-  return out;
+  const low = nearest(c.bass, 38);
+  // It leaves the first sixteenth of every beat to the kick, which gives the pump.
+  for (let s = 0; s < 16; s++) {
+    if (s % 4 === 0) continue;
+    const off = s % 4 === 2;
+    const top = index === 1 && s === 14 ? 12 : 0;
+    add('pulse', s / 4, 0.25, low + top, human(off ? 0.7 : 0.5), { from: off ? LOW : MEDIUM });
+  }
 }
 
-const VICTORY = ['Bb', 'C', 'D', 'D'] as const;
-const DEFEAT = ['Gm/D', 'Eb/D', 'Dm', 'Dm'] as const;
-export const ENDING_BARS = 4;
+function drums({ add, cell, second, rng }: Place): void {
+  const human = (v: number): number => v * (0.92 + rng() * 0.16);
+  const hit = (inst: Instrument, at: number, vel: number, from: number): void => add(inst, at, 1, 0, human(vel), { from });
+  const last = cell === 7 && second;
+  const half = cell === 3 && second;
+
+  // Low: a slow heartbeat with a great deal of room around it.
+  if (!second) hit('boom', 0, 0.8, LOW);
+  hit('kick', 0, 0.86, LOW);
+  hit('kick', 2.5, 0.6, LOW);
+  hit('tom', second ? 3.5 : 3, 0.5, LOW);
+  if (second) hit('tom', 3, 0.42, LOW);
+
+  // Medium: the kick drives, the crack lands on three, toms roll across the beat.
+  for (const t of [1, 2, 3]) hit('kick', t, 0.74, MEDIUM);
+  hit('crack', 2, 0.76, MEDIUM);
+  for (const [t, v] of [[0.75, 0.56], [1.5, 0.66], [2.25, 0.46], [3.75, 0.5]] as const) hit('tom', t, v, MEDIUM);
+  for (let s = 0; s < 8; s++) hit('tick', s / 2, s % 2 ? 0.5 : 0.28, MEDIUM);
+
+  // High: no gaps left.
+  if (second) hit('boom', 0, 0.8, HIGH);
+  for (const t of [0.5, 1.75, 3.5]) hit('kick', t, 0.6, HIGH);
+  for (const [t, v] of [[0.25, 0.5], [1, 0.62], [1.25, 0.46], [2.75, 0.6], [3.25, 0.54]] as const) hit('tom', t, v, HIGH);
+  for (let s = 0; s < 8; s++) hit('tick', s / 2 + 0.25, 0.34, HIGH);
+  hit('crack', second ? 3.25 : 3.5, 0.44, HIGH);
+  if (!second) hit('impact', 0, cell % 4 === 0 ? 0.9 : 0.6, HIGH);
+
+  // Leading into the next phrase.
+  if (last || half) {
+    for (let s = 0; s < 6; s++) hit(s < 4 ? 'tom' : 'crack', 2.5 + s / 4, 0.44 + s * 0.08, MEDIUM);
+    if (last) add('swell', 0, BEATS, 0, 0.5, { from: LOW });
+  }
+  if (cell === 0 && !second) hit('impact', 0, 0.7, LOW);
+}
+
+/** Brass-like swells. They grow from one long breath in low combat to the whole theme in high. */
+function horns({ add, c, cell, second, tune }: Place): void {
+  const root = nearest(c.bass, 43);
+  const fifth = nearest(c.tones[2]!, root + 7);
+  if (!second && cell % 2 === 1) for (const m of [root, fifth]) add('brass', 2, 5, m, 0.55, { from: LOW, swell: true });
+  if (!second) {
+    add('brass', 0, 7, root, 0.72, { from: MEDIUM, swell: true });
+    add('brass', 0, 7, fifth, 0.6, { from: MEDIUM, swell: true });
+  }
+  for (const [t, b, m] of tune) {
+    add('brass', t, b * 0.94, m - 12, 0.7, { from: MEDIUM });
+    add('brass', t, b * 0.94, m, 0.6, { from: HIGH });
+  }
+  // Short stabs under the theme, off the beat.
+  if (second) for (const t of [2.5, 3.25]) for (const m of [root, fifth]) add('brass', t, 0.4, m, 0.72, { from: HIGH });
+}
+
+export const ENDING_BARS = { victory: 4, defeat: 5 } as const;
+
+// Both endings keep the key and the tempo. Victory finds the major third the rest avoids.
+const VICTORY = ['Bbmaj7', 'Csus2', 'Dadd9'] as const;
+const DEFEAT = ['Gm9', 'Ebmaj7', 'Dsus2'] as const;
 
 function endingBar(theme: 'victory' | 'defeat', bar: number): Note[] {
-  if (bar >= ENDING_BARS) return [];
-  const out: Note[] = [];
-  const add = (inst: Instrument, t: number, beats: number, midi: number, vel: number): void => void out.push({ inst, at: t, beats, midi, vel });
+  const { out, add } = sheet();
+  if (bar > 2) return out; // The last chord rings on.
   const won = theme === 'victory';
   const names: readonly string[] = won ? VICTORY : DEFEAT;
-  let voices = [50, 57, 62, 65];
-  for (let k = 0; k <= bar; k++) voices = voiceLead(voices, chord(names[k]!));
   const c = chord(names[bar]!);
-  const low = nearest(c.bass, 38);
-  if (bar === 3) return won ? [] : [{ inst: 'piano', at: 0, beats: 4, midi: 50, vel: 0.3 }];
-  // The last chord rings through the empty fourth bar.
-  const hold = bar === 2 ? 6 : 4;
-  voices.forEach((m) => add('strings', 0, hold, m, won ? 0.62 : 0.4));
-  add('bass', 0, hold, low, 0.5);
+  const voices = voicing(names, bar);
+  const hold = bar === 2 ? 7 : BEATS;
+  const root = nearest(c.bass, 43);
+  voices.forEach((m) => add('pad', 0, hold, m, won ? 0.66 : 0.56));
+  add('drone', 0, hold, nearest(c.bass, 31), 0.6);
   if (won) {
-    // The theme's rising call, finally in major.
-    const tune: readonly Line[] = [[[0, 1.5, 62], [1.5, 0.5, 65], [2, 2, 70]], [[0, 1, 67], [1, 1, 72], [2, 2, 76]], [[0, 6, 78]]];
+    const tune: readonly Line[] = [[[0, 3, 77], [3, 1, 74]], [[0, 3, 79], [3, 1, 76]], [[0, 7, 78]]];
     for (const [t, b, m] of tune[bar]!) {
-      add('brass', t, b, m - 12, 0.85);
-      add('strings', t, b, m, 0.6);
+      add('brass', t, b, m - 12, 0.8);
+      add('lead', t, b, m, 0.5);
     }
-    voices.slice(1).forEach((m) => add('choir', 0, hold, m, 0.55));
-    add('taiko', 0, 1, 0, 0.9);
-    if (bar < 2) for (const t of [2, 3, 3.5]) add('taiko', t, 1, 0, 0.6);
-    if (bar === 1) add('riser', 0, 4, 0, 0.45);
+    for (const m of [root, nearest(c.tones[2]!, root + 7)]) add('brass', 0, hold, m, 0.7, { swell: bar < 2 });
+    add('kick', 0, 1, 0, 0.9);
+    if (bar < 2) for (const t of [2.5, 3, 3.5]) add('tom', t, 1, 0, 0.6);
+    if (bar === 1) add('swell', 0, BEATS, 0, 0.55);
     if (bar === 2) {
-      add('crash', 0, 4, 0, 0.8);
-      add('boom', 0, 4, 0, 0.9);
+      add('impact', 0, 4, 0, 0.8);
+      add('air', 0, hold, voices[3]! + 24, 0.42);
     }
+    if (bar !== 1) add('boom', 0, 4, 0, 0.85);
   } else {
-    const tune: readonly Line[] = [[[0, 2, 70], [2, 2, 67]], [[0, 3, 67], [3, 1, 63]], [[0, 6, 62]]];
-    for (const [t, b, m] of tune[bar]!) add('piano', t, b + 0.5, m, 0.5);
-    voices.slice(1).forEach((m) => add('choir', 0, hold, m, 0.32));
-    if (bar === 0 || bar === 2) add('boom', 0, 4, 0, 0.7);
+    const tune: readonly Line[] = [[[0, 3, 74], [3, 1, 72]], [[0, 4, 67]], [[0, 7, 64]]];
+    for (const [t, b, m] of tune[bar]!) add('lead', t, b, m, 0.55);
+    if (bar !== 1) add('boom', 0, 4, 0, 0.7);
+    if (bar === 0) add('brass', 0, 7, root, 0.5, { swell: true });
   }
   return out;
 }

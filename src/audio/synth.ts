@@ -165,6 +165,8 @@ export interface ToneLayer extends Common {
   voices?: number;
   cents?: number;
   width?: number;
+  /** Largest random late start of a copy, so stacked waves do not begin in step. */
+  drift?: number;
   fm?: { ratio: number; index: Env; wave?: OscillatorType };
   vibrato?: { rate: number; cents: number };
 }
@@ -302,9 +304,14 @@ export class Patch {
         lfo.start(start);
         lfo.stop(stop);
       }
-      osc.start(start);
+      osc.start(start + this.rngDrift(o.drift));
       osc.stop(stop);
     }
+  }
+
+  /** Draws no random number without a drift, so sounds that do not use it stay as they are. */
+  private rngDrift(most = 0): number {
+    return most && this.rng() * most;
   }
 
   /**
