@@ -41,7 +41,7 @@ Blender writes a large plain file to the temp folder (`voidstrike-raw`). `pack.m
 the one in `public/models`: meshopt for the geometry, KTX2 (ETC1S) for the pictures, which stay
 compressed on the GPU. `run.sh` does this by itself. To repeat only this step:
 `node assets/blender/pack.mjs $TMPDIR/voidstrike-raw public/models helios-fighter`.
-- Never edit or commit an unpacked `.glb`; `src/render/ships/packed.test.ts` checks.
+- Never edit or commit an unpacked `.glb`; `pack.test.mjs` checks.
 - Corners are rounded to a grid of 1 mm on a fighter and 3 cm on a carrier, and still
   load as floats in metres, because the hull shaders read them so.
 - A new picture kind needs a rule in `PICTURES`. ETC1S blurs hard colour edges a little within

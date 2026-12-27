@@ -1,7 +1,4 @@
 import * as THREE from 'three';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { SHIP_STATS } from '../../../shared/ships';
 import type { HardpointState, ShipClassId, Team } from '../../../shared/types';
 import type { CapitalModel, ShipModel } from '../index';
@@ -30,6 +27,10 @@ let settled = false;
 /** gl: the renderer that will draw them, asked which compressed texture formats it takes. */
 export function preloadShipModels(gl: THREE.WebGLRenderer): Promise<void> {
   loading ??= (async () => {
+    // A script of their own, so the title does not wait for them.
+    const [{ GLTFLoader }, { KTX2Loader }, { MeshoptDecoder }] = await Promise.all([
+      import('three/addons/loaders/GLTFLoader.js'), import('three/addons/loaders/KTX2Loader.js'), import('three/addons/libs/meshopt_decoder.module.js'),
+    ]);
     const pictures = new KTX2Loader().detectSupport(gl).setWorkerLimit(2);
     MeshoptDecoder.useWorkers?.(1);
     const loader = new GLTFLoader().setKTX2Loader(pictures).setMeshoptDecoder(MeshoptDecoder);
@@ -47,8 +48,7 @@ export function preloadShipModels(gl: THREE.WebGLRenderer): Promise<void> {
     );
     pictures.dispose();
     MeshoptDecoder.useWorkers?.(0);
-    settled = true;
-  })();
+  })().catch((e: unknown) => console.warn('Ship models did not load; the code-built ones stay', e)).finally(() => { settled = true; });
   return loading;
 }
 
