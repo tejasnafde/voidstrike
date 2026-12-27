@@ -137,8 +137,12 @@ function impulseFilling(sampleRate: number, seconds: number, brightness: number)
 export const impulse = (sampleRate: number, seconds: number, brightness: number): AudioBuffer => filled(impulseFilling(sampleRate, seconds, brightness));
 
 /** The same ahead of time and in small pieces, so asking for it later costs nothing. */
-export const prepareImpulse = (sampleRate: number, seconds: number, brightness: number): Promise<void> => runSliced(impulseFilling(sampleRate, seconds, brightness).work);
-export const prepareNoise = (color: NoiseColor, sampleRate: number): Promise<void> => runSliced(noiseFilling(color, sampleRate).work);
+export async function prepareImpulse(sampleRate: number, seconds: number, brightness: number): Promise<void> {
+  await runSliced(impulseFilling(sampleRate, seconds, brightness).work);
+}
+export async function prepareNoise(color: NoiseColor, sampleRate: number): Promise<void> {
+  await runSliced(noiseFilling(color, sampleRate).work);
+}
 
 function* fillImpulse(buffer: AudioBuffer, seconds: number, brightness: number): Work {
   const { length, sampleRate } = buffer;

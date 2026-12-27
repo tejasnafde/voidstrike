@@ -1,4 +1,5 @@
-// Compares every sound effect and instrument of two source trees, sample by sample.
+// Compares every sound effect and instrument of two source trees, sample by sample. The old
+// tree is also rendered twice: the browser itself does not repeat a render bit for bit.
 // Usage: node sounds.mjs <old tree> <new tree>   (both with node_modules)
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,41 +8,43 @@ import { createServer } from 'vite';
 const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
 const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 const cacheDir = mkdtempSync(join(tmpdir(), 'vs-sounds-'));
-const browser = await chromium.launch({ executablePath: exe, args: ['--mute-audio'] });
-
-/** One line per rendered buffer: name, length, loudest sample and a hash of its bits. */
-async function render(root) {
-  const server = await createServer({ root: resolve(root), configFile: false, cacheDir, logLevel: 'error', server: { port: 5396, strictPort: true, host: '127.0.0.1', hmr: false, fs: { strict: false } } });
-  await server.listen();
-  const page = await browser.newPage();
-  try {
-    page.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
-    await page.route('**/blank', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
-    await page.goto('http://127.0.0.1:5396/blank');
-    return await page.evaluate(async () => {
-      const [{ renderSfx }, { SFX_IDS }, { RENDER_ORDER, renderInstrument }, { noiseBuffer, impulse }] = await Promise.all(['bank', 'sfx', 'instruments', 'synth'].map((m) => import(`/src/audio/${m}.ts`)));
-      const out = {};
-      const note = async (name, b) => {
-        const all = new Float32Array(b.length * 2);
-        all.set(b.getChannelData(0)); all.set(b.getChannelData(1), b.length);
-        const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', all))].slice(0, 8).map((x) => x.toString(16).padStart(2, '0')).join('');
-        out[name] = `${b.length} ${all.reduce((m, x) => Math.max(m, Math.abs(x)), 0).toFixed(4)} ${hash}`;
-      };
-      for (const id of SFX_IDS) for (const [i, b] of (await renderSfx(id)).entries()) await note(`${id} ${i}`, b);
-      for (const id of RENDER_ORDER) for (const s of await renderInstrument(id)) await note(`${id} ${s.root}`, s.buffer);
-      for (const c of ['white', 'pink', 'brown']) await note(`${c} noise`, noiseBuffer(c, 48000));
-      await note('hall', impulse(48000, 5.5, 0.32)); await note('room', impulse(48000, 3.2, 0.25));
-      return out;
-    });
-  } finally { await page.close(); await server.close(); }
-}
-
+const serve = async (root, port) => {
+  const s = await createServer({ root: resolve(root), configFile: false, cacheDir: join(cacheDir, String(port)), logLevel: 'error', server: { port, strictPort: true, host: '127.0.0.1', hmr: false, cors: true, fs: { strict: false } } });
+  await s.listen();
+  return s;
+};
+const servers = [];
+let browser;
 try {
-  const [a, again, b] = [await render(process.argv[2]), await render(process.argv[2]), await render(process.argv[3])];
-  const names = Object.keys(a);
-  const noisy = names.filter((n) => a[n] !== again[n]);
-  const differ = names.filter((n) => a[n] !== b[n]);
-  console.log(`${names.length} buffers; ${differ.length} differ between the trees; ${noisy.length} differ between two renders of the old one`);
-  for (const n of differ) console.log(n, '|', a[n], '|', b[n]);
-  process.exitCode = differ.length > noisy.length || Object.keys(b).length !== names.length ? 1 : 0;
-} finally { await browser.close(); rmSync(cacheDir, { recursive: true, force: true }); }
+  servers.push(await serve(process.argv[2], 5395), await serve(process.argv[3], 5396));
+  browser = await chromium.launch({ executablePath: exe, args: ['--mute-audio'] });
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
+  await page.route('**/blank', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto('http://127.0.0.1:5396/blank');
+  const rows = await page.evaluate(async () => {
+    const load = (port) => Promise.all(['bank', 'sfx', 'instruments', 'synth'].map((m) => import(`http://127.0.0.1:${port}/src/audio/${m}.ts`)));
+    const [old, now] = [await load(5395), await load(5396)];
+    const apart = (a, b) => {
+      if (a.length !== b.length || a.sampleRate !== b.sampleRate) return Infinity;
+      let most = 0;
+      for (const c of [0, 1]) { const x = a.getChannelData(c); const y = b.getChannelData(c); for (let i = 0; i < x.length; i++) most = Math.max(most, Math.abs(x[i] - y[i])); }
+      return most;
+    };
+    const out = [];
+    const compare = async (name, make) => {
+      const [a, again, b] = [await make(old), await make(old), await make(now)];
+      a.forEach((x, i) => out.push({ name: `${name} ${i}`, control: apart(x, again[i]), change: b.length === a.length ? apart(x, b[i]) : Infinity }));
+    };
+    for (const id of now[1].SFX_IDS) await compare(id, ([m]) => m.renderSfx(id));
+    for (const id of now[2].RENDER_ORDER) await compare(id, async ([, , m]) => (await m.renderInstrument(id)).map((s) => s.buffer));
+    for (const c of ['white', 'pink', 'brown']) await compare(`${c} noise`, ([, , , m]) => [m.noiseBuffer(c, 48000)]);
+    await compare('rooms', ([, , , m]) => [m.impulse(48000, 5.5, 0.32), m.impulse(48000, 3.2, 0.25)]);
+    return out;
+  });
+  const db = (x) => (x ? `${(20 * Math.log10(x)).toFixed(0)} dB` : 'none');
+  const most = (k) => rows.reduce((m, r) => (r[k] > m[k] ? r : m));
+  for (const [k, what] of [['control', 'old against old'], ['change', 'old against new']]) console.log(`${what}: ${rows.filter((r) => r[k] === 0).length} of ${rows.length} identical, largest difference ${db(most(k)[k])} below full scale (${most(k).name})`);
+  for (const r of rows.filter((x) => x.change > Math.max(1e-5, x.control * 4))) console.log(r.name, 'control', db(r.control), 'change', db(r.change));
+} finally { await browser?.close(); for (const s of servers) await s.close(); rmSync(cacheDir, { recursive: true, force: true }); }
+process.exit(0);
