@@ -246,7 +246,7 @@ export class MatchSession implements GameSession, TransportListener {
     if (stage.name !== 'host' || stage.gather || now - this.lastRun < (this.hidden ? 1 : HIDDEN_AFTER_MS)) return;
     if (!this.hidden) stage.core.latch.release();
     this.hidden = true;
-    stage.core.advance((now - this.lastRun) / 1000, 0.25);
+    stage.core.advance((now - this.lastRun) / 1000);
     this.lastRun = now;
   }
 

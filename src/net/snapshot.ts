@@ -54,24 +54,33 @@ const EXTRA = Object.entries(SHIP_EXTRA) as [keyof ShipState, Extra<unknown>][];
 function writeShip(o: Writer, s: ShipState, base: ShipState | undefined): void {
   const customMax = !base || s.hullMax !== base.hullMax || s.shieldMax !== base.shieldMax;
   const locked = s.alive && s.lockTargetId >= 0;
+  const fullPrec = s.pilotId !== null;
   o.u8(
     s.team |
       (CLASSES.indexOf(s.cls) << 1) |
       (s.boosting ? 8 : 0) |
       (s.alive ? 16 : 0) |
       (customMax ? 32 : 0) |
-      (locked ? 64 : 0),
+      (locked ? 64 : 0) |
+      (fullPrec ? 128 : 0),
   );
   ID.write(o, s.id);
   POS.write(o, s.pos);
   ROT.write(o, s.rot);
+  // Always send velocity (even when dead) so death camera drift and explosion momentum match host/offline.
+  VEL.write(o, s.vel);
   if (s.alive) {
-    VEL.write(o, s.vel);
     UNIT.write(o, s.throttle);
     SHIP_POINTS.write(o, s.hull);
     SHIP_POINTS.write(o, s.shield);
-    UNIT8.write(o, s.energy);
-    UNIT8.write(o, s.heat);
+    // Human ships get full UNIT precision on energy and heat so client prediction agrees near thresholds.
+    if (fullPrec) {
+      UNIT.write(o, s.energy);
+      UNIT.write(o, s.heat);
+    } else {
+      UNIT8.write(o, s.energy);
+      UNIT8.write(o, s.heat);
+    }
     COUNT.write(o, s.missiles);
     if (locked) {
       ID.write(o, s.lockTargetId);
@@ -110,11 +119,12 @@ function readShip(i: Reader, roster: ReadonlyMap<number, Seat>, templateShips: r
   const alive = (b & 16) !== 0;
   const customMax = (b & 32) !== 0;
   const locked = (b & 64) !== 0;
+  const fullPrec = (b & 128) !== 0;
 
   const id = ID.read(i);
   const pos = POS.read(i);
   const rot = ROT.read(i);
-  let vel: Vec3;
+  const vel = VEL.read(i);
   let throttle: number;
   let hull: number;
   let shield: number;
@@ -125,19 +135,17 @@ function readShip(i: Reader, roster: ReadonlyMap<number, Seat>, templateShips: r
   let lockProgress = 0;
   let respawnIn = 0;
   if (alive) {
-    vel = VEL.read(i);
     throttle = UNIT.read(i);
     hull = SHIP_POINTS.read(i);
     shield = SHIP_POINTS.read(i);
-    energy = UNIT8.read(i);
-    heat = UNIT8.read(i);
+    energy = fullPrec ? UNIT.read(i) : UNIT8.read(i);
+    heat = fullPrec ? UNIT.read(i) : UNIT8.read(i);
     missiles = COUNT.read(i);
     if (locked) {
       lockTargetId = ID.read(i);
       lockProgress = UNIT8.read(i);
     }
   } else {
-    vel = [0, 0, 0];
     throttle = 0;
     hull = 0;
     shield = 0;

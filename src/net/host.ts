@@ -8,8 +8,8 @@ import { InputLatch, Smoother } from './view';
 export type Send = (to: string | null, data: Uint8Array<ArrayBuffer>, reliable: boolean) => void;
 
 const TICKS_PER_SNAPSHOT = Math.round(TICK_RATE / SNAPSHOT_RATE);
-/** Most time one rendered frame may simulate (4 ticks), preventing catch-up spirals after a stall. */
-const MAX_FRAME_CATCH_UP = 4 * TICK_DT;
+/** Most time one call may simulate; a longer hitch slows the match instead of jumping it. */
+const MAX_CATCH_UP = 0.25;
 /** Events kept for a host whose window is hidden. */
 const MAX_LOCAL_EVENTS = 256;
 
@@ -129,8 +129,8 @@ export class HostCore {
     this.send(null, control({ t: 'roster', order, seats: seatsOf(this.sim.state) }), true);
   }
 
-  advance(sec: number, maxCatchUp = MAX_FRAME_CATCH_UP): void {
-    this.acc = Math.min(this.acc + sec, maxCatchUp);
+  advance(sec: number): void {
+    this.acc = Math.min(this.acc + sec, MAX_CATCH_UP);
     while (this.acc >= TICK_DT) {
       this.acc -= TICK_DT;
       this.tick();

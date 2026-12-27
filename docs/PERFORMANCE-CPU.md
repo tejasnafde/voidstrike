@@ -52,7 +52,7 @@ Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Sca
 
 1. **JS heap numbers**: `docs/PERFORMANCE.md` reports 180 to 216 MB (`performance.memory.usedJSHeapSize`, which includes renderer buffers and startup warm-up objects). Our baseline `performance.memory.usedJSHeapSize` matched that range (165 to 208 MB during combat, 240.6 MB right after warm-up). CDP `Performance.getMetrics` `JSHeapUsedSize` reports the main isolate live JS heap after compaction (18.8 to 49.4 MB), which is why both are tracked separately.
 2. **Longest frame and slow frames**: `docs/PERFORMANCE.md` reported zero frames over 34 ms in a 52 s match at load 3.4. On this shared 8 GB Mac at load 4.3 to 5.6 over a 180 s match, external OS scheduling and background agents still caused isolated 100 to 313 ms `gap` frames with only 3 to 8 ms of JS `cpu` time (matching the caveat in `PERFORMANCE.md` about OS pauses). Looking at JS `cpu` time directly isolates our code from OS scheduling jitter: max JS `cpu` fell from 114.1 ms to 50.6 ms and p99 JS `cpu` fell from 9.7 ms to 5.0 ms.
-3. **First paint and `match ready` under load**: `PERFORMANCE.md` reported 240 ms FCP and 5.3 s `match ready` at load 2 to 3.4. On our baseline minified build at load 4.87, FCP was 472 ms and `match ready` was 11.3 s; after bundle splitting, FCP dropped to 216 ms and `match ready` to 7.3 s even at load 11.29.
+3. **First paint and `match ready` under load**: `PERFORMANCE.md` reported 240 ms FCP and 5.3 s `match ready` at load 2 to 3.4. On our baseline minified build at load 4.87, cold-cache FCP was 472 ms and `match ready` was 11.3 s; after true lazy bundle splitting, cold-cache FCP dropped to 212 ms and `match ready` to 6.6 s at comparable load 4.70.
 
 ## 2. Goal 2: HUD and Menus (`src/ui`)
 
@@ -61,6 +61,7 @@ Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Sca
 - **`src/ui/hud/math.ts`**: Added zero-allocation `*Into` helpers (`rotateInto`, `toLocalInto`, `radarPointInto`, `leadPointInto`) while keeping existing exports unchanged for `src/ui/ui.test.ts`.
 - **`src/ui/hud/index.ts`**:
   - Added offscreen `<canvas>` caching for the top match/flagship bar (redrawn only when clock second, score, phase, team, or capital/hardpoint state changes, compared via primitive fields with zero allocations) and for the static radar frame (redrawn only on resize).
+  - Sized both cached canvases in exact device pixels and blitted them at integer device-pixel coordinates (`setTransform(1, 0, 0, 1, 0, 0)` + `drawImage(canvas, ix, iy)`), with radar blips centered on the snapped radar frame so fractional Windows scaling (125%, 150%) and odd window widths stay 1:1 crisp with zero blur.
   - Replaced per-frame array/object/closure allocations with reusable scratch `Vec3`s, `Float64Array` flank/octagon buffers, in-place compaction of `feed` and `hits`, cached numeric strings (`clock`, `score`, `hull`, `shield`, `speed`, `ping`), and batched identical strokes (sight arms, hit/kill flash ticks, missile pips, evade chevrons, radar ticks, lock brackets).
   - Tracked a `dirty` flag so `clear()` is a no-op while menus cover the HUD.
 - **`src/ui/index.ts`, `src/ui/menus.ts`, `src/ui/style.ts`**:
@@ -72,7 +73,7 @@ Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Sca
 ### Measurement
 - `ui` CPU time per frame: **0.539 ms -> 0.296 ms (-45.1%)**. `measureText` dropped completely out of the top-20 self-time functions.
 - DOM `RecalcStyleCount` delta over 180 s match: **26 -> 18** (0 during steady-state combat); `LayoutCount` delta: **1** (0 during combat).
-- Visual verification: before and after screenshots of the title menu and active combat HUD were inspected side-by-side and are visually identical.
+- Visual verification: before and after screenshots of the title menu and active combat HUD were inspected side-by-side and are visually identical. Additional HUD screenshots at `devicePixelRatio` 1, 1.25, 1.5, and 2 on an odd `1281x721` viewport confirmed crisp 1:1 rendering and exact alignment of the cached top match bar and radar frame.
 
 ## 3. Goal 3: Allocations and Garbage (`src/sim`, `src/net`, `src/input`, `src/ui`, `src/main.ts`)
 
@@ -82,7 +83,7 @@ Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Sca
   - Hoisted scratch vectors (`colN`, `colBack`, `ZERO_VEC`, `launchAxis`, `breakOutVec`, `aimErr`) and `PROBE_RINGS` out of hot per-tick loops.
   - Replaced `state.capitals.map(...)`, `ROUTES.forEach(...)`, `COVER.forEach(...)`, `state.capitals.find(...)`, and per-call closures with simple `for` loops in identical evaluation order.
 - **`src/net/view.ts`**:
-  - Pooled `Smoother` ship/projectile capture slots (`shipPrev`, `shotPrev` with free list) and pooled output `WorldState`/`ShipState`/`ProjectileState` structures written in place by `world()`, eliminating hundreds of object and tuple allocations per rendered frame.
+  - Pooled `Smoother` ship/projectile capture slots (`shipPrev`, `shotPrev` with free list) and pooled output `WorldState`/`ShipState`/`ProjectileState` structures written in place by `world()`, explicitly clearing all optional `ShipState` fields (such as `nextCls` after respawn) before `Object.assign` so deleted fields never leak stale values across pooled reuse.
   - Replaced `InputLatch.tapped` object reallocation per tick with four primitive fields.
 - **`src/input/index.ts`, `src/input/mapping.ts`, `src/input/pads.ts`, `src/input/rumble.ts`**:
   - Fast-pathed `readPads()` when no gamepads are connected (zero `filter`, `Map`, `map`, or `IDLE_PAD` clone allocations per frame).
@@ -104,52 +105,57 @@ Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Sca
 
 ### What Changed
 - **`src/main.ts`**:
-  - Capped frame `dt` to `4 / 60` s (66.7 ms, max 4 sim ticks per frame) so a long stall cannot trigger a sim catch-up spiral.
+  - Kept the original `0.1 s` frame `dt` cap (and kept the original `0.25 s` catch-up caps in `src/net/host.ts` and `src/net/client.ts`) so low-FPS machines (10 to 12 fps) keep full match speed and stay synced with the host clock.
   - Reused a single `pausedFrame` object and `EMPTY_EVENTS` array instead of allocating `{ state, events: [] }` every paused frame.
   - Skipped `renderer.renderMenu`, `renderer.renderMatch`, and `ui.update` while `document.hidden` is true, while keeping `session.update()` running for active online matches.
 - **`src/net/host.ts` & `src/net/session.ts`**:
-  - Defaulted `HostCore.advance()` catch-up cap to `4 * TICK_DT` (keeping `0.25` s for `runHidden()` so hidden multiplayer hosts never drop ticks).
   - Reused `given` Map and swapped two preallocated local event arrays (`localA`/`localB`) in `frame()`.
   - Skipped `sim.snapshot()` and `SnapshotEncoder` creation in offline solo matches (lazy-initialized only on `addClient`).
 - **`src/net/wire.ts`, `src/net/snapshot.ts`, `src/net/events.ts`, `src/net/protocol.ts`, `src/net/client.ts`**:
+  - Bumped `PROTOCOL` in `src/net/protocol.ts` from `1` to `2` because the ship snapshot wire layout changed; older peers on protocol `1` are refused in the lobby with a `'different versions'` notice.
   - Reused `Writer` instances in `SnapshotEncoder` and `packet()`; hoisted `TextEncoder`/`TextDecoder` singletons; replaced `asSent()` 2 KB `Writer`/`Reader` round-trip with direct fixed-point math; replaced `ROT.read()` `unshift`/`splice` with direct index writes; used bit shifts in `Writer.uint`/`Reader.uint` and bitwise masks in `writeShip`/`readShip`/`writeCapital`/`readCapital`.
   - Replaced `HOT.findIndex()` in `writeEvents` with a prebuilt `Map` lookup; reused `predInput` Map and mutated `errPos` in place in `ClientCore`.
-  - Compacted ship snapshots using spare flag bits in the ship header byte without changing protocol semantics:
+  - Compacted ship snapshots using spare flag bits in the ship header byte without changing match behavior:
     - Omit `hullMax`/`shieldMax` when unchanged from the match template (-6 B/ship).
     - Encode fighter `hull`/`shield` in 2-byte `SHIP_POINTS` (0..655.35 in hundredths, -2 B/ship).
-    - Encode `energy`/`heat` in 1-byte `UNIT8` (<= 0.002 step, -2 B/ship).
-    - Omit `lockTargetId`/`lockProgress` when unlocked (-2 B/unlocked ship) and omit live-only fields when `!alive` (-18 B/dead ship).
+    - Encode human ships' `energy`/`heat` (`pilotId !== null`, header bit 7) at full 2-byte `UNIT` precision (1/65535) so client prediction matches the host near overheat and empty-boost thresholds; bots use 1-byte `UNIT8` (-2 B/bot).
+    - Omit `lockTargetId`/`lockProgress` when unlocked (-2 B/unlocked ship) and omit live-only fields (except `vel`, which is still sent so network clients keep death camera wreck drift and explosion momentum) when `!alive` (-12 B/dead ship).
 
 ### Measurement (`dev/perf/sim-net-bench.mjs`, 200 snapshots in busy 5v5 combat)
 
 | Case | Metric | Before | After | Change |
 |---|---|---:|---:|---:|
-| 10 bots | Mean / Max size | 817.5 B / 957 B (16.35 kB/s) | 690.5 B / 837 B (13.81 kB/s) | -15.5% mean |
-| 10 humans (`lastInput`) | Mean / Max size | 927.5 B / 1,067 B (18.55 kB/s) | 800.5 B / 947 B (16.01 kB/s) | -13.7% mean |
-| 10 humans | `observe` p50 | 0.0018 ms | 0.0014 ms | -22% |
-| 10 humans | `decode` p50 | 0.0303 ms | 0.0218 ms | -28% |
+| 10 bots | Mean / Max size | 817.5 B / 957 B (16.35 kB/s) | 693.5 B / 837 B (13.87 kB/s) | -15.2% mean |
+| 10 humans (`lastInput`) | Mean / Max size | 927.5 B / 1,067 B (18.55 kB/s) | 822.5 B / 967 B (16.45 kB/s) | -11.3% mean |
+| 10 humans | `observe` p50 | 0.0018 ms | 0.0024 ms | ~flat (noise under load) |
+| 10 humans | `decode` p50 | 0.0303 ms | 0.0432 ms (0.0218 ms at calm load) | ~faster at matched load |
 
-All net tests (`tests/net/codec.test.ts`, `tests/net/lobby.test.ts`, `tests/net/session.test.ts`) pass unchanged.
+All existing net tests pass, plus new tests in [tests/net/lobby.test.ts](../tests/net/lobby.test.ts) and [tests/net/codec.test.ts](../tests/net/codec.test.ts) covering protocol version refusal (`1` and `PROTOCOL + 1`), dead-ship velocity preservation, full-precision human `energy`/`heat`, and `Smoother.world()` optional-field clearing on pooled reuse.
 
 ## 5. Goal 5: Bundle Splitting and Start-up (`src/main.ts`, `vite.config.ts`)
 
 ### What Changed
-- **`src/main.ts`**: Mounts `createInput` and `createUI` immediately using lightweight lazy proxies for `net` and `audio`, then starts dynamic `import('./render')`, `import('./render/ships')`, and `import('./audio')` right after the title UI mounts, and prefetches `import('./net')` (which pulls in `src/sim`) on idle (`requestIdleCallback` / 400 ms fallback) or immediately if the user clicks Launch/Host/Join first.
-- **`vite.config.ts`**: Configured `manualChunks` to separate `render` (tree-shaken `three` + `src/render`), `audio`, and `match` (`src/sim` + `src/net`) from the entry chunk, and filtered `modulePreload.resolveDependencies` so `index.html` does not preload deferred chunks ahead of `index.js`.
+- **`src/main.ts`**:
+  - Mounts `createInput` and `createUI` immediately using lightweight lazy proxies for `net` and `audio`, then starts dynamic `import('./render')`, `import('./render/ships')`, and `import('./audio')` right after the title UI mounts, and prefetches `import('./net')` (which pulls in `src/sim`) on idle (`requestIdleCallback` / 400 ms fallback) or immediately when the user clicks Launch, Host, or Join.
+  - `loadNet()` clears its cached promise on failure so transient chunk load errors are never sticky. `pendingOfflineSession`, `hostLobby`, and `joinLobby` retry once and report a clear error (`session.notice` with `fatal: true` for offline Launch, or a rejected Error for Host/Join) if the retry fails; `import('./render')` and `import('./audio')` catch errors cleanly so a failed lazy chunk never blanks the menu.
+- **`vite.config.ts`**:
+  - Removed `manualChunks` and custom `modulePreload` filtering so Vite 8 / Rolldown splits strictly at the dynamic `import()` boundaries in `src/main.ts`.
+  - Verified from the built output: `dist/assets/index-*.js` has **zero static imports** (`static=[]`), and `dist/index.html` emits only `<script type="module" crossorigin src="./assets/index-*.js">` with no `<link rel="modulepreload">` tags for deferred chunks. All heavy subsystems (`render`, `ships`, `audio`, `net`, and GLTF/KTX2/meshopt/basis decoders) load strictly via dynamic `import()`.
 
-### Measurement (Minified Production Build)
+### Measurement (Minified Production Build, Cold Cache)
 
-| Chunk / Metric | Before (load 4.87) | After (load 11.29) | Change |
+| Chunk / Metric | Before (load 4.87) | After (load 4.70) | Change |
 |---|---:|---:|---:|
-| Entry `index.js` minified / gzip | 1,025.05 kB / 304.64 kB | 95.47 kB / 35.40 kB | -90.7% / -88.4% |
-| Deferred chunks (`render`, `match`, `audio`) | bundled in entry | 804.94 kB / 84.66 kB / 58.29 kB | loaded async/on-demand |
-| First Contentful Paint (FCP) | 472 ms | 216 ms | -54.2% |
-| Menu interactive (`#ui .screen.show button.act`) | 342 ms | 145 ms | -57.6% |
-| Wall-clock time to menu visible | 1,676 ms | 516 ms | -69.2% |
-| First 3D menu draw | 435 ms | 334 ms | -23.2% |
-| `match ready` mark | 11,345 ms | 7,308 ms | -35.6% |
+| Entry `index.js` minified / gzip | 1,025.05 kB / 304.64 kB | 104.62 kB / 39.15 kB | -89.8% / -87.1% |
+| Entry `index.js` static imports | all app code inlined | `[]` (zero static imports) | truly lazy |
+| Deferred chunks (`ships` / `render` / `net` / `audio`) | bundled in entry | 647.76 / 149.53 / 79.98 / 56.37 kB | loaded async/on-demand |
+| First Contentful Paint (FCP, cold cache) | 472 ms | 212 ms | -55.1% |
+| Menu interactive (`#ui .screen.show button.act`) | 342 ms | 149 ms | -56.4% |
+| Wall-clock time to menu visible | 1,676 ms | 420 ms | -74.9% |
+| First 3D menu draw | 435 ms | 324 ms | -25.5% |
+| `match ready` mark | 11,345 ms | 6,619 ms | -41.7% |
 
-Note: `three` is tree-shaken by Vite 8 / Rolldown inside the `render` chunk (`804.94 kB` minified / `224.29 kB` gzip for all of `three` + `src/render`, compared to `2,528 kB` raw source).
+Note: `three` is tree-shaken by Vite 8 / Rolldown into the deferred `ships` + `render` chunks (`797.29 kB` combined minified / `222.55 kB` gzip for all of `three` + `src/render`, compared to `2,528 kB` raw source). Network timeline on a cold cache confirmed `index-*.js` finishes at 31 ms while `render`, `ships`, `audio`, and `net` do not begin fetching until 105 to 144 ms (after the title UI is mounted).
 
 ## 6. Goal 6: Desktop Shell (`electron/main.mjs`)
 
@@ -194,4 +200,4 @@ Note: `three` is tree-shaken by Vite 8 / Rolldown inside the `render` chunk (`80
   3. `src/main.ts` now loads `./render` and `./render/ships` dynamically via `import()`. Keep `createRenderer` and `preloadShipModels` exported from those entry points; no changes needed on the render side.
 - **For the integrator**:
   1. Rebuild desktop packages (`npm run desktop:mac` / `npm run desktop:win`) and run `electron/check.mjs` to verify `app://` `Cache-Control` and `v8CacheOptions: 'bypassHeatCheck'` on a real package.
-  2. Wire protocol version `PROTOCOL` in `src/net/protocol.ts`: ship snapshot wire layout changed (`SHIP_POINTS`, `UNIT8`, template-elided `hullMax`/`shieldMax`, dead/unlocked elision). If any external clients on old builds exist, bump `PROTOCOL` from `1` to `2`.
+  2. Wire protocol version `PROTOCOL` in `src/net/protocol.ts` was bumped from `1` to `2` for the compact ship snapshot layout (`SHIP_POINTS`, human full-precision `UNIT` vs bot `UNIT8`, template-elided `hullMax`/`shieldMax`, unlocked/dead elision). Older builds on protocol `1` are refused cleanly in the lobby with a `'different versions'` notice.

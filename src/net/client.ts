@@ -126,7 +126,7 @@ export class ClientCore {
 
   update(sec: number, input: InputCmd): FrameResult {
     this.latch.frame(input);
-    this.acc = Math.min(this.acc + sec, 4 * TICK_DT);
+    this.acc = Math.min(this.acc + sec, 0.25);
     let ticked = false;
     while (this.acc >= TICK_DT) {
       this.acc -= TICK_DT;

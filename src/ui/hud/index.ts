@@ -100,6 +100,7 @@ export class Hud {
   private readonly pen: Pen;
   private w = 0;
   private hgt = 0;
+  private dpr = 1;
   private time = 0;
   private feed: FeedLine[] = [];
   private hits: { angle: number; age: number; weight: number }[] = [];
@@ -129,7 +130,7 @@ export class Hud {
   private topCapSig = 0;
   private readonly radarCanvas: HTMLCanvasElement;
   private readonly radarPen: Pen;
-  private radarHalf = 0;
+  private radarSize = 0;
   private radarReady = false;
 
   // Scratch buffers reused every frame to keep GC quiet.
@@ -191,6 +192,7 @@ export class Hud {
     this.w = window.innerWidth;
     this.hgt = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = dpr;
     const u = Math.max(0.72, Math.min(this.w / 1440, this.hgt / 900));
     this.el.width = Math.round(this.w * dpr);
     this.el.height = Math.round(this.hgt * dpr);
@@ -199,22 +201,24 @@ export class Hud {
     this.pen.c.lineJoin = 'miter';
     this.pen.c.lineCap = 'butt';
 
-    // Top match bar cache (scores, clock, flagships).
-    this.topW = Math.min(this.w, Math.ceil(720 * u));
-    this.topH = Math.ceil(116 * u);
-    this.topCanvas.width = Math.max(1, Math.round(this.topW * dpr));
-    this.topCanvas.height = Math.max(1, Math.round(this.topH * dpr));
+    // Top match bar cache (scores, clock, flagships), sized in exact device pixels for 1:1 blit.
+    const topPxW = Math.max(1, Math.round(Math.min(this.w, Math.ceil(720 * u)) * dpr));
+    const topPxH = Math.max(1, Math.round(Math.ceil(116 * u) * dpr));
+    this.topCanvas.width = topPxW;
+    this.topCanvas.height = topPxH;
+    this.topW = topPxW / dpr;
+    this.topH = topPxH / dpr;
     this.topPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.topPen.resetState(u);
     this.topPen.c.lineJoin = 'miter';
     this.topPen.c.lineCap = 'butt';
     this.topValid = false;
 
-    // Static radar background cache (outer/inner octagons + 4 compass ticks).
-    this.radarHalf = Math.ceil(76 * u);
-    const rSize = this.radarHalf * 2;
-    this.radarCanvas.width = Math.max(1, Math.round(rSize * dpr));
-    this.radarCanvas.height = Math.max(1, Math.round(rSize * dpr));
+    // Static radar background cache (outer/inner octagons + 4 compass ticks), sized in exact device pixels.
+    const radarPx = Math.max(1, Math.round(Math.ceil(76 * u) * 2 * dpr));
+    this.radarCanvas.width = radarPx;
+    this.radarCanvas.height = radarPx;
+    this.radarSize = radarPx / dpr;
     this.radarPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.radarPen.resetState(u);
     this.radarPen.c.lineJoin = 'miter';
@@ -464,7 +468,7 @@ export class Hud {
       this.topCapSig = capSig;
       const pen = this.topPen;
       const { u } = pen;
-      pen.c.clearRect(0, 0, this.topW, this.topH);
+      pen.c.clearRect(0, 0, this.topW + 1, this.topH + 1);
       const cx = this.topW / 2;
       const y = 52 * u;
       const last = state.phase === 'battle' && state.timeLeft <= 30;
@@ -510,7 +514,11 @@ export class Hud {
         }
       }
     }
-    this.pen.c.drawImage(this.topCanvas, 0, 0, this.topCanvas.width, this.topCanvas.height, (this.w - this.topW) / 2, 0, this.topW, this.topH);
+    const g = this.pen.c;
+    const dx = Math.round((this.el.width - this.topCanvas.width) / 2);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(this.topCanvas, dx, 0);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
   /** Plan of the flagship lying on its side, bow to the clock, with a mark for every hardpoint. */
@@ -1118,8 +1126,8 @@ export class Hud {
       this.radarReady = true;
       const rp = this.radarPen;
       const rg = rp.c;
-      const mid = this.radarHalf;
-      rg.clearRect(0, 0, mid * 2, mid * 2);
+      const mid = this.radarSize / 2;
+      rg.clearRect(0, 0, this.radarSize + 1, this.radarSize + 1);
       rp.octagon(mid, mid, r);
       rp.setAlpha(0.46);
       rg.fillStyle = '#05080a';
@@ -1137,8 +1145,16 @@ export class Hud {
       }
       rp.line(INK, 1.2, 0.6);
     }
-    const rSize = this.radarHalf * 2;
-    pen.c.drawImage(this.radarCanvas, 0, 0, this.radarCanvas.width, this.radarCanvas.height, x - this.radarHalf, y - this.radarHalf, rSize, rSize);
+    const rPx = this.radarCanvas.width;
+    const ix = Math.round(x * this.dpr - rPx / 2);
+    const iy = Math.round(y * this.dpr - rPx / 2);
+    const g = pen.c;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(this.radarCanvas, ix, iy);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // Align blips to the snapped center of the cached radar frame.
+    const rx = (ix + rPx / 2) / this.dpr;
+    const ry = (iy + rPx / 2) / this.dpr;
 
     const rr = r * 0.94;
     for (let i = 0; i < state.capitals.length; i++) {
@@ -1146,8 +1162,8 @@ export class Hud {
       if (!c.alive) continue;
       toLocalInto(me.pos, me.rot, c.pos, this.vLocal);
       radarPointInto(this.vLocal, this.radarOut);
-      const px = x + this.radarOut[0] * rr;
-      const py = y + this.radarOut[1] * rr;
+      const px = rx + this.radarOut[0] * rr;
+      const py = ry + this.radarOut[1] * rr;
       pen.seg(px - 7 * u, py, px + 7 * u, py);
       pen.line(sideOf(c.team), 4, 0.95);
     }
@@ -1156,8 +1172,8 @@ export class Hud {
       if (!s.alive || s === me) continue;
       toLocalInto(me.pos, me.rot, s.pos, this.vLocal);
       radarPointInto(this.vLocal, this.radarOut);
-      const px = x + this.radarOut[0] * rr;
-      const py = y + this.radarOut[1] * rr;
+      const px = rx + this.radarOut[0] * rr;
+      const py = ry + this.radarOut[1] * rr;
       const lx = this.vLocal[0];
       const ly = this.vLocal[1];
       const lz = this.vLocal[2];
@@ -1175,7 +1191,7 @@ export class Hud {
       if (p.kind !== 'missile' || p.targetId !== me.id) continue;
       toLocalInto(me.pos, me.rot, p.pos, this.vLocal);
       radarPointInto(this.vLocal, this.radarOut);
-      pen.diamond(x + this.radarOut[0] * rr, y + this.radarOut[1] * rr, 5 * u);
+      pen.diamond(rx + this.radarOut[0] * rr, ry + this.radarOut[1] * rr, 5 * u);
       pen.fill(DANGER);
     }
   }

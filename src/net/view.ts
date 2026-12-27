@@ -90,6 +90,24 @@ export class Smoother {
       } else {
         const pos = dst.pos;
         const rot = dst.rot;
+        // Clear optional fields that the source may have deleted (e.g. nextCls after launch).
+        dst.angVel = undefined;
+        dst.evadeTime = undefined;
+        dst.evadeDir = undefined;
+        dst.evadeCooldown = undefined;
+        dst.boostLock = undefined;
+        dst.fireCooldown = undefined;
+        dst.muzzle = undefined;
+        dst.coolDelay = undefined;
+        dst.overheated = undefined;
+        dst.missileCooldown = undefined;
+        dst.missileReload = undefined;
+        dst.shieldDelay = undefined;
+        dst.spawnProtect = undefined;
+        dst.lastInput = undefined;
+        dst.nextCls = undefined;
+        dst.lastHitBy = undefined;
+        dst.lastHitAge = undefined;
         Object.assign(dst, s);
         dst.pos = pos;
         dst.rot = rot;

@@ -3,6 +3,7 @@ import { SNAPSHOT_RATE } from '../../src/shared/constants';
 import type { MatchConfig, Quat, ShipState, SimEvent, WorldState } from '../../src/shared/types';
 import { readEvents, writeEvents } from '../../src/net/events';
 import { SnapshotDecoder, SnapshotEncoder, seatsOf } from '../../src/net/snapshot';
+import { Smoother } from '../../src/net/view';
 import { ROT, Reader, Writer, asSent } from '../../src/net/wire';
 import { createFakeSim } from './fake-sim';
 import { input } from './harness';
@@ -179,6 +180,45 @@ describe('snapshot codec', () => {
     dec.setRoster(seatsOf(sim.state));
     sim.step(new Map());
     expect(dec.decode(new SnapshotEncoder(template).encode(sim.state))!.ships[0]).toMatchObject({ pilotId: null, name: 'Bot 0' });
+  });
+
+  test('dead ships preserve velocity for death camera drift and explosions', () => {
+    const template = createFakeSim(config(1)).snapshot();
+    const state = structuredClone(template);
+    state.tick = 10;
+    state.ships[0] = { ...structuredClone(full), alive: false, respawnIn: 4.5, vel: [185.5, -42.25, 96.75] };
+    const got = new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+    expect(got.ships[0]!.alive).toBe(false);
+    near(got.ships[0]!.vel, [185.5, -42.25, 96.75], 'dead.vel');
+  });
+
+  test('human ship energy and heat keep full UNIT precision near limits', () => {
+    const template = createFakeSim(config(1)).snapshot();
+    const state = structuredClone(template);
+    state.tick = 10;
+    state.ships[0] = { ...structuredClone(full), pilotId: 'p0', energy: 0.002, heat: 0.998 };
+    const got = new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+    expect(Math.abs(got.ships[0]!.energy - 0.002)).toBeLessThan(0.0001);
+    expect(Math.abs(got.ships[0]!.heat - 0.998)).toBeLessThan(0.0001);
+  });
+
+  test('Smoother.world clears deleted optional ship fields on pooled reuse', () => {
+    const template = createFakeSim(config(1)).snapshot();
+    const smoother = new Smoother();
+    const first = structuredClone(template);
+    first.ships[0] = { ...structuredClone(full), nextCls: 'bomber', evadeTime: 0.3 };
+    smoother.capture(first);
+    const w1 = smoother.world(first, 0.5);
+    expect(w1.ships[0]!.nextCls).toBe('bomber');
+    expect(w1.ships[0]!.evadeTime).toBe(0.3);
+
+    const second = structuredClone(template);
+    second.ships[0] = { ...structuredClone(template.ships[0]!) };
+    delete second.ships[0]!.nextCls;
+    delete second.ships[0]!.evadeTime;
+    const w2 = smoother.world(second, 0.5);
+    expect(w2.ships[0]!.nextCls).toBeUndefined();
+    expect(w2.ships[0]!.evadeTime).toBeUndefined();
   });
 });
 

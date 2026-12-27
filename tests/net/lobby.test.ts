@@ -74,17 +74,20 @@ describe('lobby', () => {
   });
 
   test('another game version is turned away', async () => {
-    const w = new World();
-    const host = await w.host();
-    const { transport } = await w.net.join(host.code);
-    const got: string[] = [];
-    transport.listen({ onJoin() {}, onLeave() {}, onMessage: (_, d) => got.push(new TextDecoder().decode(d)) });
-    void transport.connect(host.selfId);
-    await w.net.advance(10);
-    transport.send(host.selfId, control({ t: 'hello', protocol: PROTOCOL + 1, name: 'Old' }), true);
-    await w.net.advance(10);
-    expect(got.join()).toContain('different versions');
-    expect(host.players).toHaveLength(1);
+    expect(PROTOCOL).toBe(2);
+    for (const bad of [1, PROTOCOL + 1]) {
+      const w = new World();
+      const host = await w.host();
+      const { transport } = await w.net.join(host.code);
+      const got: string[] = [];
+      transport.listen({ onJoin() {}, onLeave() {}, onMessage: (_, d) => got.push(new TextDecoder().decode(d)) });
+      void transport.connect(host.selfId);
+      await w.net.advance(10);
+      transport.send(host.selfId, control({ t: 'hello', protocol: bad, name: 'Peer' }), true);
+      await w.net.advance(10);
+      expect(got.join()).toContain('different versions');
+      expect(host.players).toHaveLength(1);
+    }
   });
 
   test('only the host starts; everyone gets the same match; nobody joins late', async () => {

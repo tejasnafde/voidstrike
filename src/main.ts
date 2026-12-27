@@ -39,12 +39,29 @@ const audio: GameAudio = {
 // Lazy-loaded net + sim proxy: prefetched after the menu paints, or loaded on demand.
 let realNet: NetApi | null = null;
 let netPromise: Promise<NetApi> | null = null;
+const NET_LOAD_ERR = 'Could not load match code. Check your connection and try again.';
+
 function loadNet(): Promise<NetApi> {
-  netPromise ??= import('./net').then((m) => {
-    realNet = m.net;
-    return m.net;
-  });
+  if (realNet) return Promise.resolve(realNet);
+  netPromise ??= import('./net').then(
+    (m) => {
+      realNet = m.net;
+      return m.net;
+    },
+    (err) => {
+      netPromise = null;
+      throw err;
+    },
+  );
   return netPromise;
+}
+
+/** Retry once on a transient chunk load failure before giving up. */
+function loadNetWithRetry(onRetry?: () => void): Promise<NetApi> {
+  return loadNet().catch(() => {
+    onRetry?.();
+    return loadNet();
+  });
 }
 
 const EMPTY_EVENTS: SimEvent[] = [];
@@ -56,11 +73,21 @@ const BOOT_STATE: FrameResult = {
 /** Synchronous offline session wrapper when Launch is clicked before src/net finished prefetching. */
 function pendingOfflineSession(config: MatchConfig): GameSession {
   let inner: GameSession | null = null;
+  let notice: { text: string; fatal: boolean } | null = null;
   let disposed = false;
-  void loadNet().then((n) => {
-    if (disposed) return;
-    inner = n.createOfflineSession(config);
-  });
+  void loadNetWithRetry(() => {
+    if (!disposed) notice = { text: 'Retrying match load...', fatal: false };
+  }).then(
+    (n) => {
+      if (disposed) return;
+      notice = null;
+      inner = n.createOfflineSession(config);
+    },
+    () => {
+      if (disposed) return;
+      notice = { text: NET_LOAD_ERR, fatal: true };
+    },
+  );
   return {
     role: 'offline',
     match: config.killLimit === undefined ? { mode: config.mode ?? 'fleet' } : { mode: config.mode ?? 'fleet', killLimit: config.killLimit },
@@ -69,6 +96,9 @@ function pendingOfflineSession(config: MatchConfig): GameSession {
     },
     get pingMs() {
       return inner ? inner.pingMs : 0;
+    },
+    get notice() {
+      return inner ? inner.notice ?? null : notice;
     },
     update(dtSec, cmd) {
       return inner ? inner.update(dtSec, cmd) : BOOT_STATE;
@@ -85,10 +115,16 @@ const net: NetApi = {
     return realNet ? realNet.createOfflineSession(config) : pendingOfflineSession(config);
   },
   async hostLobby(playerName) {
-    return (await loadNet()).hostLobby(playerName);
+    const api = await loadNetWithRetry().catch(() => {
+      throw new Error(NET_LOAD_ERR);
+    });
+    return api.hostLobby(playerName);
   },
   async joinLobby(code, playerName) {
-    return (await loadNet()).joinLobby(code, playerName);
+    const api = await loadNetWithRetry().catch(() => {
+      throw new Error(NET_LOAD_ERR);
+    });
+    return api.joinLobby(code, playerName);
   },
 };
 
@@ -130,34 +166,42 @@ window.addEventListener('gamepadconnected', () => audio.unlock());
 
 // Kick off heavy subsystems right after the title UI is mounted so first paint and
 // menu interaction do not wait on three.js, WebAudio recipes, or sim/netcode.
-void Promise.all([import('./render'), import('./render/ships')]).then(([{ createRenderer }, { preloadShipModels }]) => {
-  const r = createRenderer(canvas, { fixedResolution: params.has('fixed') });
-  renderer = r;
-  if (params.has('perf')) (window as unknown as { __vs?: unknown }).__vs = { renderer: r };
-  resize();
-  // Not awaited: the title shows at once and ships change over when their files arrive.
-  void preloadShipModels(r.gl);
-});
+void Promise.all([import('./render'), import('./render/ships')])
+  .then(([{ createRenderer }, { preloadShipModels }]) => {
+    const r = createRenderer(canvas, { fixedResolution: params.has('fixed') });
+    renderer = r;
+    if (params.has('perf')) (window as unknown as { __vs?: unknown }).__vs = { renderer: r };
+    resize();
+    // Not awaited: the title shows at once and ships change over when their files arrive.
+    void preloadShipModels(r.gl);
+  })
+  .catch((err) => {
+    console.error('Failed to load 3D renderer:', err);
+  });
 
-void import('./audio').then(({ createAudio }) => {
-  const a = createAudio();
-  realAudio = a;
-  if (pendingVolume !== null) a.setVolume(pendingVolume);
-  if (wantUnlock) a.unlock();
-});
+void import('./audio')
+  .then(({ createAudio }) => {
+    const a = createAudio();
+    realAudio = a;
+    if (pendingVolume !== null) a.setVolume(pendingVolume);
+    if (wantUnlock) a.unlock();
+  })
+  .catch((err) => {
+    console.error('Failed to load audio:', err);
+  });
 
 // Prefetch net + sim once the initial frame has painted so clicking Launch is instant.
 const prefetchNet = (): void => {
-  void loadNet();
+  void loadNet().catch(() => {
+    // Cleared inside loadNet(); Launch, Host or Join will retry when clicked.
+  });
 };
 if (typeof requestIdleCallback === 'function') requestIdleCallback(prefetchNet, { timeout: 1500 });
 else setTimeout(prefetchNet, 400);
 
-// Cap dt to 4 sim ticks (66.7 ms) so a stall cannot trigger a sim catch-up spiral.
-const MAX_FRAME_DT = 4 / 60;
 let last = performance.now();
 function frame(now: number): void {
-  const dt = Math.min(Math.max(0, (now - last) / 1000), MAX_FRAME_DT);
+  const dt = Math.min(Math.max(0, (now - last) / 1000), 0.1);
   last = now;
   const hidden = document.hidden;
   if (session) {
