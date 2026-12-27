@@ -13,8 +13,12 @@ const CASES = {
   // Only the first two programs, which belong to the stand-in, ever finish.
   slow: `const first = []; const f = ${GL}.getProgramParameter;
     ${GL}.getProgramParameter = function (p, n) { if (n !== 0x91b1) return f.call(this, p, n); if (!first.includes(p) && first.length < 2) first.push(p); return first.includes(p) && f.call(this, p, n); };`,
-  refused: `const f = ${GL}.getProgramParameter; let n = 0;
-    ${GL}.getProgramParameter = function (p, k) { return k === this.LINK_STATUS && ++n === 5 ? false : f.call(this, p, k); };`,
+  // A real compile error in the fifth and later big shaders.
+  refused: `const f = ${GL}.shaderSource; let n = 0;
+    ${GL}.shaderSource = function (s, t) { f.call(this, s, t.length > 20000 && ++n > 4 ? t + ' broken' : t); };`,
+  // The filter that makes reflections gives one that is not a number.
+  nan: `const f = ${GL}.shaderSource;
+    ${GL}.shaderSource = function (s, t) { f.call(this, s, /prefilteredColor|accumWeight/.test(t) ? t.replace(/}\\s*$/, 'gl_FragColor = vec4(uintBitsToFloat(0x7fc00000u)); }') : t); };`,
   black: `const f = ${GL}.uniform1f, g = ${GL}.getUniformLocation; const names = new WeakMap();
     ${GL}.getUniformLocation = function (p, n) { const l = g.call(this, p, n); if (l) names.set(l, n); return l; };
     ${GL}.uniform1f = function (l, x) { f.call(this, l, l && names.get(l) === 'uExposure' ? 0 : x); };`,
@@ -31,12 +35,13 @@ try {
     const page = await browser.newPage({ deviceScaleFactor: 1, viewport: { width: 1280, height: 720 } });
     const said = [];
     page.on('pageerror', (e) => said.push(`PAGE ERROR ${e.message}`));
-    page.on('console', (m) => m.type() === 'error' && said.push(m.text()));
+    page.on('console', (m) => (m.type() !== 'log' || m.text().includes('[vs]')) && said.push(`${m.type()} ${m.text()}`));
     if (script) await page.addInitScript(script);
-    await page.goto('http://127.0.0.1:5398/?fixed');
+    await page.goto('http://127.0.0.1:5398/?fixed&perf');
     await page.waitForTimeout(name === 'lost' ? 22000 : 13000);
     await page.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 80 });
-    console.log(name, '|', said.length ? said.map((s) => s.slice(0, 200)).join(' | ') : 'nothing reported');
+    console.log(name, '|', said.length ? said.map((s) => `\n  ${s.slice(0, 420)}`).slice(0, 14).join('') : 'nothing reported');
+    if (process.env.REPORT) console.log(JSON.stringify(await page.evaluate(() => window.__vs?.renderer.diagnostics?.()), null, 1));
     await page.close();
   }
 } finally {

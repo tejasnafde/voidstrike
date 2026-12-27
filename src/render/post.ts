@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
 import { NOISE } from './glsl';
-import { targetWorks } from './health';
+import type { Health, Stage } from './health';
 import type { Quality } from './quality';
 
 // HDR scene -> bloom pyramid -> one composite pass (bloom, flare veil, shock
@@ -138,7 +138,7 @@ export class Post {
   private readonly up = fullscreenMaterial(UP, { uTex: { value: null }, uBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uSpread: { value: 0.72 } });
   private readonly comp: THREE.ShaderMaterial;
 
-  constructor(private readonly gl: THREE.WebGLRenderer, private readonly q: Quality) {
+  constructor(private readonly gl: THREE.WebGLRenderer, private readonly q: Quality, private readonly health: Health) {
     this.comp = fullscreenMaterial(COMPOSITE, {
       uScene: { value: null }, uBloom: { value: null }, uGlare: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uSpeed: { value: 0 },
       uHurt: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uBloomGain: { value: 0.15 },
@@ -181,6 +181,16 @@ export class Post {
     return this.scene;
   }
 
+  /** Its targets in the order they are drawn, for the self-check. */
+  stages(): Stage[] {
+    const bloom = (t: THREE.WebGLRenderTarget, name: string): Stage => ({ name, texture: t.texture, target: t, mayBeDark: true });
+    return [
+      { name: 'scene', texture: this.scene.texture, target: this.scene },
+      ...this.levels.map((t, i) => bloom(t, `bloom down ${i}`)),
+      ...this.ups.map((t, i) => bloom(t, `bloom up ${i}`)).reverse(),
+    ];
+  }
+
   /** Size of the internal frame, in pixels. */
   setSize(width: number, height: number): void {
     const w = Math.max(16, Math.round(width));
@@ -191,7 +201,7 @@ export class Post {
     this.scene = new THREE.WebGLRenderTarget(w, h, { ...HDR, samples: this.q.msaa, depthTexture: depth, resolveDepthBuffer: false });
     if (!tried) {
       tried = true;
-      if (!targetWorks(this.gl, this.scene)) {
+      if (!this.health.works(this.scene, 'scene, packed colour')) {
         HDR = { type: THREE.HalfFloatType, format: THREE.RGBAFormat };
         this.setSize(0, 0);
         return this.setSize(width, height);
