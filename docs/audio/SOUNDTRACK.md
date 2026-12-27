@@ -61,4 +61,24 @@ slider, a music volume slider, and a switch that plays effects on top.
 To print the levels of every state without a browser (about a minute):
 `AUDIO_LEVELS=1 npm test -- tests/audio/player.test.ts`
 
-@@LEVELS@@
+## Measured levels
+
+Default volumes, first 10 seconds of each state, at the mixer's output. The full
+mix was rendered in headless Chrome at 48 kHz; the last two columns come from the
+Node renderer at 22 kHz, with only those instruments playing. All but the peak
+are RMS in dB.
+
+| State | Peak | Total | Below 120 Hz | 120 Hz to 2 kHz | Above 2 kHz | Drums alone | Brass alone |
+|---|---|---|---|---|---|---|---|
+| Menu | 0.275 | -25.5 | -30.7 | -29.4 | -48.4 | none | none |
+| Cruise | 0.233 | -26.7 | -33.1 | -30.3 | -48.1 | none | none |
+| Combat low | 0.446 | -21.6 | -23.4 | -28.3 | -43.1 | -25.0 | -31.8 |
+| Combat medium | 0.578 | -19.0 | -21.1 | -24.9 | -37.5 | -21.9 | -24.1 |
+| Combat high | 0.677 | -17.2 | -19.2 | -23.3 | -34.6 | -19.5 | -22.7 |
+| Combat high with effects | 0.868 | -13.4 | -17.4 | -18.6 | -23.9 | | |
+
+The three ranges are measured on the left and right channels added together, so
+wide sounds read a little low there. Full scale is 1.0.
+
+These are measurements, not a verdict: nobody had listened to the music when this
+was written (2026-12-27).

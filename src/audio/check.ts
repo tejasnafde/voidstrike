@@ -37,7 +37,7 @@ export interface Take {
 export const VOLUMES = [0.894, 1, 0.6] as const;
 
 /** Where the fight in the skirmish script is at its thickest. */
-const FURBALL = 20;
+export const FURBALL = 20;
 
 export async function renderMusic({ seconds, steps, samples, bank, noMusic, sampleRate = 48000 }: Take): Promise<AudioBuffer> {
   const off = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);

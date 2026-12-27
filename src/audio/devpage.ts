@@ -4,14 +4,14 @@
 import type { ShipClassId, Vec3 } from '../shared/types';
 import { BALANCE, largestStep, levels, measure, spectrogram, type Metrics } from './analysis';
 import { fillBank, renderSfx } from './bank';
-import { renderMusic, STATES, VOLUMES, type StateId, type Step } from './check';
+import { FURBALL, renderMusic, STATES, VOLUMES, type StateId, type Step } from './check';
 import { CueTracker, type Cue } from './cues';
 import { Engine, engineParams, type EngineParams } from './engine';
 import { RENDER_ORDER, renderInstrument, type SampleSet } from './instruments';
 import { IntensityMeter } from './intensity';
 import { Mixer, type Bank } from './mixer';
 import { MusicPlayer } from './player';
-import { FORM_BARS, type Instrument, type Theme } from './score';
+import { FORM_BARS, tierOf, type Instrument, type Theme } from './score';
 import { SFX, SFX_IDS, type SfxGroup, type SfxId } from './sfx';
 import { Skirmish, SKIRMISH_SECONDS } from './skirmish';
 import type { Listener } from './space';
@@ -47,7 +47,9 @@ function start(): void {
     scope.smoothingTimeConstant = 0.75;
     mixer.output.connect(scope);
     volumes();
-    $('gate').hidden = true;
+    // It stays in place: taking it away would move the button from under this very click.
+    $('gate').textContent = 'Sound is on.';
+    $('gate').className = 'on';
   }
   void ctx.resume();
 }
@@ -70,20 +72,15 @@ function setTheme(next: Theme | null): void {
   mark();
 }
 
-/** Shows which state the music is in: the slider can move it from one combat level to another. */
-function mark(): void {
-  const heat = slider('intensity');
-  let state: string = theme ?? 'stop';
-  if (theme === 'battle') state = heat < LEVELS_FROM.low ? 'cruise' : heat < LEVELS_FROM.medium ? 'low' : heat < LEVELS_FROM.high ? 'medium' : 'high';
-  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-state]')) b.setAttribute('aria-pressed', String(b.dataset.state === state && state !== 'stop'));
-}
+const LEVELS = ['cruise', 'low', 'medium', 'high'] as const;
 
-/** Halfway between the intensities the buttons stand for. */
-const LEVELS_FROM = {
-  low: (STATES.cruise.intensity + STATES.low.intensity) / 2,
-  medium: (STATES.low.intensity + STATES.medium.intensity) / 2,
-  high: (STATES.medium.intensity + STATES.high.intensity) / 2,
-};
+/** What the slider's intensity sounds like. No memory here, unlike in the game: the page must name what is heard. */
+const level = (): StateId => LEVELS[tierOf(slider('intensity'), 0)];
+
+function mark(): void {
+  const state = theme === 'battle' ? level() : theme;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-state]')) b.setAttribute('aria-pressed', String(b.dataset.state === state));
+}
 
 function pick(state: string): void {
   if (fight?.drives) endFight();
@@ -163,14 +160,12 @@ function drawRadar(): void {
   $('place').textContent = spot ? `${Math.round(Math.hypot(...spot))} m away` : 'In your cockpit';
 }
 
-const TIER_NAMES = ['cruise', 'combat low', 'combat medium', 'combat high'];
-
 function status(): string {
   if (!theme || !music?.theme) return 'Music is off';
   const bar = `bar ${(music.bar % FORM_BARS) + 1} of ${FORM_BARS}`;
   if (music.theme === 'victory') return 'Victory, then the menu music';
   if (music.theme === 'defeat') return 'Defeat, then the menu music';
-  return music.theme === 'menu' ? `Playing menu, ${bar}` : `Playing ${TIER_NAMES[music.tier]}, ${bar}`;
+  return `Playing ${STATES[music.theme === 'menu' ? 'menu' : level()].label.toLowerCase()}, ${bar}`;
 }
 
 function drawScope(): void {
@@ -236,6 +231,8 @@ function frame(now: number): void {
 function startFight(drives: boolean): void {
   start();
   fight = { sim: new Skirmish(), cues: new CueTracker(), meter: new IntensityMeter(), drives };
+  // Effects on demand start in the thick of it, not with the quiet approach.
+  if (!drives) for (let i = 0; i < FURBALL * 60; i++) fight.cues.step(fight.sim.step(1 / 60), 0, 1 / 60);
   $<HTMLInputElement>('effects').checked = !drives;
 }
 
