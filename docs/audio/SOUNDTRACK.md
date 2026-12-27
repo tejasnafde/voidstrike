@@ -82,3 +82,6 @@ wide sounds read a little low there. Full scale is 1.0.
 
 These are measurements, not a verdict: nobody had listened to the music when this
 was written (2026-12-27).
+
+To get the music as WAV files: `node dev/export-soundtrack.mjs <folder outside the repo>`.
+It starts a local Chrome and renders with the game's own mixer and player.

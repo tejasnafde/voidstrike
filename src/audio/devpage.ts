@@ -408,9 +408,9 @@ const audioCheck = {
     for (const [at, patch] of steps) e.set((p = { ...p, ...patch }), at);
     return report(await off.startRendering(), full);
   },
-  /** The whole mix of the scripted fight, exactly as the live page plays it. */
-  async fight(full = false, parts = { sfx: true, engine: true, music: true }): Promise<Offline & { cues: Record<string, number>; intensity: number[] }> {
-    const off = new OfflineAudioContext(2, SKIRMISH_SECONDS * 48000, 48000);
+  /** The whole mix of the scripted fight, exactly as the live page plays it. Past its 60 seconds the ships drift apart. */
+  async fight(full = false, parts = { sfx: true, engine: true, music: true }, seconds = SKIRMISH_SECONDS): Promise<Offline & { cues: Record<string, number>; intensity: number[] }> {
+    const off = new OfflineAudioContext(2, seconds * 48000, 48000);
     const mix = new Mixer(off, bank);
     mix.setVolumes(...VOLUMES);
     const player = new MusicPlayer(off, mix.music, samples);
@@ -438,7 +438,7 @@ const audioCheck = {
     };
     second(0);
     // One second at a time, so finished voices are let go as they are in live play.
-    for (let s = 1; s < SKIRMISH_SECONDS; s++) {
+    for (let s = 1; s < seconds; s++) {
       void off.suspend(s).then(() => {
         second(s);
         return off.resume();
