@@ -5,6 +5,7 @@ directories:
   buildResources: build
 files:
   - main.mjs
+  - diagnostics.mjs
   - preload.cjs
   - from: ../dist
     to: dist

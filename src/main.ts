@@ -140,26 +140,130 @@ interface RendererStats {
   };
 }
 
-// Desktop telemetry hook (guarded so browser builds stay completely untouched).
+// Desktop telemetry and diagnostics hook (guarded so browser builds stay untouched).
 interface DesktopLog {
   onMenuMounted(): void;
   onSessionStart(): void;
+  onModelsSettled(loaded: number, totalFighters: number, textures: number): void;
   onFrame(nowMs: number, gapMs: number, cpuMs: number, inMatch: boolean, r: RendererStats | null): void;
+}
+
+const GL_ERR_NAMES: Readonly<Record<number, string>> = {
+  0: 'NO_ERROR',
+  0x0500: 'INVALID_ENUM',
+  0x0501: 'INVALID_VALUE',
+  0x0502: 'INVALID_OPERATION',
+  0x0505: 'OUT_OF_MEMORY',
+  0x0506: 'INVALID_FRAMEBUFFER_OPERATION',
+  0x9242: 'CONTEXT_LOST_WEBGL',
+};
+
+const COMPRESSED_EXTS = [
+  'WEBGL_compressed_texture_s3tc',
+  'WEBGL_compressed_texture_s3tc_srgb',
+  'EXT_texture_compression_bptc',
+  'EXT_texture_compression_rgtc',
+  'WEBGL_compressed_texture_etc',
+  'WEBGL_compressed_texture_etc1',
+  'WEBGL_compressed_texture_astc',
+] as const;
+
+function formatConsoleArg(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (v instanceof Error) return v.stack || v.message;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
 }
 
 function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
   if (!isDesktop) return null;
 
+  // Ring buffer of the last 200 console lines of every level plus uncaught errors.
+  const MAX_CONSOLE = 200;
+  const consoleRing: { t: string; level: string; text: string }[] = [];
+  const pushConsole = (level: string, text: string): void => {
+    const clean = text.length > 1000 ? `${text.slice(0, 1000)}...` : text;
+    consoleRing.push({ t: new Date().toISOString(), level, text: clean });
+    if (consoleRing.length > MAX_CONSOLE) consoleRing.shift();
+  };
+  for (const level of ['debug', 'log', 'info', 'warn', 'error'] as const) {
+    const orig = console[level].bind(console);
+    console[level] = (...args: unknown[]): void => {
+      pushConsole(level, args.map(formatConsoleArg).join(' '));
+      orig(...args);
+    };
+  }
+  window.addEventListener('error', (e) => {
+    const msg = e.error instanceof Error ? e.error.stack || e.error.message : e.message;
+    console.error(`[vs] window error: ${msg}`);
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    console.error(`[vs] unhandled rejection: ${formatConsoleArg(e.reason)}`);
+  });
+
+  let glRef: WebGL2RenderingContext | null = null;
+  let lastRenderer: RendererStats | null = null;
+  let lastScreen: 'menu' | 'match' = 'menu';
   let shaderLinks = 0;
   let shaderMs = 0;
   let firstShaderAt = 0;
   let lastLoggedShaderLinks = 0;
   let matchReadyLogged = false;
   let menuFrameLogged = false;
+  let menuFirstFrameOk = false;
+  let menuFirstFrameDetail = 'pending';
   let matchLaunchAt = 0;
   let matchFrameLogged = true;
+  let lastGlError = 0;
+  let contextLostCount = 0;
+  let contextRestoredCount = 0;
+  let modelsStatus = 'loading';
+  const pendingShaders: WebGLShader[] = [];
+  const pendingPrograms: WebGLProgram[] = [];
+  const shaderErrors: string[] = [];
 
-  // Instrument WebGL2 compileShader/linkProgram once on the game canvas to log compile counts and CPU ms.
+  const glErrName = (code: number): string => GL_ERR_NAMES[code] ?? `0x${code.toString(16)}`;
+
+  const inspectShaderErrors = (force: boolean): void => {
+    const gl = glRef;
+    if (!gl || gl.isContextLost()) return;
+    const parallel = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
+
+    let keepS = 0;
+    for (let i = 0; i < pendingShaders.length; i++) {
+      const sh = pendingShaders[i]!;
+      if (!force && parallel && !gl.getShaderParameter(sh, parallel.COMPLETION_STATUS_KHR)) {
+        pendingShaders[keepS++] = sh;
+        continue;
+      }
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        const log = (gl.getShaderInfoLog(sh) || 'unknown compile error').trim();
+        if (shaderErrors.length < 24) shaderErrors.push(`compile: ${log}`);
+        console.info(`[vs] shader compile error: ${log.replace(/\s+/g, ' ').slice(0, 300)}`);
+      }
+    }
+    pendingShaders.length = keepS;
+
+    let keepP = 0;
+    for (let i = 0; i < pendingPrograms.length; i++) {
+      const pr = pendingPrograms[i]!;
+      if (!force && parallel && !gl.getProgramParameter(pr, parallel.COMPLETION_STATUS_KHR)) {
+        pendingPrograms[keepP++] = pr;
+        continue;
+      }
+      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) {
+        const log = (gl.getProgramInfoLog(pr) || 'unknown link error').trim();
+        if (shaderErrors.length < 24) shaderErrors.push(`link: ${log}`);
+        console.info(`[vs] program link error: ${log.replace(/\s+/g, ' ').slice(0, 300)}`);
+      }
+    }
+    pendingPrograms.length = keepP;
+  };
+
+  // Instrument WebGL2 compileShader/linkProgram once on the game canvas to log compile counts, CPU ms, and errors.
   const origGetContext = targetCanvas.getContext.bind(targetCanvas);
   let hookedGl = false;
   targetCanvas.getContext = ((type: string, attrs?: unknown) => {
@@ -167,6 +271,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
     if (!hookedGl && ctx && (type === 'webgl2' || type === 'webgl')) {
       hookedGl = true;
       const gl = ctx as WebGL2RenderingContext;
+      glRef = gl;
       const origCompile = gl.compileShader.bind(gl);
       const origLink = gl.linkProgram.bind(gl);
       gl.compileShader = (shader: WebGLShader): void => {
@@ -174,6 +279,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
         if (!firstShaderAt) firstShaderAt = t0;
         origCompile(shader);
         shaderMs += performance.now() - t0;
+        pendingShaders.push(shader);
       };
       gl.linkProgram = (program: WebGLProgram): void => {
         const t0 = performance.now();
@@ -181,13 +287,20 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
         shaderLinks++;
         origLink(program);
         shaderMs += performance.now() - t0;
+        pendingPrograms.push(program);
       };
     }
     return ctx;
   }) as typeof targetCanvas.getContext;
 
-  targetCanvas.addEventListener('webglcontextlost', () => console.info('[vs] webgl context lost'));
-  targetCanvas.addEventListener('webglcontextrestored', () => console.info('[vs] webgl context restored'));
+  targetCanvas.addEventListener('webglcontextlost', () => {
+    contextLostCount++;
+    console.info('[vs] webgl context lost');
+  });
+  targetCanvas.addEventListener('webglcontextrestored', () => {
+    contextRestoredCount++;
+    console.info('[vs] webgl context restored');
+  });
 
   const seenPads = new Set<string>();
   const logPad = (pad: Gamepad): void => {
@@ -200,7 +313,8 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
   window.addEventListener('gamepaddisconnected', (e) => seenPads.delete(`${e.gamepad.index}:${e.gamepad.id}`));
   for (const pad of navigator.getGamepads?.() ?? []) if (pad) logPad(pad);
 
-  const MAX_SAMPLES = 2048;
+  // 10-second stat window + 60-second rolling summary buckets.
+  const MAX_SAMPLES = 2500;
   const gapBuf = new Float32Array(MAX_SAMPLES);
   const cpuBuf = new Float32Array(MAX_SAMPLES);
   let samples = 0;
@@ -208,11 +322,155 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
   let worstCpu = 0;
   let statStart = performance.now();
 
+  interface StatBucket {
+    screen: 'menu' | 'match';
+    samples: number;
+    elapsedMs: number;
+    fps: number;
+    p50Gap: number;
+    p95Gap: number;
+    worstGap: number;
+    p50Cpu: number;
+    p95Cpu: number;
+    worstCpu: number;
+    heapMB: number | null;
+  }
+  const buckets60s: StatBucket[] = [];
+
+  const summarizeWindow = (nowMs: number, screen: 'menu' | 'match'): StatBucket => {
+    const elapsedMs = Math.max(1, nowMs - statStart);
+    const n = Math.min(samples, MAX_SAMPLES);
+    const fps = (samples * 1000) / elapsedMs;
+    let p50Gap = 0;
+    let p95Gap = 0;
+    let p50Cpu = 0;
+    let p95Cpu = 0;
+    if (n > 0) {
+      const gSlice = gapBuf.subarray(0, n).sort();
+      const cSlice = cpuBuf.subarray(0, n).sort();
+      p50Gap = gSlice[n >> 1]!;
+      p95Gap = gSlice[Math.min(n - 1, Math.floor(n * 0.95))]!;
+      p50Cpu = cSlice[n >> 1]!;
+      p95Cpu = cSlice[Math.min(n - 1, Math.floor(n * 0.95))]!;
+    }
+    const mem = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+    const heapMB = mem ? Number((mem.usedJSHeapSize / 1048576).toFixed(1)) : null;
+    return { screen, samples, elapsedMs, fps, p50Gap, p95Gap, worstGap, p50Cpu, p95Cpu, worstCpu, heapMB };
+  };
+
   const logShaders = (stage: string, r: RendererStats | null, nowMs: number): void => {
     lastLoggedShaderLinks = shaderLinks;
     const programs = r?.gl?.info?.programs?.length ?? shaderLinks;
     const wall = firstShaderAt ? Math.round(nowMs - firstShaderAt) : 0;
-    console.info(`[vs] shaders stage=${stage} programs=${programs} linked=${shaderLinks} cpu=${shaderMs.toFixed(1)}ms wall=${wall}ms`);
+    console.info(`[vs] shaders stage=${stage} programs=${programs} linked=${shaderLinks} cpu=${shaderMs.toFixed(1)}ms wall=${wall}ms errors=${shaderErrors.length}`);
+  };
+
+  // Start-up self-check watchdog: if menu still has not rendered after 15 s, log why.
+  setTimeout(() => {
+    if (menuFrameLogged) return;
+    inspectShaderErrors(true);
+    const gl = glRef;
+    if (gl && !gl.isContextLost()) lastGlError = gl.getError();
+    const reason = !lastRenderer
+      ? 'renderer-not-ready'
+      : !gl
+        ? 'no-webgl2-context'
+        : gl.isContextLost()
+          ? 'webgl-context-lost'
+          : shaderErrors.length > 0
+            ? 'shader-error'
+            : 'hangar-still-building';
+    menuFirstFrameDetail = `fail:${reason}`;
+    console.info(`[vs] menu first frame fail reason=${reason} glError=${glErrName(lastGlError)} linked=${shaderLinks} shaderErrors=${shaderErrors.length} models=${modelsStatus}`);
+  }, 15_000);
+
+  // Diagnostics snapshot hook called by electron/main.mjs when saving a report zip.
+  (window as unknown as { __vsDiag?: { collect(): unknown } }).__vsDiag = {
+    collect() {
+      const nowMs = performance.now();
+      inspectShaderErrors(true);
+      const gl = glRef;
+      let webgl: Record<string, unknown> | null = null;
+      if (gl) {
+        const lost = gl.isContextLost();
+        if (!lost) lastGlError = gl.getError();
+        const dbg = !lost ? gl.getExtension('WEBGL_debug_renderer_info') : null;
+        const exts = !lost ? (gl.getSupportedExtensions() ?? []) : [];
+        const extSet = new Set(exts);
+        webgl = {
+          contextLost: lost,
+          contextLostCount,
+          contextRestoredCount,
+          renderer: !lost ? gl.getParameter(gl.RENDERER) : null,
+          vendor: !lost ? gl.getParameter(gl.VENDOR) : null,
+          unmaskedRenderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null,
+          unmaskedVendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : null,
+          version: !lost ? gl.getParameter(gl.VERSION) : null,
+          shadingLanguageVersion: !lost ? gl.getParameter(gl.SHADING_LANGUAGE_VERSION) : null,
+          maxTextureSize: !lost ? gl.getParameter(gl.MAX_TEXTURE_SIZE) : null,
+          lastErrorCode: lastGlError,
+          lastError: glErrName(lastGlError),
+          features: {
+            EXT_color_buffer_float: extSet.has('EXT_color_buffer_float'),
+            EXT_color_buffer_half_float: extSet.has('EXT_color_buffer_half_float'),
+            OES_texture_float_linear: extSet.has('OES_texture_float_linear'),
+            KHR_parallel_shader_compile: extSet.has('KHR_parallel_shader_compile'),
+            compressedFormats: COMPRESSED_EXTS.filter((e) => extSet.has(e)),
+          },
+          extensions: exts,
+          shaderErrors: [...shaderErrors],
+        };
+      }
+
+      const { playerName: _omit, ...safeSettings } = getSettings();
+      const allBuckets = samples > 0 ? [...buckets60s, summarizeWindow(nowMs, lastScreen)] : [...buckets60s];
+      const totalSamples = allBuckets.reduce((n, b) => n + b.samples, 0);
+      const totalElapsed = allBuckets.reduce((n, b) => n + b.elapsedMs, 0);
+      const mem = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+      const pads = [...(navigator.getGamepads?.() ?? [])]
+        .filter((p): p is Gamepad => !!p && p.connected)
+        .map((p) => ({ index: p.index, id: p.id, mapping: p.mapping || 'none', buttons: p.buttons.length, axes: p.axes.length }));
+
+      return {
+        webgl,
+        settings: safeSettings,
+        render: {
+          quality: safeSettings.quality,
+          scale: lastRenderer?.scale ?? null,
+          calls: lastRenderer?.gl?.info?.render?.calls ?? 0,
+          triangles: lastRenderer?.gl?.info?.render?.triangles ?? 0,
+          menuFirstFrameOk,
+          menuFirstFrameDetail,
+          modelsStatus,
+        },
+        frameStats60s: {
+          screen: lastScreen,
+          windowSec: Number((totalElapsed / 1000).toFixed(1)),
+          samples: totalSamples,
+          fps: totalElapsed > 0 ? Number(((totalSamples * 1000) / totalElapsed).toFixed(1)) : 0,
+          frameMs: {
+            p50: allBuckets.length ? Number((allBuckets.reduce((n, b) => n + b.p50Gap, 0) / allBuckets.length).toFixed(1)) : 0,
+            p95: allBuckets.length ? Number(Math.max(...allBuckets.map((b) => b.p95Gap)).toFixed(1)) : 0,
+            worst: allBuckets.length ? Number(Math.max(...allBuckets.map((b) => b.worstGap)).toFixed(1)) : 0,
+          },
+          cpuMs: {
+            p50: allBuckets.length ? Number((allBuckets.reduce((n, b) => n + b.p50Cpu, 0) / allBuckets.length).toFixed(1)) : 0,
+            p95: allBuckets.length ? Number(Math.max(...allBuckets.map((b) => b.p95Cpu)).toFixed(1)) : 0,
+            worst: allBuckets.length ? Number(Math.max(...allBuckets.map((b) => b.worstCpu)).toFixed(1)) : 0,
+          },
+          heapMB: mem ? Number((mem.usedJSHeapSize / 1048576).toFixed(1)) : null,
+        },
+        shaders: {
+          programCount: lastRenderer?.gl?.info?.programs?.length ?? shaderLinks,
+          linkedCount: shaderLinks,
+          compileCpuMs: Number(shaderMs.toFixed(1)),
+          compileWallMs: firstShaderAt ? Math.round(nowMs - firstShaderAt) : 0,
+          errors: [...shaderErrors],
+        },
+        gamepads: pads,
+        console: [...consoleRing],
+      };
+    },
   };
 
   return {
@@ -223,14 +481,32 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
       matchLaunchAt = performance.now();
       matchFrameLogged = false;
     },
+    onModelsSettled(loaded, totalFighters, textures) {
+      modelsStatus = loaded === totalFighters ? `gltf:${loaded}/${totalFighters}` : `fallback:${loaded}/${totalFighters}`;
+      console.info(`[vs] models gltf=${loaded}/${totalFighters} textures=${textures} fallback=${totalFighters - loaded}`);
+    },
     onFrame(nowMs, gapMs, cpuMs, inMatch, r) {
+      lastRenderer = r;
+      lastScreen = inMatch ? 'match' : 'menu';
       const calls = r?.gl?.info?.render?.calls ?? 0;
       if (!inMatch && !menuFrameLogged && calls > 0) {
         menuFrameLogged = true;
+        inspectShaderErrors(false);
+        const gl = glRef;
+        if (gl && !gl.isContextLost()) lastGlError = gl.getError();
+        const tris = r?.gl?.info?.render?.triangles ?? 0;
+        menuFirstFrameOk = lastGlError === 0 && shaderErrors.length === 0;
+        menuFirstFrameDetail = menuFirstFrameOk ? 'ok' : `glError=${glErrName(lastGlError)} shaderErrors=${shaderErrors.length}`;
         console.info(`[vs] first-menu-frame ${Math.round(nowMs)}ms`);
+        console.info(
+          menuFirstFrameOk
+            ? `[vs] menu first frame ok glError=${glErrName(lastGlError)} calls=${calls} tris=${tris}`
+            : `[vs] menu first frame fail glError=${glErrName(lastGlError)} shaderErrors=${shaderErrors.length} calls=${calls} tris=${tris}`,
+        );
         logShaders('menu', r, nowMs);
       } else if (inMatch && !matchFrameLogged && calls > 0) {
         matchFrameLogged = true;
+        inspectShaderErrors(false);
         console.info(`[vs] first-match-frame ${Math.round(nowMs - matchLaunchAt)}ms`);
         if (shaderLinks > lastLoggedShaderLinks) logShaders('match', r, nowMs);
       }
@@ -247,23 +523,16 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
 
       const elapsed = nowMs - statStart;
       if (elapsed >= 10_000) {
-        const n = Math.min(samples, MAX_SAMPLES);
-        const fps = (samples * 1000) / elapsed;
-        let p50Gap = 0;
-        let p50Cpu = 0;
-        if (n > 0) {
-          const gSlice = gapBuf.subarray(0, n).sort();
-          const cSlice = cpuBuf.subarray(0, n).sort();
-          p50Gap = gSlice[n >> 1]!;
-          p50Cpu = cSlice[n >> 1]!;
-        }
+        const bucket = summarizeWindow(nowMs, lastScreen);
+        buckets60s.push(bucket);
+        if (buckets60s.length > 6) buckets60s.shift();
         const scale = r?.scale;
         const tris = r?.gl?.info?.render?.triangles ?? 0;
-        const mem = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
-        const heap = mem ? `${(mem.usedJSHeapSize / 1048576).toFixed(1)}MB` : 'n/a';
+        const heap = bucket.heapMB !== null ? `${bucket.heapMB.toFixed(1)}MB` : 'n/a';
         console.info(
-          `[vs] stat screen=${inMatch ? 'match' : 'menu'} fps=${fps.toFixed(1)} frame=${p50Gap.toFixed(1)}/${worstGap.toFixed(1)}ms cpu=${p50Cpu.toFixed(1)}/${worstCpu.toFixed(1)}ms quality=${getSettings().quality} scale=${scale !== undefined ? scale.toFixed(2) : 'n/a'} calls=${calls} tris=${tris} heap=${heap}`,
+          `[vs] stat screen=${bucket.screen} fps=${bucket.fps.toFixed(1)} frame=${bucket.p50Gap.toFixed(1)}/${bucket.worstGap.toFixed(1)}ms cpu=${bucket.p50Cpu.toFixed(1)}/${bucket.worstCpu.toFixed(1)}ms quality=${getSettings().quality} scale=${scale !== undefined ? scale.toFixed(2) : 'n/a'} calls=${calls} tris=${tris} heap=${heap}`,
         );
+        inspectShaderErrors(false);
         if (!matchReadyLogged && performance.getEntriesByName('match ready').length > 0) {
           matchReadyLogged = true;
           logShaders('match-ready', r, nowMs);
@@ -322,13 +591,22 @@ window.addEventListener('gamepadconnected', () => audio.unlock());
 // Kick off heavy subsystems right after the title UI is mounted so first paint and
 // menu interaction do not wait on three.js, WebAudio recipes, or sim/netcode.
 void Promise.all([import('./render'), import('./render/ships')])
-  .then(([{ createRenderer }, { preloadShipModels }]) => {
+  .then(([{ createRenderer }, { preloadShipModels, shipModelTextures }]) => {
     const r = createRenderer(canvas, { fixedResolution: params.has('fixed') });
     renderer = r;
     if (params.has('perf')) (window as unknown as { __vs?: unknown }).__vs = { renderer: r };
     resize();
     // Not awaited: the title shows at once and ships change over when their files arrive.
-    void preloadShipModels(r.gl);
+    void preloadShipModels(r.gl).then(() => {
+      if (!desktopLog) return;
+      let loaded = 0;
+      for (const cls of ['interceptor', 'fighter', 'bomber'] as const) {
+        for (const team of [0, 1] as const) {
+          if (shipModelTextures(cls, team).length > 0) loaded++;
+        }
+      }
+      desktopLog.onModelsSettled(loaded, 6, shipModelTextures().length);
+    });
   })
   .catch((err) => {
     console.error('Failed to load 3D renderer:', err);

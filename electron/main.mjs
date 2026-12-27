@@ -1,9 +1,10 @@
 // The desktop shell: one window that shows the built game from the packaged files.
-import { app, BrowserWindow, Menu, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { app, BrowserWindow, ipcMain, Menu, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { buildZip, formatReportStamp, sanitizeValue, stripPaths, trimGpuInfo } from './diagnostics.mjs';
 
 const here = import.meta.dirname;
 const dist = app.isPackaged ? path.join(here, 'dist') : path.join(here, '..', 'dist');
@@ -12,6 +13,18 @@ const ORIGIN = 'app://game';
 // of the real mouse and keyboard, so nobody at the computer can join the run.
 const checking = app.commandLine.hasSwitch('check');
 if (checking && process.platform === 'darwin') app.setActivationPolicy('accessory');
+
+// Optional developer remote debugging on localhost only (--debug-port=<n>), off by default.
+let debugPort = null;
+const rawDebugPort = app.commandLine.getSwitchValue('debug-port');
+if (rawDebugPort) {
+  const parsed = Number.parseInt(rawDebugPort, 10);
+  if (Number.isInteger(parsed) && parsed >= 1024 && parsed <= 65535) {
+    debugPort = parsed;
+    app.commandLine.appendSwitch('remote-debugging-address', '127.0.0.1');
+    app.commandLine.appendSwitch('remote-debugging-port', String(parsed));
+  }
+}
 
 // Sound must start for a player who only holds a controller.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -89,23 +102,48 @@ async function serve(request) {
   }
 }
 
-// One small text file a tester can send back. It starts fresh at each launch and stops at 1 MB.
+function readBuildInfo() {
+  try {
+    const raw = JSON.parse(readFileSync(path.join(dist, 'build-info.json'), 'utf8'));
+    return { version: raw.version || app.getVersion(), commit: raw.commit || 'unknown' };
+  } catch {
+    return { version: app.getVersion(), commit: 'unknown' };
+  }
+}
+
+// One small text file a tester can send back. Previous run is kept as voidstrike.prev.log.
 const MAX_LOG_BYTES = 1024 * 1024;
 let logFile = null;
+let prevLogFile = null;
 let logBytes = 0;
 let logCapped = false;
+let buildInfo = { version: '0.0.0', commit: 'unknown' };
 function openLog() {
   logBytes = 0;
   logCapped = false;
+  buildInfo = readBuildInfo();
   try {
-    mkdirSync(app.getPath('userData'), { recursive: true });
-    logFile = path.join(app.getPath('userData'), 'voidstrike.log');
+    const dir = app.getPath('userData');
+    mkdirSync(dir, { recursive: true });
+    logFile = path.join(dir, 'voidstrike.log');
+    prevLogFile = path.join(dir, 'voidstrike.prev.log');
+    if (existsSync(logFile)) {
+      try {
+        copyFileSync(logFile, prevLogFile);
+      } catch {
+        // Keep going if previous log cannot be copied.
+      }
+    }
     writeFileSync(logFile, '');
   } catch {
     logFile = null; // The game matters more than its log.
+    prevLogFile = null;
   }
-  log(`Voidstrike ${app.getVersion()}, Electron ${process.versions.electron}, ${os.version()} ${os.release()} ${process.arch}`);
+  log(`Voidstrike ${buildInfo.version} (${buildInfo.commit}), Electron ${process.versions.electron}, ${os.version()} ${os.release()} ${process.arch}`);
   log(`${os.cpus()[0]?.model}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM`);
+  if (debugPort !== null) {
+    log(`[vs] remote debugging enabled on 127.0.0.1:${debugPort}`);
+  }
   if (process.platform === 'linux') {
     log(`Linux session=${process.env.XDG_SESSION_TYPE ?? 'unknown'} display=${process.env.DISPLAY ?? 'none'} wayland=${process.env.WAYLAND_DISPLAY ?? 'none'}`);
   }
@@ -139,6 +177,116 @@ function toggleFullScreen(win) {
 }
 
 let win = null;
+let savingDiag = false;
+
+async function readPageDiagnostics(targetWin) {
+  if (!targetWin || targetWin.isDestroyed()) return null;
+  try {
+    return await Promise.race([
+      targetWin.webContents.executeJavaScript('window.__vsDiag ? window.__vsDiag.collect() : null', true),
+      new Promise((resolve) => setTimeout(() => resolve({ error: 'page diagnostics timed out' }), 3000)),
+    ]);
+  } catch (e) {
+    return { error: String(e) };
+  }
+}
+
+async function saveDiagnosticsReport() {
+  if (savingDiag) return { ok: false, error: 'Already saving diagnostics report.' };
+  savingDiag = true;
+  try {
+    const primaryId = screen.getPrimaryDisplay().id;
+    const displays = screen.getAllDisplays().map((d) => ({
+      id: d.id,
+      primary: d.id === primaryId,
+      width: d.size.width,
+      height: d.size.height,
+      scaleFactor: d.scaleFactor,
+      refreshRate: d.displayFrequency || null,
+    }));
+
+    const [gpuRaw, pageDiag, screenshot] = await Promise.all([
+      app.getGPUInfo('complete').catch(() => null),
+      readPageDiagnostics(win),
+      win && !win.isDestroyed()
+        ? win.webContents.capturePage().then((img) => img.toPNG()).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    const sanitizeRoots = [os.homedir(), app.getPath('userData')];
+    try {
+      sanitizeRoots.push(app.getPath('desktop'));
+    } catch {
+      // Desktop path may be unavailable on headless Linux.
+    }
+
+    const report = sanitizeValue(
+      {
+        createdAt: new Date().toISOString(),
+        app: {
+          version: buildInfo.version,
+          commit: buildInfo.commit,
+          electron: process.versions.electron,
+          chrome: process.versions.chrome,
+          node: process.versions.node,
+          platform: process.platform,
+          arch: process.arch,
+        },
+        system: {
+          osVersion: os.version(),
+          osRelease: os.release(),
+          cpuModel: os.cpus()[0]?.model ?? 'unknown',
+          cpuCores: os.cpus().length,
+          ramGB: Math.round(os.totalmem() / 2 ** 30),
+        },
+        displays,
+        gpu: trimGpuInfo(gpuRaw),
+        gpuFeatureStatus: app.getGPUFeatureStatus(),
+        webgl: pageDiag?.webgl ?? null,
+        settings: pageDiag?.settings ?? null,
+        render: pageDiag?.render ?? null,
+        frameStats60s: pageDiag?.frameStats60s ?? null,
+        shaders: pageDiag?.shaders ?? null,
+        gamepads: pageDiag?.gamepads ?? [],
+        console: pageDiag?.console ?? [],
+        pageError: pageDiag?.error ?? null,
+      },
+      sanitizeRoots,
+    );
+
+    const entries = [{ name: 'report.json', data: Buffer.from(JSON.stringify(report, null, 2), 'utf8') }];
+    if (logFile && existsSync(logFile)) {
+      const txt = stripPaths(readFileSync(logFile, 'utf8'), sanitizeRoots);
+      entries.push({ name: 'voidstrike.log', data: Buffer.from(txt, 'utf8') });
+    }
+    if (prevLogFile && existsSync(prevLogFile)) {
+      const txt = stripPaths(readFileSync(prevLogFile, 'utf8'), sanitizeRoots);
+      entries.push({ name: 'voidstrike.prev.log', data: Buffer.from(txt, 'utf8') });
+    }
+    if (screenshot && screenshot.length > 0) {
+      entries.push({ name: 'screenshot.png', data: screenshot });
+    }
+
+    let outDir = app.getPath('userData');
+    try {
+      const desktop = app.getPath('desktop');
+      if (desktop && existsSync(desktop)) outDir = desktop;
+    } catch {
+      // Fallback to userData when Desktop does not exist.
+    }
+    const fileName = `voidstrike-report-${formatReportStamp()}.zip`;
+    const zipPath = path.join(outDir, fileName);
+    writeFileSync(zipPath, buildZip(entries));
+    shell.showItemInFolder(zipPath);
+    log(`[vs] diagnostics saved ${fileName}`);
+    return { ok: true, file: fileName };
+  } catch (e) {
+    log(`[vs] diagnostics failed: ${e instanceof Error ? e.message : String(e)}`);
+    return { ok: false, error: 'Could not save diagnostics report.' };
+  } finally {
+    savingDiag = false;
+  }
+}
 
 function createWindow() {
   const primary = screen.getPrimaryDisplay();
@@ -184,9 +332,14 @@ function createWindow() {
     win.on('page-title-updated', (event) => event.preventDefault());
   }
 
-  // Only these two chords are kept from the game. Esc goes through untouched.
+  // Shell shortcuts kept from the game: F11 / Alt+Enter (full screen) and F8 (diagnostics report).
   page.on('before-input-event', (event, key) => {
     if (key.type !== 'keyDown') return;
+    if (key.key === 'F8') {
+      event.preventDefault();
+      if (!key.isAutoRepeat) void saveDiagnosticsReport();
+      return;
+    }
     if (key.key !== 'F11' && !(key.key === 'Enter' && key.alt)) return;
     event.preventDefault();
     if (!key.isAutoRepeat) toggleFullScreen(win);
@@ -231,7 +384,13 @@ function setMenu() {
       { role: 'appMenu' },
       { label: 'View', submenu: [{ role: 'togglefullscreen' }] },
       { label: 'Window', submenu: [{ role: 'minimize' }] },
-      { label: 'Help', submenu: [{ label: 'Show log file', click: () => logFile && shell.showItemInFolder(logFile) }] },
+      {
+        label: 'Help',
+        submenu: [
+          { label: 'Save diagnostics report', accelerator: 'F8', click: () => void saveDiagnosticsReport() },
+          { label: 'Show log file', click: () => logFile && shell.showItemInFolder(logFile) },
+        ],
+      },
     ]),
   );
 }
@@ -252,6 +411,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_page, permission, done) => done(allowed.has(permission)));
     session.defaultSession.setPermissionCheckHandler((_page, permission) => allowed.has(permission));
     protocol.handle('app', serve);
+    ipcMain.handle('vs:save-diagnostics', () => saveDiagnosticsReport());
     setMenu();
     createWindow();
     app.getGPUInfo('complete').then(

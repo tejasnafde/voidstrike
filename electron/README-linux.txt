@@ -82,6 +82,7 @@ then its hull. You come back a few seconds after you are shot down.
 
   F11 or Alt+Enter   full screen on and off
   F3                 frames per second and GPU name on and off
+  F8                 save diagnostics report zip to Desktop
 
 If you have a controller, connect it before or during the game and press any
 button once so the game sees it.
@@ -99,6 +100,12 @@ WHAT TO SEND BACK
 6. Did a controller work? Which one, by cable or Bluetooth? Did it rumble?
 7. Do the ships look detailed, with panels and markings? A photo is enough.
 8. Any crash, freeze or odd thing, and what you did just before.
-9. The log file: ~/.config/Voidstrike/voidstrike.log
-   It holds the kernel version, processor, GPU, session type and any errors.
-   Copy it before you start the game again, because each start clears it.
+9. The diagnostics report: press F8 (or open Settings and choose Diagnostics ->
+   Save report). It saves one zip file (voidstrike-report-<date-time>.zip) to
+   your Desktop (or ~/.config/Voidstrike if Desktop does not exist), with the
+   logs, GPU/WebGL info, and a screenshot of the window. Send that zip back to us.
+
+FOR DEVELOPERS
+Launch with --debug-port=9222 to enable Chromium remote debugging on 127.0.0.1
+only (off by default):
+  ./voidstrike --debug-port=9222

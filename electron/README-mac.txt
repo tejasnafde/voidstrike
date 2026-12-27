@@ -48,6 +48,7 @@ then its hull. You come back a few seconds after you are shot down.
 
   Ctrl+Cmd+F or Option+Enter   full screen on and off
   F3                           frames per second and GPU name on and off
+  F8                           save diagnostics report zip to Desktop
   Cmd+Q                        quit
 
 On a Mac keyboard, F3 may need the Fn key held as well.
@@ -65,6 +66,13 @@ WHAT TO SEND BACK
 4. Did a controller work? Which one, by cable or Bluetooth? Did it rumble?
 5. Do the ships look detailed, with panels and markings? A photo is enough.
 6. Any crash, freeze or odd thing, and what you did just before.
-7. The log file: in the menu bar choose Help, "Show log file", and send
-   voidstrike.log. Copy it before you start the game again, because each start
-   clears it.
+7. The diagnostics report: press F8 (or choose Help -> "Save diagnostics report",
+   or Settings -> Diagnostics -> Save report). It saves one zip file
+   (voidstrike-report-<date-time>.zip) to your Desktop and reveals it in Finder,
+   with the logs, GPU/WebGL info, and a screenshot of the window. Send that zip
+   back to us.
+
+FOR DEVELOPERS
+Launch with --debug-port=9222 to enable Chromium remote debugging on 127.0.0.1
+only (off by default):
+  open -a Voidstrike.app --args --debug-port=9222

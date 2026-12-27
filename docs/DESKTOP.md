@@ -46,10 +46,15 @@ place of the `.glb` models. It also takes screenshots: look at them.
   when the window is covered. On a laptop with two GPUs it asks for the fast one;
   if F3 still names the slow one, set it in Windows under Settings, System,
   Display, Graphics.
-- **Log:** `voidstrike.log` in `%APPDATA%\Voidstrike` (Windows),
-  `~/Library/Application Support/Voidstrike` (macOS), or
-  `~/.config/Voidstrike` (Linux): system, GPU, session type (Linux), page
-  errors, crashes. It starts fresh at each launch.
+- **Log and diagnostics:** `voidstrike.log` (and previous launch `voidstrike.prev.log`)
+  in `%APPDATA%\Voidstrike` (Windows), `~/Library/Application Support/Voidstrike`
+  (macOS), or `~/.config/Voidstrike` (Linux): system, displays, GPU, 10 s frame stats,
+  shader compile counts/errors, gamepad connects, page errors, crashes, capped at 1 MB.
+  Press `F8` (or Settings -> Diagnostics -> Save report, or Help -> "Save diagnostics report"
+  on macOS) to write a single sanitized `voidstrike-report-<date-time>.zip` to the Desktop
+  containing `voidstrike.log`, `voidstrike.prev.log`, `report.json`, and `screenshot.png`.
+- **Developer debugging:** pass `--debug-port=<n>` (1024..65535) to enable Chromium remote
+  debugging on `127.0.0.1` only. Off by default.
 
 ## Linux (Ubuntu) notes
 - **Two targets:** `AppImage` is the single-file download; `tar.gz` is the
@@ -100,6 +105,8 @@ inside the Linux tar.gz). In short:
 | Scoreboard, pause | Tab, Esc | View, Menu (Create, Options) |
 | Full screen | F11 or Alt+Enter; Ctrl+Cmd+F on a Mac | - |
 | Fps and GPU name | F3 | - |
+| Save diagnostics report zip | F8 | - |
 
-- **Send back:** a screenshot of a fight with F3 on (fps, worst frame, GPU model),
-  any crash, whether sound and a controller worked, and `voidstrike.log`.
+- **Send back:** press `F8` to save `voidstrike-report-<date-time>.zip` to your Desktop
+  (includes the screenshot, logs, and GPU/WebGL report) and send that zip back, along
+  with any crash notes and whether sound and a controller worked.

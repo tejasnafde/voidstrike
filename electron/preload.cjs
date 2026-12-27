@@ -1,5 +1,11 @@
 // F3 shows frames per second, the worst frame and the GPU, for testers to read out.
-// It runs apart from the game's own scripts and hands them nothing.
+// Also exposes the one-click diagnostics report button to the Settings screen.
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('voidstrikeDesktop', {
+  saveDiagnostics: () => ipcRenderer.invoke('vs:save-diagnostics'),
+});
+
 let box = null;
 let handle = 0;
 

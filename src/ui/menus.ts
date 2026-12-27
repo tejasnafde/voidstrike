@@ -560,6 +560,31 @@ export class Menus {
       choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality })),
       choice('Frame rate limit', [{ value: 0, label: 'Display' }, { value: 60, label: '60' }, { value: 120, label: '120' }, { value: 144, label: '144' }, { value: 240, label: '240' }] as const, () => g().fpsCap, (fpsCap) => save({ fpsCap })),
     ];
+    const saveDiag = (window as unknown as { voidstrikeDesktop?: { saveDiagnostics?: () => Promise<{ ok: boolean; file?: string; error?: string }> } }).voidstrikeDesktop?.saveDiagnostics;
+    if (saveDiag) {
+      let diagNote = '';
+      const diagValue = h('b');
+      const diag: Item = {
+        el: h('div.row', { onclick: () => diag.accept?.() }, h('span.lab', null, 'Diagnostics'), diagValue),
+        help: () => diagNote,
+        accept: () => {
+          diagNote = 'Saving...';
+          this.refresh();
+          void saveDiag().then(
+            (res) => {
+              diagNote = res.ok ? `Saved ${res.file ?? 'report'} to Desktop.` : (res.error ?? 'Could not save diagnostics.');
+              this.refresh();
+            },
+            () => {
+              diagNote = 'Could not save diagnostics.';
+              this.refresh();
+            },
+          );
+        },
+        refresh: () => setText(diagValue, 'Save report (F8)'),
+      };
+      items.push(diag);
+    }
     const list = h('ol');
     const title = h('h2');
     const card = h('section.slab.card', null, h('header', null, title), list);
