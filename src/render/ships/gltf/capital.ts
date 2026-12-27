@@ -28,8 +28,20 @@ interface Uniforms {
   uShield: { value: number };
 }
 
+let black: THREE.DataTexture | null = null;
+function dark(): THREE.DataTexture {
+  if (!black) {
+    black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    black.colorSpace = THREE.SRGBColorSpace;
+    black.needsUpdate = true;
+  }
+  return black;
+}
+
 function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[]): THREE.MeshStandardMaterial {
   const m = source.clone();
+  // Only one of the two sheets glows. With a black one for the other they share a shader.
+  m.emissiveMap ??= dark();
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared, {
       uGrain: { value: grainTexture() },

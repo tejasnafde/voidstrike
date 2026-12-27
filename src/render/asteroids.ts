@@ -32,15 +32,25 @@ function sculptNoise(seed: number): (x: number, y: number, z: number) => number 
   };
 }
 
+const spheres = new Map<number, THREE.BufferGeometry>();
+/** The smooth ball a rock is cut from: welding one takes as long as sculpting it, so each size is made once. */
+function sphere(detail: number): THREE.BufferGeometry {
+  let g = spheres.get(detail);
+  if (!g) {
+    const src = new THREE.IcosahedronGeometry(1, detail);
+    src.deleteAttribute('normal');
+    src.deleteAttribute('uv');
+    spheres.set(detail, (g = mergeVertices(src, 1e-5)));
+    src.dispose();
+  }
+  return g;
+}
+
 /** One of the sculpted rocks, unit radius. */
 export function rock(shape: number, detail: number): THREE.BufferGeometry {
   const r = rng(900 + shape * 17);
   const noise = sculptNoise(shape * 7919 + 13);
-  const src = new THREE.IcosahedronGeometry(1, detail);
-  src.deleteAttribute('normal');
-  src.deleteAttribute('uv');
-  const g = mergeVertices(src, 1e-5);
-  src.dispose();
+  const g = sphere(detail).clone();
   // Planes shear the lump into a fractured block; pits then wear it down.
   const cuts = Array.from({ length: 9 }, () => ({ n: new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(), d: 0.62 + r() * 0.34 }));
   const pits = Array.from({ length: 16 }, () => ({ n: new THREE.Vector3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).normalize(), a: 0.10 + 0.40 * r() ** 2.4 }));
@@ -109,6 +119,10 @@ export function* createAsteroids(detail: THREE.Texture, q: Quality): Generator<v
       axis: new THREE.Vector3(k() * 2 - 1, k() * 2 - 1, k() * 2 - 1).normalize(), spin: (0.02 + 0.10 * k()) * Math.min(1, 40 / a.radius),
     };
   });
+  for (const l of LODS) {
+    sphere(l.detail);
+    yield;
+  }
   const meshes: THREE.InstancedMesh[][] = [];
   const counts: number[][] = [];
   /** How many of each mesh's rocks the camera sees; the rest only cast shadows into view. */

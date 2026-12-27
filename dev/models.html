@@ -118,7 +118,7 @@ composer.addPass(new OutputPass());
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = !shot;
 
-await models.preloadShipModels();
+await models.preloadShipModels(renderer);
 const list = [];
 for (const team of [0, 1]) {
   for (const cls of ['interceptor', 'fighter', 'bomber']) if (models.hasShipModel(cls, team)) list.push([`${models.FACTION[team]}-${cls}`, () => models.buildShipModelGltf(cls, team)]);

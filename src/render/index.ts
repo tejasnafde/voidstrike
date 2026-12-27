@@ -201,9 +201,10 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     const target = (): THREE.WebGLRenderTarget => x.post.target;
     if (x.hangar) {
       const { cls, team } = showcase;
-      const ship = x.hangar.stage(showcase);
-      yield 1;
       yield* uploadTextures(gl, models.textures?.(cls, team) ?? []);
+      yield 1;
+      const ship = x.hangar.stage({ cls, team });
+      yield 1;
       yield* warmScene(gl, x.hangar.scene, [ship], target);
       x.hangar.open();
     }

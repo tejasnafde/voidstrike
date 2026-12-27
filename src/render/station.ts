@@ -461,6 +461,7 @@ export function* createStation(plating: Plating): Generator<void, Station> {
     if (c.shape === 'arc') yield* buildArc(c);
     else if (c.shape === 'capsule') buildSpoke(c);
     else if (c.shape === 'box') buildModule(c);
+    if (c.shape !== 'arc') yield;
   }
   yield;
   buildHub();

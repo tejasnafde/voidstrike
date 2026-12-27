@@ -37,15 +37,17 @@ export function advance(steps: Steps): boolean {
 const isClipped = (m: THREE.Material): boolean => !!m.clippingPlanes && m.clippingPlanes.length > 0;
 const ANY_PLANE = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
 
-/** Uploads textures one by one, then lets go of the decoded pictures in main memory. */
+/** Uploads textures one by one, then lets go of their copies in main memory. */
 export function* uploadTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>): Steps {
   for (const t of textures) {
     const image = t.image as ImageBitmap | null;
     if (!image || image.width === 0) continue;
-    const bytes = image.width * image.height * 4;
+    const packed = (t as THREE.CompressedTexture).isCompressedTexture ? (t as THREE.CompressedTexture).mipmaps! : null;
+    const bytes = packed ? packed.reduce((n, m) => n + (m.data?.byteLength ?? 0), 0) : image.width * image.height * 4;
     doing = `texture ${t.name}`;
     gl.initTexture(t);
     if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) image.close();
+    for (const m of packed ?? []) (m as { data: unknown }).data = null;
     yield bytes / FRAME_BYTES;
   }
 }

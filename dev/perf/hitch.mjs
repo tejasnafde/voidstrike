@@ -4,6 +4,26 @@
 // skim over the moon, a carrier breaking up, and that carrier whole again.
 import { preview } from 'vite';
 const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+// Stretches without a pause, and what ran in them.
+function busy(profile, least) {
+  const nodes = new Map(profile.nodes.map((n) => [n.id, n])); const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const name = (id) => { const f = nodes.get(id).callFrame; return `${f.functionName || '(anon)'}:${f.lineNumber}`; };
+  let run = []; let t = 0; let from = 0;
+  const end = () => {
+    const ms = run.reduce((a, r) => a + r[1], 0) / 1000;
+    if (ms >= least) {
+      const all = new Map(); const self = new Map();
+      for (const [id, d] of run) { const seen = new Set(); self.set(name(id), (self.get(name(id)) ?? 0) + d); for (let p = id; p; p = parent.get(p)) if (!seen.has(name(p))) { seen.add(name(p)); all.set(name(p), (all.get(name(p)) ?? 0) + d); } }
+      const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, d]) => `${k} ${Math.round(d / 1000)}`).join(', ');
+      console.log(`busy ${Math.round(ms)} ms at +${(from / 1e6).toFixed(1)}s | self: ${top(self, 4)} | within: ${top(all, 9)}`);
+    }
+    run = [];
+  };
+  profile.samples.forEach((id, k) => { const d = profile.timeDeltas[k + 1] ?? 0; t += profile.timeDeltas[k]; const f = nodes.get(id).callFrame.functionName; if (f === '(idle)' || f === '(program)') end(); else { if (!run.length) from = t; run.push([id, d]); } });
+  end();
+}
+
 const server = await preview({ build: { outDir: process.argv[2] }, logLevel: 'error', preview: { port: 5397, strictPort: true, host: '127.0.0.1' } });
 const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 let browser;
@@ -27,7 +47,12 @@ try {
     const gl = WebGL2RenderingContext.prototype; const source = gl.shaderSource;
     gl.shaderSource = function (shader, text) { source.call(this, shader, text.replace(/\b(vUv|vViewPosition|vWorldPosition|vNormal|vDir|vCol|outColor|pc_fragColor)\b/g, `$1${tag}`)); };
   }, 'x' + Date.now().toString(36));
+  // NOAUDIO=1: the audio module prepares its sounds on this thread too; without it the rest is ours.
+  if (process.env.NOAUDIO) await page.addInitScript(() => { delete window.OfflineAudioContext; });
   if (process.env.QUALITY) await page.addInitScript((quality) => localStorage.setItem('voidstrike.settings', JSON.stringify({ quality })), process.env.QUALITY);
+  const cdp = await page.context().newCDPSession(page);
+  const profile = async () => { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 1000 }); await cdp.send('Profiler.start'); };
+  if (process.env.PROFILE === 'menu') await profile();
   await page.goto('http://127.0.0.1:5397/?perf');
   await page.waitForFunction(() => window.__vs, null, { timeout: 30000 });
   const press = (k) => page.keyboard.press(k, { delay: 90 });
@@ -37,16 +62,19 @@ try {
   console.log('first drawn menu frame at', title.first, 'ms after navigation; slow frames in the menu:', title.h.length);
   console.log('first paint', title.paint, 'ms; ready for a match', title.ready, 'ms; build ms:', title.parts);
   show(title.h, 0);
+  const over = title.h.filter((x) => x.gap > 50 || x.cpu > 50);
+  console.log(`menu frames over 50 ms: ${over.length}, worst ${Math.max(0, ...title.h.map((x) => Math.max(x.gap, x.cpu)))} ms`);
+  if (process.env.PROFILE === 'menu') busy((await cdp.send('Profiler.stop')).profile, 15);
   const heading = () => page.evaluate(() => [...document.querySelectorAll('#ui h1')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.textContent.trim().toLowerCase()).join('|'));
   for (let i = 0; i < 6 && !(await heading()).includes('fly solo'); i++) { await press('Enter'); await page.waitForTimeout(900); }
   for (let i = 0; i < 5; i++) { await press('ArrowDown'); await page.waitForTimeout(200); }
   const start = await page.evaluate(() => { window.__h.length = 0; return Math.round(performance.now()); });
   await press('Enter');
   await page.keyboard.down('KeyW');
-  const cdp = await page.context().newCDPSession(page);
   // PROFILE=0 leaves the profiler off: switching it on at launch costs time of its own.
-  const profiling = process.env.PROFILE !== '0';
-  if (profiling) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 1000 }); await cdp.send('Profiler.start'); }
+  // PROFILE=menu profiles the loading instead of the match.
+  const profiling = !process.env.PROFILE || process.env.PROFILE === '1';
+  if (profiling) await profile();
   await page.evaluate(() => {
     const r = window.__vs.renderer; const draw = r.renderMatch; const t0 = performance.now(); const done = new Set();
     r.renderMatch = (f, id, dt) => {
@@ -63,26 +91,9 @@ try {
   });
   await page.waitForTimeout(+(process.argv[3] ?? 60) * 1000);
   const h = await page.evaluate(() => window.__h);
-  const { profile } = profiling ? await cdp.send('Profiler.stop') : { profile: { nodes: [], samples: [], timeDeltas: [] } };
   console.log('match start at', start, 'ms; slow frames:', h.length);
   show(h, start);
-  // Stretches of 40 ms or more without a pause, and what ran in them.
-  const nodes = new Map(profile.nodes.map((n) => [n.id, n])); const parent = new Map();
-  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
-  const name = (id) => { const f = nodes.get(id).callFrame; return `${f.functionName || '(anon)'}:${f.lineNumber}`; };
-  let run = []; let t = 0; let from = 0;
-  const end = () => {
-    const ms = run.reduce((a, r) => a + r[1], 0) / 1000;
-    if (ms >= 40) {
-      const all = new Map(); const self = new Map();
-      for (const [id, d] of run) { const seen = new Set(); self.set(name(id), (self.get(name(id)) ?? 0) + d); for (let p = id; p; p = parent.get(p)) if (!seen.has(name(p))) { seen.add(name(p)); all.set(name(p), (all.get(name(p)) ?? 0) + d); } }
-      const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, d]) => `${k} ${Math.round(d / 1000)}`).join(', ');
-      console.log(`busy ${Math.round(ms)} ms at +${(from / 1e6).toFixed(1)}s | self: ${top(self, 4)} | within: ${top(all, 9)}`);
-    }
-    run = [];
-  };
-  profile.samples.forEach((id, k) => { const d = profile.timeDeltas[k + 1] ?? 0; t += profile.timeDeltas[k]; const f = nodes.get(id).callFrame.functionName; if (f === '(idle)' || f === '(program)') end(); else { if (!run.length) from = t; run.push([id, d]); } });
-  end();
+  if (profiling) busy((await cdp.send('Profiler.stop')).profile, 40);
   console.log('governor:', await page.evaluate(() => performance.getEntriesByType('mark').filter((m) => /governor|ready/.test(m.name)).map((m) => `${m.name} @${(m.startTime / 1000).toFixed(1)}s`).join(', ')));
 } finally { await browser?.close(); await new Promise((r) => server.httpServer.close(r)); }
 process.exit(0);
