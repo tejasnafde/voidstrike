@@ -11,12 +11,13 @@ const uiRoot = document.getElementById('ui') as HTMLElement;
 
 // Profiling hooks: ?perf reaches the renderer from the console, ?fixed keeps the resolution governor off.
 const params = new URLSearchParams(location.search);
+const isDesktop = /electron/i.test(navigator.userAgent);
 const input = createInput(canvas);
 
 // Lazy-loaded audio proxy: replays volume/unlock/clicks once src/audio arrives.
 let realAudio: GameAudio | null = null;
 let pendingVolume: number | null = null;
-let wantUnlock = /electron/i.test(navigator.userAgent);
+let wantUnlock = isDesktop;
 const audio: GameAudio = {
   unlock() {
     wantUnlock = true;
@@ -129,8 +130,159 @@ const net: NetApi = {
   },
 };
 
+interface RendererStats {
+  readonly scale?: number;
+  readonly gl?: {
+    readonly info?: {
+      readonly render?: { readonly calls: number; readonly triangles: number };
+      readonly programs?: readonly unknown[] | null;
+    };
+  };
+}
+
+// Desktop telemetry hook (guarded so browser builds stay completely untouched).
+interface DesktopLog {
+  onMenuMounted(): void;
+  onSessionStart(): void;
+  onFrame(nowMs: number, gapMs: number, cpuMs: number, inMatch: boolean, r: RendererStats | null): void;
+}
+
+function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
+  if (!isDesktop) return null;
+
+  let shaderLinks = 0;
+  let shaderMs = 0;
+  let firstShaderAt = 0;
+  let lastLoggedShaderLinks = 0;
+  let matchReadyLogged = false;
+  let menuFrameLogged = false;
+  let matchLaunchAt = 0;
+  let matchFrameLogged = true;
+
+  // Instrument WebGL2 compileShader/linkProgram once on the game canvas to log compile counts and CPU ms.
+  const origGetContext = targetCanvas.getContext.bind(targetCanvas);
+  let hookedGl = false;
+  targetCanvas.getContext = ((type: string, attrs?: unknown) => {
+    const ctx = origGetContext(type as 'webgl2', attrs as WebGLContextAttributes);
+    if (!hookedGl && ctx && (type === 'webgl2' || type === 'webgl')) {
+      hookedGl = true;
+      const gl = ctx as WebGL2RenderingContext;
+      const origCompile = gl.compileShader.bind(gl);
+      const origLink = gl.linkProgram.bind(gl);
+      gl.compileShader = (shader: WebGLShader): void => {
+        const t0 = performance.now();
+        if (!firstShaderAt) firstShaderAt = t0;
+        origCompile(shader);
+        shaderMs += performance.now() - t0;
+      };
+      gl.linkProgram = (program: WebGLProgram): void => {
+        const t0 = performance.now();
+        if (!firstShaderAt) firstShaderAt = t0;
+        shaderLinks++;
+        origLink(program);
+        shaderMs += performance.now() - t0;
+      };
+    }
+    return ctx;
+  }) as typeof targetCanvas.getContext;
+
+  targetCanvas.addEventListener('webglcontextlost', () => console.info('[vs] webgl context lost'));
+  targetCanvas.addEventListener('webglcontextrestored', () => console.info('[vs] webgl context restored'));
+
+  const seenPads = new Set<string>();
+  const logPad = (pad: Gamepad): void => {
+    const key = `${pad.index}:${pad.id}`;
+    if (seenPads.has(key)) return;
+    seenPads.add(key);
+    console.info(`[vs] gamepad connected index=${pad.index} mapping=${pad.mapping || 'none'} id=${JSON.stringify(pad.id)}`);
+  };
+  window.addEventListener('gamepadconnected', (e) => logPad(e.gamepad));
+  window.addEventListener('gamepaddisconnected', (e) => seenPads.delete(`${e.gamepad.index}:${e.gamepad.id}`));
+  for (const pad of navigator.getGamepads?.() ?? []) if (pad) logPad(pad);
+
+  const MAX_SAMPLES = 2048;
+  const gapBuf = new Float32Array(MAX_SAMPLES);
+  const cpuBuf = new Float32Array(MAX_SAMPLES);
+  let samples = 0;
+  let worstGap = 0;
+  let worstCpu = 0;
+  let statStart = performance.now();
+
+  const logShaders = (stage: string, r: RendererStats | null, nowMs: number): void => {
+    lastLoggedShaderLinks = shaderLinks;
+    const programs = r?.gl?.info?.programs?.length ?? shaderLinks;
+    const wall = firstShaderAt ? Math.round(nowMs - firstShaderAt) : 0;
+    console.info(`[vs] shaders stage=${stage} programs=${programs} linked=${shaderLinks} cpu=${shaderMs.toFixed(1)}ms wall=${wall}ms`);
+  };
+
+  return {
+    onMenuMounted() {
+      console.info(`[vs] menu-ready ${Math.round(performance.now())}ms`);
+    },
+    onSessionStart() {
+      matchLaunchAt = performance.now();
+      matchFrameLogged = false;
+    },
+    onFrame(nowMs, gapMs, cpuMs, inMatch, r) {
+      const calls = r?.gl?.info?.render?.calls ?? 0;
+      if (!inMatch && !menuFrameLogged && calls > 0) {
+        menuFrameLogged = true;
+        console.info(`[vs] first-menu-frame ${Math.round(nowMs)}ms`);
+        logShaders('menu', r, nowMs);
+      } else if (inMatch && !matchFrameLogged && calls > 0) {
+        matchFrameLogged = true;
+        console.info(`[vs] first-match-frame ${Math.round(nowMs - matchLaunchAt)}ms`);
+        if (shaderLinks > lastLoggedShaderLinks) logShaders('match', r, nowMs);
+      }
+
+      if (gapMs > 0) {
+        if (samples < MAX_SAMPLES) {
+          gapBuf[samples] = gapMs;
+          cpuBuf[samples] = cpuMs;
+        }
+        samples++;
+        if (gapMs > worstGap) worstGap = gapMs;
+        if (cpuMs > worstCpu) worstCpu = cpuMs;
+      }
+
+      const elapsed = nowMs - statStart;
+      if (elapsed >= 10_000) {
+        const n = Math.min(samples, MAX_SAMPLES);
+        const fps = (samples * 1000) / elapsed;
+        let p50Gap = 0;
+        let p50Cpu = 0;
+        if (n > 0) {
+          const gSlice = gapBuf.subarray(0, n).sort();
+          const cSlice = cpuBuf.subarray(0, n).sort();
+          p50Gap = gSlice[n >> 1]!;
+          p50Cpu = cSlice[n >> 1]!;
+        }
+        const scale = r?.scale;
+        const tris = r?.gl?.info?.render?.triangles ?? 0;
+        const mem = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+        const heap = mem ? `${(mem.usedJSHeapSize / 1048576).toFixed(1)}MB` : 'n/a';
+        console.info(
+          `[vs] stat screen=${inMatch ? 'match' : 'menu'} fps=${fps.toFixed(1)} frame=${p50Gap.toFixed(1)}/${worstGap.toFixed(1)}ms cpu=${p50Cpu.toFixed(1)}/${worstCpu.toFixed(1)}ms quality=${getSettings().quality} scale=${scale !== undefined ? scale.toFixed(2) : 'n/a'} calls=${calls} tris=${tris} heap=${heap}`,
+        );
+        if (!matchReadyLogged && performance.getEntriesByName('match ready').length > 0) {
+          matchReadyLogged = true;
+          logShaders('match-ready', r, nowMs);
+        } else if (shaderLinks > lastLoggedShaderLinks) {
+          logShaders('update', r, nowMs);
+        }
+        samples = 0;
+        worstGap = 0;
+        worstCpu = 0;
+        statStart = nowMs;
+      }
+    },
+  };
+}
+
+const desktopLog = createDesktopLog(canvas);
+
 // Lazy-loaded 3D renderer: starts immediately after menu mount so the hangar appears promptly.
-let renderer: GameRenderer | null = null;
+let renderer: (GameRenderer & RendererStats) | null = null;
 const BEHIND_PROJ = { x: 0, y: 0, behind: true };
 
 let session: GameSession | null = null;
@@ -147,6 +299,7 @@ const ui = createUI(uiRoot, {
     session?.dispose();
     session = next;
     held = null;
+    desktopLog?.onSessionStart();
   },
   onQuit() {
     session?.dispose();
@@ -154,6 +307,7 @@ const ui = createUI(uiRoot, {
     held = null;
   },
 });
+desktopLog?.onMenuMounted();
 
 function resize(): void {
   renderer?.resize(window.innerWidth, window.innerHeight, Math.min(window.devicePixelRatio, 2));
@@ -204,9 +358,13 @@ const pacer = createFramePacer(getSettings().fpsCap);
 onSettingsChange((s) => pacer.setCap(s.fpsCap));
 
 let last = performance.now();
+let prevRun = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
   if (!pacer.shouldRun(now)) return;
+  const tStart = desktopLog ? performance.now() : 0;
+  const gapMs = prevRun ? now - prevRun : 0;
+  prevRun = now;
   const dt = Math.min(Math.max(0, (now - last) / 1000), 0.1);
   last = now;
   const hidden = document.hidden;
@@ -230,5 +388,6 @@ function frame(now: number): void {
     renderer?.renderMenu(ui.showcase, dt);
     ui.update(null, null, dt);
   }
+  if (desktopLog) desktopLog.onFrame(now, gapMs, performance.now() - tStart, session !== null, renderer);
 }
 requestAnimationFrame(frame);

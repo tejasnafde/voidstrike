@@ -89,9 +89,14 @@ async function serve(request) {
   }
 }
 
-// One small text file a tester can send back. It starts fresh at each launch.
+// One small text file a tester can send back. It starts fresh at each launch and stops at 1 MB.
+const MAX_LOG_BYTES = 1024 * 1024;
 let logFile = null;
+let logBytes = 0;
+let logCapped = false;
 function openLog() {
+  logBytes = 0;
+  logCapped = false;
   try {
     mkdirSync(app.getPath('userData'), { recursive: true });
     logFile = path.join(app.getPath('userData'), 'voidstrike.log');
@@ -109,9 +114,21 @@ function openLog() {
   }
 }
 function log(line) {
-  if (!logFile) return;
+  if (!logFile || logCapped) return;
+  const text = `${new Date().toISOString()} ${line}\n`;
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (logBytes + bytes > MAX_LOG_BYTES - 96) {
+    logCapped = true;
+    try {
+      appendFileSync(logFile, `${new Date().toISOString()} [vs] log size limit (1 MB) reached; stopping log\n`);
+    } catch {
+      logFile = null;
+    }
+    return;
+  }
   try {
-    appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
+    appendFileSync(logFile, text);
+    logBytes += bytes;
   } catch {
     logFile = null;
   }
@@ -124,7 +141,9 @@ function toggleFullScreen(win) {
 let win = null;
 
 function createWindow() {
-  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  const primary = screen.getPrimaryDisplay();
+  const { width, height } = primary.workAreaSize;
+  log(`Display ${primary.size.width}x${primary.size.height} @ ${primary.displayFrequency || 'unknown'} Hz, scale ${primary.scaleFactor}`);
   win = new BrowserWindow({
     width: Math.min(1600, Math.round(width * 0.9)),
     height: Math.min(900, Math.round(height * 0.9)),
@@ -174,7 +193,11 @@ function createWindow() {
   });
 
   page.on('console-message', (event) => {
-    if (event.level === 'warning' || event.level === 'error') log(`page ${event.level}: ${event.message}`);
+    if (event.level === 'warning' || event.level === 'error') {
+      log(`page ${event.level}: ${event.message}`);
+    } else if (event.level === 'info' && event.message.startsWith('[vs]')) {
+      log(event.message);
+    }
   });
   page.on('render-process-gone', (_event, details) => {
     log(`page process gone: ${details.reason} (${details.exitCode})`);
