@@ -37,9 +37,6 @@ export function advance(gl: THREE.WebGLRenderer, steps: Steps): boolean {
   return false;
 }
 
-const isClipped = (m: THREE.Material): boolean => !!m.clippingPlanes && m.clippingPlanes.length > 0;
-const ANY_PLANE = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
-
 /** Uploads textures one by one, then lets go of their copies in main memory. */
 export function* uploadTextures(gl: THREE.WebGLRenderer, textures: Iterable<THREE.Texture>): Steps {
   for (const t of textures) {
@@ -65,19 +62,16 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
   for (const root of roots) root.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) meshes.push(o as THREE.Mesh); });
 
   let waiting = 0;
-  const compile = (o: THREE.Object3D, clipped: boolean): number => {
+  const compile = (o: THREE.Object3D): number => {
     const known = gl.info.programs!.length;
     const before = gl.getRenderTarget();
     const kids = o.children;
-    // The object alone, and as many clipping planes as its material has: compile() counts only global ones.
     o.children = [];
-    if (clipped) gl.clippingPlanes = ANY_PLANE;
     gl.setRenderTarget(target());
     waiting++;
     doing = `compile ${((o as THREE.Mesh).material as THREE.Material).type} ${o.name}`;
     void gl.compileAsync(o, camera, scene).then(() => waiting--);
     gl.setRenderTarget(before);
-    gl.clippingPlanes = [];
     o.children = kids;
     return gl.info.programs!.length > known ? COMPILE.fresh : COMPILE.known;
   };
@@ -88,7 +82,7 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
     const key = `${material.uuid} ${instanced}`;
     if (!asked.has(key)) {
       asked.add(key);
-      yield compile(m, isClipped(material));
+      yield compile(m);
     }
     const depth = m.castShadow && gl.shadowMap.enabled ? m.customDepthMaterial : undefined;
     if (depth && !asked.has(depth.uuid)) {
@@ -96,7 +90,7 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
       const { fog } = scene;
       // Shadow maps are drawn without a scene, so without its fog.
       scene.fog = null;
-      const cost = compile(instanced ? new THREE.InstancedMesh(m.geometry, depth, 1) : new THREE.Mesh(m.geometry, depth), isClipped(material));
+      const cost = compile(instanced ? new THREE.InstancedMesh(m.geometry, depth, 1) : new THREE.Mesh(m.geometry, depth));
       scene.fog = fog;
       yield cost;
     }
