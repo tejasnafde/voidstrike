@@ -3,7 +3,7 @@
 ## Stack
 - TypeScript, Vite, three.js (WebGL2 renderer, post-processing from three/addons).
 - Desktop shell: Electron (Chromium gives solid WebRTC and Gamepad API on both
-  Windows and macOS, wired and Bluetooth). It lives in `desktop/` as its own
+  Windows and macOS, wired and Bluetooth). It lives in `electron/` as its own
   package so game work never downloads Electron.
 - Tests: vitest for sim and net.
 
