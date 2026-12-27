@@ -8,13 +8,21 @@ const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE
 const shared = new Map<string, THREE.MeshDepthMaterial>();
 const clipped = new WeakMap<THREE.Material, THREE.MeshDepthMaterial>();
 
+/**
+ * three hands the caster's picture to the depth material before each draw. No caster here is
+ * cut out by its picture, so all it would do is ask for a second shader, in mid-fight.
+ */
+function depthMaterial(options: THREE.MeshDepthMaterialParameters): THREE.MeshDepthMaterial {
+  return Object.defineProperty(new THREE.MeshDepthMaterial(options), 'map', { get: () => null, set() {} });
+}
+
 function depthFor(material: THREE.Material, instanced: boolean): THREE.MeshDepthMaterial {
   const side = material.shadowSide ?? SHADOW_SIDE[material.side];
   if (material.clippingPlanes?.length) {
     // The planes are part of the material's state, so these cannot be shared.
     let own = clipped.get(material);
     if (!own) {
-      const made = new THREE.MeshDepthMaterial({ side });
+      const made = depthMaterial({ side, clippingPlanes: material.clippingPlanes, clipShadows: true });
       clipped.set(material, (own = made));
       material.addEventListener('dispose', () => made.dispose());
     }
@@ -22,7 +30,7 @@ function depthFor(material: THREE.Material, instanced: boolean): THREE.MeshDepth
   }
   const key = `${side} ${instanced}`;
   let m = shared.get(key);
-  if (!m) shared.set(key, (m = new THREE.MeshDepthMaterial({ side })));
+  if (!m) shared.set(key, (m = depthMaterial({ side })));
   return m;
 }
 

@@ -5,14 +5,20 @@ import { CueTracker } from './cues';
 import { Engine, engineParams } from './engine';
 import { renderInstrument, RENDER_ORDER, type SampleSet } from './instruments';
 import { IntensityMeter } from './intensity';
-import { Mixer, type Bank } from './mixer';
-import { MusicPlayer } from './player';
+import { Mixer, ROOM, type Bank } from './mixer';
+import { HALL, MusicPlayer } from './player';
 import { canRender } from './render';
 import type { Instrument } from './score';
 import type { Listener } from './space';
+import { prepareImpulse, prepareNoise } from './synth';
 
 /** Seconds without update() after which the game counts as being in menus. */
 const MATCH_TIMEOUT = 0.6;
+/**
+ * What every buffer is made at, and nearly every output runs at. The browser converts for the
+ * others: at their own rate the rooms and the engine's noise would be made again, in mid-game.
+ */
+const RATE = 48000;
 
 export function createAudio(): GameAudio {
   const bank: Bank = new Map();
@@ -39,11 +45,12 @@ export function createAudio(): GameAudio {
     };
     // The menu is heard first, so its bed comes before everything else.
     const [pad, drone, ...others] = RENDER_ORDER;
-    await Promise.all([add(pad), add(drone)]);
+    await Promise.all([add(pad), add(drone), prepareImpulse(RATE, ...HALL), prepareImpulse(RATE, ...ROOM)]);
     const band = async (): Promise<void> => {
       for (const inst of others) await add(inst);
     };
-    await Promise.all([fillBank(bank, () => disposed), band()]);
+    // The engine's noise, or the first launch would stop to make it.
+    await Promise.all([fillBank(bank, () => disposed), band(), prepareNoise('pink', RATE), prepareNoise('brown', RATE)]);
   }
   // Rendering needs no user gesture, so it starts now and is done by the time someone plays.
   if (canRender()) void render().catch((e: unknown) => console.warn('Audio could not be prepared; the game goes on without some sounds.', e));
@@ -79,8 +86,9 @@ export function createAudio(): GameAudio {
       if (ready && music.theme === null) music.play('menu');
       else if (music.theme === 'battle') music.play('menu');
     }
+    // Far enough ahead to play on while the game holds the thread for 0.4 s.
     // Timers of a hidden window fire about once a second, so it writes further ahead.
-    music.schedule(now + (typeof document !== 'undefined' && document.hidden ? 1.6 : 0.35));
+    music.schedule(now + (typeof document !== 'undefined' && document.hidden ? 1.6 : 0.5));
   }
 
   function resume(): void {
@@ -93,7 +101,8 @@ export function createAudio(): GameAudio {
     if (!ctx) {
       if (typeof AudioContext !== 'function' || !canRender()) return;
       try {
-        ctx = new AudioContext({ latencyHint: 'interactive' });
+        // Balanced: a few ms later than the shortest delay, which breaks up on a busy processor.
+      ctx = new AudioContext({ latencyHint: 'balanced', sampleRate: RATE });
       } catch (e) {
         console.warn('No audio output is available.', e);
         return;

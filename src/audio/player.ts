@@ -54,6 +54,9 @@ interface Deck {
   sweep: GainNode;
 }
 
+/** The music's hall: seconds and brightness of its echo. */
+export const HALL = [5.5, 0.32] as const;
+
 export class MusicPlayer {
   intensity = 0;
   theme: Theme | null = null;
@@ -72,7 +75,7 @@ export class MusicPlayer {
 
   constructor(private readonly ctx: BaseAudioContext, private readonly to: AudioNode, private readonly samples: SampleSet) {
     const hall = ctx.createConvolver();
-    hall.buffer = impulse(ctx.sampleRate, 5.5, 0.32);
+    hall.buffer = impulse(ctx.sampleRate, ...HALL);
     // Low notes in a long hall only turn to mud.
     const thin = ctx.createBiquadFilter();
     thin.type = 'highpass';

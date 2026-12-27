@@ -6,6 +6,7 @@ import { Builder, hullMaterial, type Plating } from './materials';
 import { SUN_COLOR, SUN_DIR, SUN_INTENSITY, TEAM_HDR } from './palette';
 import type { Quality } from './quality';
 import type { ShipModel } from './ships';
+import { castShadow } from './shadow';
 import { PREMULTIPLIED } from './vfx/pool';
 import { rng, WORLD } from './worldMap';
 
@@ -16,6 +17,8 @@ const HALF_W = 34;
 const HEIGHT = 27;
 const DEPTH = 62;
 const LOUVRES = 5;
+/** Seconds between two drawings of the shadows in a bay at rest. */
+const SHADOW_EVERY = 0.25;
 
 const SHAFT_FRAG = /* glsl */ `
 precision highp float;
@@ -169,7 +172,10 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   const wallMat = hullMaterial(plating, { fine: false, metalness: 0.3, bump: 0.7 });
   wallMat.map = plating.map.clone(); wallMat.map.repeat.setScalar(3.2);
   wallMat.bumpMap = plating.bump.clone(); wallMat.bumpMap.repeat.setScalar(3.2);
-  wallMat.roughnessMap = null; wallMat.roughness = 0.62;
+  // Plain white, not none: then the walls share the deck's shader.
+  const even = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  even.needsUpdate = true;
+  wallMat.roughnessMap = even; wallMat.roughness = 0.62;
   const deckMat = hullMaterial(plating, { fine: false, metalness: 0.55, roughness: 0.42, bump: 0.25 });
   deckMat.map = wallMat.map; deckMat.bumpMap = wallMat.bumpMap;
   deckMat.roughnessMap = plating.rough.clone(); deckMat.roughnessMap.repeat.setScalar(1.3); deckMat.roughness = 0.62;
@@ -177,7 +183,8 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   const geometries = [b.build(), deck.build(), l.build()];
   const walls = new THREE.Mesh(geometries[0], wallMat);
   const deckMesh = new THREE.Mesh(geometries[1], deckMat);
-  walls.castShadow = walls.receiveShadow = deckMesh.receiveShadow = true;
+  castShadow(walls);
+  walls.receiveShadow = deckMesh.receiveShadow = true;
   bay.add(walls, deckMesh, new THREE.Mesh(geometries[2], lampMat));
 
   // Light: the real sun through the louvres, plus what the deck and lamps throw back.
@@ -189,9 +196,15 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     key.shadow.mapSize.setScalar(2048);
     const c = key.shadow.camera;
     c.left = c.bottom = -52; c.right = c.top = 52; c.near = 1; c.far = 200;
+    // The bay stands still, so its shadows are redrawn only now and then. See update().
+    key.shadow.autoUpdate = false;
+    key.shadow.needsUpdate = true;
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 2.2;
   }
   scene.add(key, key.target);
+  // A dark light and an empty fog, so the bay asks for the same shaders as a match. See POINT_LIGHTS.
+  scene.add(new THREE.DirectionalLight(0xffffff, 0));
+  scene.fog = new THREE.FogExp2(0, 0);
   const lampLight = (x: number, y: number, z: number, i: number, c: number): void => {
     const p = new THREE.PointLight(c, i, 90, 2);
     p.position.set(x, y, z).applyQuaternion(bay.quaternion);
@@ -246,6 +259,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   stand.position.y = 4.4;
   bay.add(stand);
   let time = 0;
+  let shadowAge = 0;
   let swap = 1;
   let opened = false;
   const stage = (s: Showcase): ShipModel => {
@@ -253,7 +267,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     let m = models.get(name);
     if (!m) {
       m = build.ship(s.cls, s.team);
-      m.root.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh && !(x.material as THREE.Material).transparent) x.castShadow = x.receiveShadow = true; });
+      m.root.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh && !(x.material as THREE.Material).transparent) { castShadow(x); x.receiveShadow = true; } });
       m.root.visible = false;
       stand.add(m.root);
       models.set(name, m);
@@ -284,6 +298,12 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       // A new ship is lowered the last metre onto its cradle.
       const e = 1 - (1 - swap) ** 3;
       stand.position.y = 4.4 + (1 - e) * 1.6;
+      // Every frame while a ship comes down; otherwise for what it moves, and a model that arrives late.
+      shadowAge += dt;
+      if (swap < 1 || shadowAge > SHADOW_EVERY) {
+        key.shadow.needsUpdate = true;
+        shadowAge = 0;
+      }
       const len = SHIP_SIZE[showcase.cls].length;
       const c = TEAM_HDR[showcase.team];
       rim.color.setRGB(c.r, c.g, c.b);
@@ -293,7 +313,9 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       shaftMat.uniforms.uTime!.value = time;
       const a = 0.62 + time * 0.055;
       const dist = len * 1.55 + 7 + (1 - e) * 2;
-      camera.position.set(Math.sin(a) * dist, 4.2 + len * 0.13 + 1.3 * Math.sin(time * 0.071), Math.cos(a) * dist).applyQuaternion(bay.quaternion);
+      // A bomber's circle is wider than the bay: slide along the wall, not into it.
+      const side = THREE.MathUtils.clamp(Math.sin(a) * dist, 7 - HALF_W, HALF_W - 7);
+      camera.position.set(side, 4.2 + len * 0.13 + 1.3 * Math.sin(time * 0.071), Math.cos(a) * dist).applyQuaternion(bay.quaternion);
       const target = tmp.set(0, 4.5, 0).applyQuaternion(bay.quaternion);
       camera.up.copy(up);
       camera.lookAt(target);
@@ -303,7 +325,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       for (const g of geometries) g.dispose();
       for (const m of models.values()) m.dispose();
       shaftGeo.dispose(); shaftMat.dispose(); probe?.dispose();
-      wallMat.map?.dispose(); wallMat.bumpMap?.dispose(); deckMat.roughnessMap?.dispose();
+      wallMat.map?.dispose(); wallMat.bumpMap?.dispose(); deckMat.roughnessMap?.dispose(); even.dispose();
       wallMat.dispose(); deckMat.dispose(); lampMat.dispose(); key.dispose();
     },
   };

@@ -63,7 +63,7 @@ export class Debris {
 
   spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, delay: number, life: number, size: number, heat: number, tone: number): void {
     const d = this.pool.data;
-    const o = this.pool.next();
+    const o = this.pool.next(this.time, this.time + delay + life);
     const a = Math.random() * 6.283;
     const u = Math.random() * 2 - 1;
     const s = Math.sqrt(1 - u * u);
@@ -74,7 +74,7 @@ export class Debris {
   }
 
   update(): void {
-    this.pool.flush();
+    this.pool.flush(this.time);
     this.material.uniforms.uTime!.value = this.time;
   }
 

@@ -10,15 +10,19 @@ import { Fleet, type ModelBuilders } from './fleet';
 import { createHangar, type Hangar, type Showcase } from './hangar';
 import { createPlating, type Plating } from './materials';
 import { bakeNoise, NOISE_BAKE } from './noise';
+import { createHealth, type Stage } from './health';
+import { shortenLights } from './lights';
 import { createMoon, MOON_BAKES, type Moon } from './moon';
 import { createFlotsam, type Flotsam } from './flotsam';
 import { FILL_COLOR, FILL_DIR, HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
+import { Pace } from './pace';
+import { createPlainMenu, type PlainMenu } from './plain';
 import { type FrameLook, Post } from './post';
 import { QUALITY, type Quality } from './quality';
 import { buildCapitalModel, buildShipModel, shipModelsSettled, shipModelTextures } from './ships';
 import { createStation, type Station } from './station';
 import { Effects } from './vfx/effects';
-import { advance, type Steps, uploadTextures, warmScene } from './warm';
+import { advance, type Steps, uploadTextures, warmScene, warmFilter } from './warm';
 
 export type { ModelBuilders } from './fleet';
 
@@ -44,6 +48,11 @@ export interface SceneRenderer extends GameRenderer {
 const REAL_MODELS: ModelBuilders = { ship: buildShipModel, capital: buildCapitalModel, ready: shipModelsSettled, textures: shipModelTextures };
 /** Half the side of the shadow box that travels with the camera, metres. */
 const SHADOW_HALF = 720;
+
+/** How long the menu waits for its bay before it shows the ship plainly, ms. */
+const BAY_PATIENCE = 6000;
+/** And how long an empty bay waits for the model files before it takes a code-built ship. */
+const MODEL_PATIENCE = 15000;
 
 /** Leaves a mark in the browser's timeline, so a probe can read where loading time goes. */
 function timed<T>(name: string, run: () => T): T {
@@ -89,6 +98,7 @@ interface World {
 }
 
 export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptions = {}): SceneRenderer {
+  shortenLights();
   const models = options.models ?? REAL_MODELS;
   const gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
   gl.toneMapping = THREE.NoToneMapping;
@@ -119,7 +129,18 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   /** Seconds since the last climb, and how smooth it must run before the next. */
   let steady = Infinity;
   let climbAfter = 25;
-  let average = 16;
+  const pace = new Pace();
+  /** The menu's stand-in, asked for before anything heavy compiles. */
+  let plain: PlainMenu | null = null;
+  /** The bay cannot be drawn on this machine: the stand-in stays. */
+  let broken = false;
+  let menuSince = 0;
+  let bayAt = 0;
+  let plainShown = false;
+  const health = createHealth(gl, canvas);
+  /** Looks at the finished menu: once the bay shows, and again with its ship. */
+  let checking: Generator<void, void> | null = null;
+  const checks = ['menu check, empty bay', 'menu check, with the ship'];
   let lastTick = -1;
   const v = new THREE.Vector3();
   const w = new THREE.Vector3();
@@ -132,22 +153,33 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
    */
   function* assemble(withHangar: boolean): Generator<void, World> {
     const q = QUALITY[quality];
-    const post = new Post(gl, q);
+    const post = new Post(gl, q, health);
     post.setSize(canvas.width, canvas.height);
     // Shared, or its shaders would compile twice.
     const pmrem = new THREE.PMREMGenerator(gl);
     const bakes = [...BACKDROP_BAKES, ...MOON_BAKES, NOISE_BAKE].map((source) => fullscreenMaterial(source, {}));
     const until = function* (work: Promise<unknown>): Generator<void, void> {
       let done = false;
-      void work.then(() => { done = true; });
+      void work.finally(() => { done = true; });
       while (!done && !hurried) yield;
     };
-    yield* until(Promise.all([compileFullscreen(gl, bakes, post.target), post.prepare()]));
+    health.begin('first shaders');
+    // One a frame: on a first launch the driver reads each source before it goes to the background.
+    const compiling: Promise<void>[] = [];
+    for (const m of bakes) {
+      compiling.push(compileFullscreen(gl, [m], post.target));
+      if (!hurried) yield;
+    }
+    compiling.push(post.prepare());
+    yield* until(Promise.all(compiling));
     gl.shadowMap.enabled = q.shadowMap > 0;
     const scene = new THREE.Scene();
     scene.matrixAutoUpdate = false;
     scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
     scene.fog.color.copy(HAZE_COLOR);
+    health.begin('reflection filter');
+    yield* warmFilter(gl, pmrem, () => hurried);
+    health.begin('sky');
     const backdrop = yield* createBackdrop(gl, pmrem, q, () => hurried);
     scene.environment = backdrop.environment;
     scene.environmentIntensity = 0.85;
@@ -155,9 +187,11 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     const plating = timed('plating', () => createPlating());
     yield;
     const noise = timed('noise', () => bakeNoise(gl));
+    health.begin('moon and station');
     // The moon keeps the GPU busy, the station this thread.
     const [moon, station] = yield* together(createMoon(gl, q), createStation(plating));
     yield;
+    health.begin('rocks');
     const asteroids = yield* createAsteroids(moon.detail, q);
     yield;
     for (const m of bakes) m.dispose();
@@ -188,6 +222,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     const made: World = { q, scene, backdrop, moon, station, asteroids, dust, flotsam, sun, fleet, effects, post, plating, noise, hangar: null, warm: null };
     size(made);
     if (withHangar) {
+      health.begin('bay shaders');
       yield;
       const hangar = timed('hangar', () => createHangar(pmrem, plating, noise.texture, backdrop.environment, models, q));
       made.hangar = hangar;
@@ -197,9 +232,17 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       const compiled = [gl.compileAsync(hangar.scene, hangar.camera), gl.compileAsync(sky, hangar.camera, hangar.scene)];
       gl.setRenderTarget(null);
       yield* until(Promise.all(compiled));
+      health.begin('bay light');
       timed('hangar light', () => hangar.light(sky));
       if (hurried) hangar.open();
+      yield;
+      // The first picture of the bay would otherwise wait for all its shaders at once.
+      health.begin('bay first draw');
+      const first = warmScene(gl, hangar.scene, [hangar.scene], () => post.target);
+      while (!hurried && !advance(gl, first)) yield;
+      if (!hurried) yield* post.warm();
     }
+    health.begin('ship models');
     pmrem.dispose();
     made.warm = warmUp(made);
     return made;
@@ -207,8 +250,10 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
 
   /** The showcased ship first, then everything a match can draw. One share of it runs each frame. */
   function* warmUp(x: World): Steps {
-    while (models.ready && !models.ready()) yield 1;
+    const start = performance.now();
+    while (models.ready && !models.ready() && performance.now() - start < MODEL_PATIENCE) yield 1;
     const target = (): THREE.WebGLRenderTarget => x.post.target;
+    health.begin('ship shaders');
     if (x.hangar) {
       const { cls, team } = showcase;
       yield* uploadTextures(gl, models.textures?.(cls, team) ?? []);
@@ -218,6 +263,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       yield* warmScene(gl, x.hangar.scene, [ship], target);
       x.hangar.open();
     }
+    health.begin('match');
     yield* uploadTextures(gl, models.textures?.() ?? []);
     yield* x.fleet.stock();
     yield* warmScene(gl, x.scene, [x.scene], target);
@@ -241,6 +287,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   function warm(x: World): void {
     if (!x.warm || !advance(gl, x.warm)) return;
     x.warm = null;
+    health.begin(null);
     performance.mark('match ready');
   }
 
@@ -250,14 +297,19 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     x.sun.dispose(); x.fleet.dispose(); x.effects.dispose(); x.post.dispose(); x.plating.dispose(); x.noise.dispose();
   }
 
-  function size(x: World): void {
-    const full = Math.min(devicePixelRatioCap, x.q.maxPixelRatio);
-    ratio = full * governor;
+  /** Gives the canvas its size; returns its pixels per CSS pixel. */
+  function fit(): number {
+    const full = Math.min(devicePixelRatioCap, QUALITY[quality].maxPixelRatio);
     // Resizing the canvas blocks for 50 to 130 ms, so the governor only scales the picture
     // behind it: the last post pass stretches that over the canvas.
     const pw = Math.round(cssW * full);
     const ph = Math.round(cssH * full);
     if (canvas.width !== pw || canvas.height !== ph) gl.setSize(pw, ph, false);
+    return full;
+  }
+
+  function size(x: World): void {
+    ratio = fit() * governor;
     x.post.setSize(cssW * ratio, cssH * ratio);
     for (const c of [rig.camera, x.hangar?.camera]) if (c) {
       c.aspect = cssW / cssH;
@@ -270,18 +322,19 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   function govern(dt: number): void {
     // Loading stalls say nothing about how the match will run.
     if (options.fixedResolution || !world || world.warm || dt <= 0) return;
-    // A single stall counts for little, but a machine that is always this slow must still be helped.
-    average += (Math.min(dt, 0.06) * 1000 - average) * 0.05;
+    pace.add(dt);
+    const { average } = pace;
+    const budget = pace.budget((getSettings() as { fpsCap?: number }).fpsCap);
     steady += dt;
-    slow = average > 18.6 ? slow + dt : 0;
-    smooth = average < 17.2 ? smooth + dt : 0;
+    slow = average > budget * 1.115 ? slow + dt : 0;
+    smooth = average < budget * 1.03 ? smooth + dt : 0;
     if (slow > 1.2 && governor > world.q.minScale) {
       governor = Math.max(world.q.minScale, governor - 0.12);
       // Climbed too soon last time: wait longer before the next try, so the picture does not pump.
       climbAfter = steady < 12 ? Math.min(200, climbAfter * 2) : 25;
       performance.mark(`governor ${governor.toFixed(2)} at ${average.toFixed(1)} ms`);
       slow = smooth = 0;
-      average = 16;
+      pace.average = budget;
       size(world);
     } else if (smooth > climbAfter && governor < 1) {
       governor = Math.min(1, governor + 0.12);
@@ -289,6 +342,57 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       performance.mark(`governor ${governor.toFixed(2)} at ${average.toFixed(1)} ms`);
       size(world);
     }
+  }
+
+  const onRestored = (): void => {
+    // The pictures the ships came with are gone from memory by now, so the page starts over.
+    // Not in a match, and once: a driver that keeps failing must not reload for ever.
+    if (menuSince === 0 || sessionStorage.getItem('voidstrike.lost')) return;
+    sessionStorage.setItem('voidstrike.lost', '1');
+    location.reload();
+  };
+  canvas.addEventListener('webglcontextrestored', onRestored);
+
+  /** The bay if it can be shown now. Whatever goes wrong is reported, and leaves the stand-in. */
+  function bay(): World | null {
+    if (broken && !world) return null;
+    try {
+      const x = ready(true, false);
+      if (health.shaders()) broken = true;
+      return x;
+    } catch (e) {
+      health.warn(`the menu scene could not be built: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      building = null;
+      broken = true;
+      return null;
+    }
+  }
+
+  function showPlain(dt: number): void {
+    if (!plainShown) {
+      plainShown = true;
+      health.warn(`plain menu shown because ${broken ? 'the bay cannot be drawn' : 'the bay is late'}: ${health.waiting()}`);
+    }
+    fit();
+    plain!.render(showcase, canvas.width, canvas.height, dt);
+  }
+
+  /** Everything between the lights and the canvas, in the order it is made. */
+  const stages = (): Stage[] => {
+    if (!world?.hangar) return [];
+    const { hangar, backdrop, post } = world;
+    return [{ name: 'sky light', texture: backdrop.environment }, { name: 'bay light', texture: hangar.scene.environment! }, ...post.stages()];
+  };
+
+  function inspect(x: World, now: number): void {
+    if (!bayAt) {
+      bayAt = now;
+      health.note(`menu shown ${((now - menuSince) / 1000).toFixed(1)} s after it was asked for`);
+    }
+    if (!checking && checks.length && (checks.length === 2 ? now - bayAt > 1000 : !x.warm)) {
+      checking = health.inspect(checks.shift()!, stages, () => { broken = true; });
+    }
+    if (checking?.next().done) checking = null;
   }
 
   const stopListening = onSettingsChange((s) => {
@@ -374,6 +478,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     },
     renderMatch(frame: FrameResult, localShipId, dtSec) {
       const x = ready(false, true)!;
+      menuSince = 0;
       govern(dtSec);
       const { state, events } = frame;
       if (state.tick < lastTick - 120) {
@@ -402,14 +507,22 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     },
     renderMenu(choice: { cls: ShipClassId; team: Team }, dtSec) {
       showcase = choice;
-      const x = ready(true, false);
-      if (!x?.hangar) return;
+      const now = performance.now();
+      menuSince ||= now;
+      plain ??= createPlainMenu(gl, models);
+      const x = bay();
+      if (broken || !x?.hangar) {
+        if (x) warm(x);
+        if (broken || now - menuSince > BAY_PATIENCE) showPlain(dtSec);
+        return;
+      }
       govern(dtSec);
       x.hangar.update(showcase, dtSec);
       camera = x.hangar.camera;
       look.speed = look.fade = look.hurt = 0;
       warm(x);
       draw(x, x.hangar.scene, dtSec);
+      inspect(x, now);
     },
     project(p) {
       v.set(p[0], p[1], p[2]).applyMatrix4(camera.matrixWorldInverse);
@@ -417,14 +530,21 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       v.applyMatrix4(camera.projectionMatrix);
       return { x: (v.x * 0.5 + 0.5) * cssW, y: (0.5 - v.y * 0.5) * cssH, behind };
     },
+    diagnostics() {
+      return { ...health.report(), quality, scale: ratio, canvas: [canvas.width, canvas.height], frameMs: pace.average, budgetMs: pace.budget((getSettings() as { fpsCap?: number }).fpsCap), menu: broken ? 'plain, bay broken' : bayAt ? 'bay' : plainShown ? 'plain, bay late' : 'waiting' };
+    },
     resize(width, height, pixelRatio) {
       cssW = Math.max(1, width);
       cssH = Math.max(1, height);
       devicePixelRatioCap = pixelRatio;
+      pace.forget();
       if (world) size(world);
     },
     dispose() {
       stopListening();
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      health.dispose();
+      plain?.dispose();
       if (world) drop(world);
       world = null;
       gl.dispose();

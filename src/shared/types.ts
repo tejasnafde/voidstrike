@@ -310,6 +310,8 @@ export interface GameRenderer {
   /** Project a world point to CSS pixels; behind is true when it is behind the camera. */
   project(world: Vec3): { x: number; y: number; behind: boolean };
   resize(width: number, height: number, pixelRatio: number): void;
+  /** What the graphics driver is and how the picture came out, for a bug report. Plain JSON. */
+  diagnostics?(): Record<string, unknown>;
   dispose(): void;
 }
 

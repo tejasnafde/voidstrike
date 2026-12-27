@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
 import { NOISE } from './glsl';
+import type { Health, Stage } from './health';
 import type { Quality } from './quality';
 
 // HDR scene -> bloom pyramid -> one composite pass (bloom, flare veil, shock
@@ -112,7 +113,8 @@ void main(){
 }`;
 
 /** Packed HDR colour, 4 bytes a pixel instead of 8. Nothing reads the frame's alpha, and the grain hides its steps. */
-const HDR = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } as const;
+let HDR: Pick<THREE.RenderTargetOptions, 'type' | 'format'> = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat };
+let tried = false;
 
 export interface FrameLook {
   time: number;
@@ -136,7 +138,7 @@ export class Post {
   private readonly up = fullscreenMaterial(UP, { uTex: { value: null }, uBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uSpread: { value: 0.72 } });
   private readonly comp: THREE.ShaderMaterial;
 
-  constructor(private readonly gl: THREE.WebGLRenderer, private readonly q: Quality) {
+  constructor(private readonly gl: THREE.WebGLRenderer, private readonly q: Quality, private readonly health: Health) {
     this.comp = fullscreenMaterial(COMPOSITE, {
       uScene: { value: null }, uBloom: { value: null }, uGlare: { value: null }, uTime: { value: 0 }, uAspect: { value: 1 }, uSpeed: { value: 0 },
       uHurt: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uBloomGain: { value: 0.15 },
@@ -149,9 +151,44 @@ export class Post {
     await Promise.all([compileFullscreen(this.gl, [this.down, this.up], this.scene), compileFullscreen(this.gl, [this.comp], null)]);
   }
 
+  /** Draws each pass once, one a step: drivers finish a shader only then. The canvas gets one black pixel. */
+  *warm(): Generator<void, void> {
+    const { gl, levels, ups } = this;
+    const last = levels.length - 1;
+    gl.setRenderTarget(this.scene);
+    gl.clear();
+    this.down.uniforms.uTex!.value = this.scene.texture;
+    blit(gl, this.down, levels[last]!);
+    yield;
+    if (ups.length) {
+      this.up.uniforms.uTex!.value = this.up.uniforms.uBase!.value = levels[last]!.texture;
+      blit(gl, this.up, ups[0]!);
+      yield;
+    }
+    const c = this.comp.uniforms;
+    c.uScene!.value = this.scene.texture;
+    c.uBloom!.value = c.uGlare!.value = levels[last]!.texture;
+    gl.setRenderTarget(null);
+    gl.setScissor(0, 0, 1, 1);
+    gl.setScissorTest(true);
+    blit(gl, this.comp, null);
+    gl.setScissorTest(false);
+    yield;
+  }
+
   /** Where the scene is drawn before the post passes. */
   get target(): THREE.WebGLRenderTarget {
     return this.scene;
+  }
+
+  /** Its targets in the order they are drawn, for the self-check. */
+  stages(): Stage[] {
+    const bloom = (t: THREE.WebGLRenderTarget, name: string): Stage => ({ name, texture: t.texture, target: t, mayBeDark: true });
+    return [
+      { name: 'scene', texture: this.scene.texture, target: this.scene },
+      ...this.levels.map((t, i) => bloom(t, `bloom down ${i}`)),
+      ...this.ups.map((t, i) => bloom(t, `bloom up ${i}`)).reverse(),
+    ];
   }
 
   /** Size of the internal frame, in pixels. */
@@ -162,6 +199,14 @@ export class Post {
     this.free();
     const depth = new THREE.DepthTexture(w, h, THREE.FloatType);
     this.scene = new THREE.WebGLRenderTarget(w, h, { ...HDR, samples: this.q.msaa, depthTexture: depth, resolveDepthBuffer: false });
+    if (!tried) {
+      tried = true;
+      if (!this.health.works(this.scene, 'scene, packed colour')) {
+        HDR = { type: THREE.HalfFloatType, format: THREE.RGBAFormat };
+        this.setSize(0, 0);
+        return this.setSize(width, height);
+      }
+    }
     let lw = w;
     let lh = h;
     for (let i = 0; i < this.q.bloomLevels; i++) {

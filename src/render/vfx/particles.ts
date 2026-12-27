@@ -136,7 +136,7 @@ export class Particles {
     r: number, g: number, b: number, a: number, drag = 0, stretch = 0, spin = 0,
   ): void {
     const d = this.pool.data;
-    const o = this.pool.next();
+    const o = this.pool.next(this.time, this.time + delay + life);
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = this.time + delay;
     d[o + 4] = vx; d[o + 5] = vy; d[o + 6] = vz; d[o + 7] = life;
     d[o + 8] = size0; d[o + 9] = size1; d[o + 10] = Math.random() * 6.283; d[o + 11] = spin;
@@ -145,7 +145,7 @@ export class Particles {
   }
 
   update(camera: THREE.Camera, pixelAngle: number): void {
-    this.pool.flush();
+    this.pool.flush(this.time);
     this.material.uniforms.uTime!.value = this.time;
     this.material.uniforms.uPxAngle!.value = pixelAngle;
     this.sunView.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);

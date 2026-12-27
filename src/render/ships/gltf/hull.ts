@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ZERO } from '../../glsl';
 
 // The baked hull material plus what a texture cannot hold: fine grain for close
 // views, light from the burners inside the nozzles, and battle damage.
@@ -72,6 +73,7 @@ export function grainTexture(): THREE.DataTexture {
 }
 
 export const NOISE = /* glsl */ `
+${ZERO}
 float vh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x) {
   vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -97,7 +99,7 @@ vec3 battleDamage(vec3 color) {
   vec3 p = vHull / uScale;
   float coarse = vnoise(p * 3.1), fine = vnoise(p * 11.0);
   float heat = 0.0;
-  for (int i = 0; i < ${HITS}; i++) {
+  for (int i = 0; i < ${HITS} + uZero; i++) {
     if (uHits[i].w <= 0.0) continue;
     // Hits land one after another as the hull goes.
     float on = smoothstep(0.08 + 0.095 * float(i), 0.2 + 0.095 * float(i), uDamage);
@@ -215,7 +217,7 @@ ${DAMAGE}`,
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-for (int i = 0; i < 4; i++) {
+for (int i = 0; i < 4 + uZero; i++) {
   vec3 d = vHull - uEngines[i].xyz;
   float r = uEngines[i].w;
   float q = length(d.xy) / r;

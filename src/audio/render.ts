@@ -1,7 +1,8 @@
 // Renders recipes to buffers once, off the main thread. A fight has dozens of
 // sounds a second; playing buffers keeps that cheap however rich a recipe is.
 
-import { makeRng, Patch } from './synth';
+import { breathe, runSliced, type Work } from './slices';
+import { makeRng, Patch, STRETCH } from './synth';
 
 export interface RenderJob {
   dur: number;
@@ -26,25 +27,48 @@ let busy = 0;
 const waiting: (() => void)[] = [];
 
 /** Blends what follows the loop point into the start, so the last sample leads into the first. */
-function seamless(raw: AudioBuffer, length: number, extra: number): AudioBuffer {
-  const out = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: raw.sampleRate });
+function* seamless(raw: AudioBuffer, out: AudioBuffer, extra: number): Work {
+  const { length } = out;
   for (let c = 0; c < 2; c++) {
     const from = raw.getChannelData(c);
     const to = out.getChannelData(c);
     to.set(from.subarray(0, length));
     for (let i = 0; i < extra; i++) {
+      if (i % STRETCH === 0) yield;
       // Equal power: detuned voices half a loop apart have nothing in common.
       const a = ((i / extra) * Math.PI) / 2;
       to[i] = from[length + i]! * Math.cos(a) + from[i]! * Math.sin(a);
     }
   }
-  return out;
+}
+
+/** Brings the loudest sample to the job's peak, bending the rest upward if the job is dense. */
+function* level(out: AudioBuffer, job: RenderJob): Work {
+  const sides = [out.getChannelData(0), out.getChannelData(1)];
+  let peak = 0;
+  for (const d of sides) {
+    for (let i = 0; i < d.length; i++) {
+      if (i % STRETCH === 0) yield;
+      peak = Math.max(peak, Math.abs(d[i]!));
+    }
+  }
+  if (peak <= 0) return;
+  const push = job.dense ?? 1;
+  const top = push > 1 ? job.peak / Math.tanh(push) : job.peak;
+  for (const d of sides) {
+    for (let i = 0; i < d.length; i++) {
+      if (i % STRETCH === 0) yield;
+      const x = d[i]! / peak;
+      d[i] = top * (push > 1 ? Math.tanh(push * x) : x);
+    }
+  }
 }
 
 async function render(job: RenderJob, sampleRate: number): Promise<AudioBuffer> {
   if (busy >= LANES) await new Promise<void>((go) => waiting.push(go));
   else busy++;
   try {
+    await breathe();
     const extra = Math.ceil((job.loop ?? 0) * sampleRate);
     const length = Math.ceil(job.dur * sampleRate);
     const ctx = new OfflineAudioContext(2, length + extra, sampleRate);
@@ -63,22 +87,16 @@ async function render(job: RenderJob, sampleRate: number): Promise<AudioBuffer> 
     // Below 30 Hz speakers only waste headroom.
     const clean = shelf('highpass', 30, 0);
     clean.connect(shelf('lowshelf', 170, job.low ?? 0)).connect(shelf('highshelf', 2200, job.high ?? 0)).connect(fade).connect(ctx.destination);
-    job.build(new Patch(ctx, clean, 0, makeRng(job.seed)));
+    const patch = new Patch(ctx, clean, 0, makeRng(job.seed));
+    job.build(patch);
+    await patch.finish();
     const raw = await ctx.startRendering();
-    const out = extra ? seamless(raw, length, extra) : raw;
-    const sides = [out.getChannelData(0), out.getChannelData(1)];
-    let peak = 0;
-    for (const d of sides) for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]!));
-    if (peak > 0) {
-      const push = job.dense ?? 1;
-      const top = push > 1 ? job.peak / Math.tanh(push) : job.peak;
-      for (const d of sides) {
-        for (let i = 0; i < d.length; i++) {
-          const x = d[i]! / peak;
-          d[i] = top * (push > 1 ? Math.tanh(push * x) : x);
-        }
-      }
+    let out = raw;
+    if (extra) {
+      out = new AudioBuffer({ length, numberOfChannels: 2, sampleRate });
+      await runSliced(seamless(raw, out, extra));
     }
+    await runSliced(level(out, job));
     return out;
   } finally {
     // Hand the lane to the next job, or free it.

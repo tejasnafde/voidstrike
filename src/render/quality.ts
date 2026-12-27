@@ -14,6 +14,7 @@ export interface Quality {
   moonFace: number;
   /** Cells along one side of a ground patch. Even. */
   moonGrid: number;
+  /** Blasts that light up their surroundings at once, at most POINT_LIGHTS. */
   lights: number;
   motes: number;
   pebbles: number;

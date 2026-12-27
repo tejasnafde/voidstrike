@@ -105,7 +105,7 @@ export class Ribbons {
     const fresh = s.dx === 0 && s.dy === 0 && s.dz === 0;
     // Tangent at the new end: this segment's direction, eased from the last one.
     const d = this.pool.data;
-    const o = this.pool.next();
+    const o = this.pool.next(this.time, this.time + life);
     d[o] = s.x; d[o + 1] = s.y; d[o + 2] = s.z; d[o + 3] = s.time;
     d[o + 4] = x; d[o + 5] = y; d[o + 6] = z; d[o + 7] = this.time;
     d[o + 8] = fresh ? dx : s.dx; d[o + 9] = fresh ? dy : s.dy; d[o + 10] = fresh ? dz : s.dz; d[o + 11] = s.width;
@@ -116,7 +116,7 @@ export class Ribbons {
   }
 
   update(pixelAngle: number): void {
-    this.pool.flush();
+    this.pool.flush(this.time);
     this.material.uniforms.uTime!.value = this.time;
     this.material.uniforms.uPxAngle!.value = pixelAngle;
   }
