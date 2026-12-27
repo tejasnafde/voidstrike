@@ -8,6 +8,8 @@ import { impulse } from './synth';
 import { VoicePool } from './voices';
 
 export const VOICE_CAP = 36;
+/** The room all effects share: seconds and brightness of its echo. */
+export const ROOM = [3.2, 0.25] as const;
 
 export type Bank = Map<SfxId, AudioBuffer[]>;
 
@@ -80,7 +82,7 @@ export class Mixer {
     this.music = gain(1, this.duck);
     // One shared room for everything out in the world.
     const verb = ctx.createConvolver();
-    verb.buffer = impulse(ctx.sampleRate, 3.2, 0.25);
+    verb.buffer = impulse(ctx.sampleRate, ...ROOM);
     verb.connect(gain(0.5, this.sfx));
     this.space = gain(1, verb);
   }

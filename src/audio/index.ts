@@ -5,14 +5,17 @@ import { CueTracker } from './cues';
 import { Engine, engineParams } from './engine';
 import { renderInstrument, RENDER_ORDER, type SampleSet } from './instruments';
 import { IntensityMeter } from './intensity';
-import { Mixer, type Bank } from './mixer';
-import { MusicPlayer } from './player';
+import { Mixer, ROOM, type Bank } from './mixer';
+import { HALL, MusicPlayer } from './player';
 import { canRender } from './render';
 import type { Instrument } from './score';
 import type { Listener } from './space';
+import { prepareImpulse, prepareNoise } from './synth';
 
 /** Seconds without update() after which the game counts as being in menus. */
 const MATCH_TIMEOUT = 0.6;
+/** What nearly every output runs at. Another rate builds its rooms when the first click opens it. */
+const USUAL_RATE = 48000;
 
 export function createAudio(): GameAudio {
   const bank: Bank = new Map();
@@ -39,11 +42,12 @@ export function createAudio(): GameAudio {
     };
     // The menu is heard first, so its bed comes before everything else.
     const [pad, drone, ...others] = RENDER_ORDER;
-    await Promise.all([add(pad), add(drone)]);
+    await Promise.all([add(pad), add(drone), prepareImpulse(USUAL_RATE, ...HALL), prepareImpulse(USUAL_RATE, ...ROOM)]);
     const band = async (): Promise<void> => {
       for (const inst of others) await add(inst);
     };
-    await Promise.all([fillBank(bank, () => disposed), band()]);
+    // The engine's noise, or the first launch would stop to make it.
+    await Promise.all([fillBank(bank, () => disposed), band(), prepareNoise('pink', USUAL_RATE), prepareNoise('brown', USUAL_RATE)]);
   }
   // Rendering needs no user gesture, so it starts now and is done by the time someone plays.
   if (canRender()) void render().catch((e: unknown) => console.warn('Audio could not be prepared; the game goes on without some sounds.', e));

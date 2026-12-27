@@ -2,6 +2,8 @@
 // saturation, debris grains and generated reverb. A Patch writes one sound into
 // any BaseAudioContext, so the same recipe runs live and offline.
 
+import { runNow, runSliced, type Work } from './slices';
+
 /**
  * Breakpoints as [seconds, value]; segments are exponential unless marked 'lin'.
  * A last value of 0.0001 means "die away": it falls to 2% by that time, then to
@@ -12,15 +14,28 @@ export type Env = readonly (readonly [t: number, v: number, shape?: 'lin'])[];
 export type NoiseColor = 'white' | 'pink' | 'brown';
 
 /** Small seeded generator (mulberry32), so every build of the game sounds the same. */
-export function makeRng(seed: number): () => number {
+export interface Rng {
+  (): number;
+  /** Jumps over the next n numbers. Returns a seed that starts at the first of them. */
+  skip(n: number): number;
+}
+
+export function makeRng(seed: number): Rng {
   let a = seed >>> 0;
-  return () => {
+  const next = (): number => {
     a = (a + 0x6d2b79f5) >>> 0;
     let t = a;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  return Object.assign(next, {
+    skip(n: number) {
+      const from = a;
+      a = (a + Math.imul(0x6d2b79f5, n)) >>> 0;
+      return from;
+    },
+  });
 }
 
 export const hz = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
@@ -48,20 +63,43 @@ function endOf(env: Env): number {
   return diesAway(env) ? end + (end - env[env.length - 2]![0]) * EXTRA : end;
 }
 
-const noiseCache = new Map<string, AudioBuffer>();
+/** Samples a fill writes between two points where it may be interrupted. */
+export const STRETCH = 8192;
+
+/** A buffer and the work that fills it. */
+interface Filling {
+  buffer: AudioBuffer;
+  work: Work;
+}
+
+function filled(f: Filling): AudioBuffer {
+  runNow(f.work);
+  return f.buffer;
+}
+
+const noiseCache = new Map<string, Filling>();
+
+function noiseFilling(color: NoiseColor, sampleRate: number): Filling {
+  const key = `${color}${sampleRate}`;
+  let f = noiseCache.get(key);
+  if (!f) {
+    const buffer = new AudioBuffer({ length: sampleRate * 4, numberOfChannels: 2, sampleRate });
+    noiseCache.set(key, (f = { buffer, work: fillNoise(buffer, color) }));
+  }
+  return f;
+}
 
 /** Four seconds of noise with a fairly equal level for every colour. */
-export function noiseBuffer(color: NoiseColor, sampleRate: number): AudioBuffer {
-  const key = `${color}${sampleRate}`;
-  const cached = noiseCache.get(key);
-  if (cached) return cached;
-  const length = sampleRate * 4;
-  const buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate });
+export const noiseBuffer = (color: NoiseColor, sampleRate: number): AudioBuffer => filled(noiseFilling(color, sampleRate));
+
+function* fillNoise(buffer: AudioBuffer, color: NoiseColor): Work {
+  const { length, sampleRate } = buffer;
   for (let c = 0; c < 2; c++) {
     const rng = makeRng(77 + c * 13 + color.length);
     const out = buffer.getChannelData(c);
     let b0 = 0, b1 = 0, b2 = 0, brown = 0;
     for (let i = 0; i < length; i++) {
+      if (i % STRETCH === 0) yield;
       const w = rng() * 2 - 1;
       if (color === 'white') out[i] = w * 0.6;
       else if (color === 'pink') {
@@ -81,24 +119,35 @@ export function noiseBuffer(color: NoiseColor, sampleRate: number): AudioBuffer 
       out[length - fade + i] = out[length - fade + i]! * (1 - k) + out[i]! * k;
     }
   }
-  noiseCache.set(key, buffer);
-  return buffer;
 }
 
-const irCache = new Map<string, AudioBuffer>();
+const irCache = new Map<string, Filling>();
+
+function impulseFilling(sampleRate: number, seconds: number, brightness: number): Filling {
+  const key = `${sampleRate}:${seconds}:${brightness}`;
+  let f = irCache.get(key);
+  if (!f) {
+    const buffer = new AudioBuffer({ length: Math.ceil(sampleRate * seconds), numberOfChannels: 2, sampleRate });
+    irCache.set(key, (f = { buffer, work: fillImpulse(buffer, seconds, brightness) }));
+  }
+  return f;
+}
 
 /** Stereo impulse response: sparse early reflections, then a tail that gets darker as it decays. */
-export function impulse(sampleRate: number, seconds: number, brightness: number): AudioBuffer {
-  const key = `${sampleRate}:${seconds}:${brightness}`;
-  const cached = irCache.get(key);
-  if (cached) return cached;
-  const length = Math.ceil(sampleRate * seconds);
-  const buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate });
+export const impulse = (sampleRate: number, seconds: number, brightness: number): AudioBuffer => filled(impulseFilling(sampleRate, seconds, brightness));
+
+/** The same ahead of time and in small pieces, so asking for it later costs nothing. */
+export const prepareImpulse = (sampleRate: number, seconds: number, brightness: number): Promise<void> => runSliced(impulseFilling(sampleRate, seconds, brightness).work);
+export const prepareNoise = (color: NoiseColor, sampleRate: number): Promise<void> => runSliced(noiseFilling(color, sampleRate).work);
+
+function* fillImpulse(buffer: AudioBuffer, seconds: number, brightness: number): Work {
+  const { length, sampleRate } = buffer;
   for (let c = 0; c < 2; c++) {
     const rng = makeRng(901 + c * 57 + Math.round(seconds * 10));
     const out = buffer.getChannelData(c);
     let low = 0;
     for (let i = 0; i < length; i++) {
+      if (i % STRETCH === 0) yield;
       const t = i / length;
       const open = brightness * (1 - t) ** 2 + 0.03;
       low += (rng() * 2 - 1 - low) * open;
@@ -111,8 +160,6 @@ export function impulse(sampleRate: number, seconds: number, brightness: number)
       if (at < length) out[at] = out[at]! + (rng() < 0.5 ? -1 : 1) * (1.6 - n * 0.13);
     }
   }
-  irCache.set(key, buffer);
-  return buffer;
 }
 
 const curveCache = new Map<number, Float32Array<ArrayBuffer>>();
@@ -171,13 +218,41 @@ export interface ToneLayer extends Common {
   vibrato?: { rate: number; cents: number };
 }
 
+interface Tick { from: number; ring: number; span: number; amp: number; pan: number; noisy: number; step: number; seed: number }
+
+function* fillGrains(buffer: AudioBuffer, ticks: readonly Tick[]): Work {
+  const rate = buffer.sampleRate;
+  const left = buffer.getChannelData(0);
+  const right = buffer.getChannelData(1);
+  for (const { from, ring, span, amp, pan, noisy, step, seed } of ticks) {
+    yield;
+    const rng = makeRng(seed);
+    for (let i = 0; i < span; i++) {
+      const v = amp * Math.exp(-i / (ring * rate)) * (Math.sin(i * step) * (1 - noisy) + (rng() * 2 - 1) * noisy);
+      left[from + i] = left[from + i]! + v * Math.sqrt(1 - pan);
+      right[from + i] = right[from + i]! + v * Math.sqrt(pan);
+    }
+  }
+}
+
 export class Patch {
+  private readonly pending: (Filling & { node: ConvolverNode | AudioBufferSourceNode })[] = [];
+
   constructor(
     readonly ctx: BaseAudioContext,
     readonly out: AudioNode,
     readonly at: number,
-    readonly rng: () => number,
+    readonly rng: Rng,
   ) {}
+
+  /** Fills what the recipe asked for. The sound is not ready to render before this is done. */
+  async finish(): Promise<void> {
+    for (const { node, buffer, work } of this.pending) {
+      await runSliced(work);
+      // A node may copy its buffer when it gets it, so it must be full by then.
+      node.buffer = buffer;
+    }
+  }
 
   /** Random value around 1, for small differences between variants. */
   vary(amount: number): number {
@@ -212,7 +287,7 @@ export class Patch {
 
   reverb(seconds: number, brightness: number, level: number, to: AudioNode = this.out): AudioNode {
     const c = this.ctx.createConvolver();
-    c.buffer = impulse(this.ctx.sampleRate, seconds, brightness);
+    this.pending.push({ node: c, ...impulseFilling(this.ctx.sampleRate, seconds, brightness) });
     c.connect(this.bus(level, to));
     return c;
   }
@@ -252,7 +327,7 @@ export class Patch {
 
   noise(o: NoiseLayer): void {
     const src = this.ctx.createBufferSource();
-    src.buffer = noiseBuffer(o.color, this.ctx.sampleRate);
+    this.pending.push({ node: src, ...noiseFilling(o.color, this.ctx.sampleRate) });
     src.loop = true;
     src.playbackRate.value = o.rate ?? 1;
     // Amplitude first, filter after: the filter then rings on past the burst like a real body.
@@ -324,9 +399,8 @@ export class Patch {
     const rate = this.ctx.sampleRate;
     const length = Math.ceil(o.dur * rate);
     const buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: rate });
-    const left = buffer.getChannelData(0);
-    const right = buffer.getChannelData(1);
-    for (let n = 0; n < o.count; n++) {
+    // Only the random numbers are drawn now, in the order the recipe counts on.
+    const ticks = Array.from({ length: o.count }, () => {
       const when = this.rng() ** (o.thin ?? 2.2);
       const from = Math.floor(when * length * 0.96);
       const f = o.low * (o.high / o.low) ** this.rng();
@@ -335,15 +409,10 @@ export class Patch {
       const amp = (1 - when) ** 1.2 * this.rng() ** 2.5;
       const pan = this.rng();
       const noisy = 0.3 + this.rng() * 0.6;
-      const step = (2 * Math.PI * f) / rate;
-      for (let i = 0; i < span; i++) {
-        const v = amp * Math.exp(-i / (ring * rate)) * (Math.sin(i * step) * (1 - noisy) + (this.rng() * 2 - 1) * noisy);
-        left[from + i] = left[from + i]! + v * Math.sqrt(1 - pan);
-        right[from + i] = right[from + i]! + v * Math.sqrt(pan);
-      }
-    }
+      return { from, ring, span, amp, pan, noisy, step: (2 * Math.PI * f) / rate, seed: this.rng.skip(span) };
+    });
     const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
+    this.pending.push({ node: src, buffer, work: fillGrains(buffer, ticks) });
     src.connect(this.bus(o.gain, o.to ?? this.out));
     src.start(this.at + (o.t ?? 0));
   }
