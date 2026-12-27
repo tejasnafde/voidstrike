@@ -44,7 +44,7 @@ try {
   });
   const db = (x) => (x ? `${(20 * Math.log10(x)).toFixed(0)} dB` : 'none');
   const most = (k) => rows.reduce((m, r) => (r[k] > m[k] ? r : m));
-  for (const [k, what] of [['control', 'old against old'], ['change', 'old against new']]) console.log(`${what}: ${rows.filter((r) => r[k] === 0).length} of ${rows.length} identical, largest difference ${db(most(k)[k])} below full scale (${most(k).name})`);
+  for (const [k, what] of [['control', 'old against old'], ['change', 'old against new']]) console.log(`${what}: ${rows.filter((r) => r[k] === 0).length} of ${rows.length} identical, largest difference ${db(most(k)[k])} of full scale (${most(k).name})`);
   for (const r of rows.filter((x) => x.change > Math.max(1e-5, x.control * 4))) console.log(r.name, 'control', db(r.control), 'change', db(r.change));
 } finally { await browser?.close(); for (const s of servers) await s.close(); rmSync(cacheDir, { recursive: true, force: true }); }
 process.exit(0);
