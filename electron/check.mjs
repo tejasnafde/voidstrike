@@ -81,7 +81,7 @@ try {
     r.renderMatch = (frame, id, dt) => {
       const s = window.__seen;
       const now = performance.now();
-      s.first ??= { at: now, time: frame.state.time };
+      s.first ??= { at: now, left: frame.state.timeLeft };
       if (last) s.worst = Math.max(s.worst, now - last);
       last = now;
       s.frames++;
@@ -110,14 +110,14 @@ try {
       worst: Math.round(s.worst),
       seconds: (s.now - s.first.at) / 1000,
       keys: Object.keys(s.state),
-      simTime: s.state.time - s.first.time,
+      simTime: Math.round(s.first.left - s.state.timeLeft),
       phase: s.state.phase,
       ships: s.state.ships.length,
       gpu: window.__vs.renderer.gl.getContext().getParameter(window.__vs.renderer.gl.getContext().getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL),
     };
   });
   const fps = match.frames / match.seconds;
-  report('bots match ran 30 s', match.seconds >= 30 && match.ships === 10, `${match.seconds.toFixed(1)} s, ${match.ships} ships, phase ${match.phase}, sim clock ${match.simTime}, ${fps.toFixed(0)} fps, worst frame ${match.worst} ms, ${match.gpu}`);
+  report('bots match ran 30 s', match.seconds >= 30 && match.ships === 10, `${match.seconds.toFixed(1)} s, ${match.ships} ships, phase ${match.phase}, match clock moved ${match.simTime} s, ${fps.toFixed(0)} fps, worst frame ${match.worst} ms, ${match.gpu}`);
   // The code-built stand-ins carry no such names: only the .glb builders set them.
   const real = Object.keys(match.names);
   report('real models in the scene', real.some((n) => /interceptor|fighter|bomber/.test(n)) && real.filter((n) => n.endsWith('capital')).length === 2, JSON.stringify(match.names));
