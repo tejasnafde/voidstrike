@@ -148,12 +148,36 @@ export function padActive(s: PadState): boolean {
   );
 }
 
+export interface PadCandidate {
+  index: number;
+  active: boolean;
+  /** True when the browser reports `mapping === 'standard'`. */
+  standard?: boolean;
+}
+
 /**
- * The most recently used pad. The current pad keeps the seat while it is in use,
- * because some drivers show one physical pad twice and both copies move at once.
+ * The most recently used pad, preferring a standard-mapped pad over a raw one
+ * when both are present (for example when a remapper exposes a virtual Xbox 360
+ * pad alongside the raw HID device and both report every press at once).
+ * Never merges input from two pads.
  */
-export function choosePad(current: number | null, pads: readonly { index: number; active: boolean }[]): number | null {
+export function choosePad(current: number | null, pads: readonly PadCandidate[]): number | null {
+  if (pads.length === 0) return null;
   const mine = pads.find((p) => p.index === current);
+
+  // Active standard pad always wins over an active non-standard pad, even if non-standard was current.
+  if (mine?.active && mine.standard) return mine.index;
+  const activeStd = pads.find((p) => p.active && p.standard);
+  if (activeStd) return activeStd.index;
+
+  // Among equals, keep an active current pad, else first active pad.
   if (mine?.active) return mine.index;
-  return pads.find((p) => p.active)?.index ?? mine?.index ?? pads[0]?.index ?? null;
+  const activeAny = pads.find((p) => p.active);
+  if (activeAny) return activeAny.index;
+
+  // Idle: prefer current if standard, else any standard pad, else current, else first connected.
+  if (mine?.standard) return mine.index;
+  const anyStd = pads.find((p) => p.standard);
+  if (anyStd) return anyStd.index;
+  return mine?.index ?? pads[0]!.index;
 }

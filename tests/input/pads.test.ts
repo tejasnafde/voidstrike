@@ -71,6 +71,31 @@ describe('the current pad', () => {
     expect(choosePad(1, [{ index: 0, active: false }, { index: 1, active: false }])).toBe(1);
     expect(choosePad(1, [{ index: 0, active: false }])).toBe(0);
   });
+
+  test('prefers standard-mapped pads over non-standard pads and falls back cleanly', () => {
+    // Raw only
+    expect(choosePad(null, [{ index: 0, active: true, standard: false }])).toBe(0);
+    // Standard only
+    expect(choosePad(null, [{ index: 1, active: true, standard: true }])).toBe(1);
+    // Both active with raw first -> picks standard
+    expect(choosePad(null, [
+      { index: 0, active: true, standard: false },
+      { index: 1, active: true, standard: true },
+    ])).toBe(1);
+    // Both active with raw as current -> switches away to standard
+    expect(choosePad(0, [
+      { index: 0, active: true, standard: false },
+      { index: 1, active: true, standard: true },
+    ])).toBe(1);
+    // Among two active standard pads -> sticks with current
+    expect(choosePad(2, [
+      { index: 1, active: true, standard: true },
+      { index: 2, active: true, standard: true },
+    ])).toBe(2);
+    // Standard unplugged mid-match -> falls back to raw
+    expect(choosePad(1, [{ index: 0, active: true, standard: false }])).toBe(0);
+    expect(choosePad(1, [{ index: 0, active: false, standard: false }])).toBe(0);
+  });
 });
 
 test('labels follow the letters printed on the pad', () => {
