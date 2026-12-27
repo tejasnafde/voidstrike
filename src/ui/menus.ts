@@ -248,13 +248,13 @@ export class Menus {
 
   private title(): Screen {
     const items = [
-      action('Fly solo', () => this.open('solo'), () => 'You and nine bots. Works offline.'),
-      action('Host a match', () => void this.hostRoom(), () => 'Open a room and send friends the code. Up to ten pilots.'),
-      action('Join a match', () => this.open('join'), () => 'Enter a code from a friend.'),
-      action('Settings', () => this.open('settings'), () => 'Sound, controls and graphics.'),
+      action('Fly solo', () => this.open('solo')),
+      action('Host a match', () => void this.hostRoom()),
+      action('Join a match', () => this.open('join')),
+      action('Settings', () => this.open('settings')),
     ];
     // Only the desktop app can close itself.
-    if (/electron/i.test(navigator.userAgent)) items.push(action('Quit', () => window.close(), () => 'Close Voidstrike.'));
+    if (/electron/i.test(navigator.userAgent)) items.push(action('Quit', () => window.close()));
     const word = (cls: string): HTMLElement => h(`div.${cls}` as 'div', null, h('span', null, 'Void', h('i'), 'strike'));
     const el = h(
       'main.screen', null,
@@ -281,7 +281,7 @@ export class Menus {
     const side = choice('Side', SIDES, () => s.team, (team) => this.set({ team }));
     const ship = shipRow(() => s.cls, () => s.team, (cls) => this.set({ cls }));
     const stats = shipStats(() => s.cls);
-    const go = action('Launch', () => this.launch(), () => 'You start in your flagship\'s hangar.');
+    const go = action('Launch', () => this.launch());
     const items = [mode, side, ship, bots, minutes, limit, go];
     const el = h(
       'main.screen', null, h('h1', null, 'Fly solo'),
@@ -374,8 +374,8 @@ export class Menus {
   private join(): Screen {
     const slots = Array.from({ length: CODE_LENGTH }, () => h('div.slot'));
     const grid = keyGrid(CODE_CHARS, 8, (ch) => this.code.length < CODE_LENGTH && this.setCode(this.code + ch));
-    grid.help = () => 'Six letters and figures. You can type or paste the code too.';
-    const go = action('Join', () => this.joinRoom(), () => `Room ${showCode(this.code)}.`, () => this.code.length < CODE_LENGTH);
+    grid.help = () => 'Type or paste a 6-character code.';
+    const go = action('Join', () => this.joinRoom(), undefined, () => this.code.length < CODE_LENGTH);
     const el = h('main.screen', null, h('h1', null, 'Join a match'), h('div.slots', { role: 'status' }, ...slots), grid.el, h('div.list', { style: 'top:63rem' }, go.el));
     return this.screen(88, el, [grid, go], {
       hints: [HINT_PICK, ['menuBack', 'Delete, or back']],
@@ -461,7 +461,7 @@ export class Menus {
         copied = text;
         this.refresh();
       }, () => undefined);
-    }, () => (copied === this.lobby?.code ? 'Copied. Send it to your friends.' : 'Friends enter this code under Join a match.'));
+    }, () => (copied === this.lobby?.code ? 'Copied.' : ''));
     const side = choice('Side', SIDES.map((o) => ({ ...o, label: o.label.split(' ')[0]! })), () => s.team, (team) => {
       this.lobby?.setSelf({ team });
       this.set({ team });
@@ -485,8 +485,8 @@ export class Menus {
     const start = action('Launch', () => {
       this.shareRules();
       this.lobby?.start({ durationSec: s.minutes * 60, botSkill: s.botSkill, mode: s.mode, killLimit: s.killLimit });
-    }, () => (this.everyoneReady() ? 'Everyone is ready.' : 'Some pilots are not ready. You can launch anyway.'), guest);
-    const ready = action('Ready', () => this.lobby?.setSelf({ ready: !this.me()?.ready }), () => (this.me()?.ready ? 'Waiting for the host to launch.' : 'Tell the host you are set.'), () => !guest());
+    }, () => (this.everyoneReady() ? '' : 'Some pilots are not ready.'), guest);
+    const ready = action('Ready', () => this.lobby?.setSelf({ ready: !this.me()?.ready }), () => (this.me()?.ready ? 'Waiting for the host.' : ''), () => !guest());
     const word = ready.el.querySelector('span')!;
     const briefing = h('p.say', { style: 'top:29rem;width:48rem;font-size:1.7rem' });
     const el = h(
@@ -543,7 +543,6 @@ export class Menus {
     const nameText = h('b');
     const name: Item = {
       el: h('div.row', { onclick: () => this.openName() }, h('span.lab', null, 'Call sign'), nameText),
-      help: () => 'The name other pilots see.',
       accept: () => this.openName(),
       refresh: () => setText(nameText, g().playerName),
     };
@@ -552,13 +551,13 @@ export class Menus {
       volume('Volume', 'masterVolume'),
       volume('Music', 'musicVolume'),
       volume('Effects', 'sfxVolume'),
-      slider('Sensitivity', { min: 0.5, max: 2, step: 0.1, get: () => g().sensitivity, set: (v) => save({ sensitivity: Math.round(v * 10) / 10 }), show: (v) => v.toFixed(1), help: 'How far the ship turns for the same stick or mouse movement.' }),
+      slider('Sensitivity', { min: 0.5, max: 2, step: 0.1, get: () => g().sensitivity, set: (v) => save({ sensitivity: Math.round(v * 10) / 10 }), show: (v) => v.toFixed(1) }),
       choice('Pitch', [{ value: false, label: 'Normal' }, { value: true, label: 'Inverted' }], () => g().invertY, (invertY) => save({ invertY }), () => (g().invertY ? 'Pull back to climb.' : 'Push up to climb.')),
       choice('Rumble', onOff, () => g().rumble, (rumble) => {
         save({ rumble });
         if (rumble) this.deps.input.rumble(0.4, 0.6, 160);
-      }, () => 'Controllers only.'),
-      choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality }), () => 'Lower this first if the game stutters.'),
+      }),
+      choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality })),
       choice('Frame rate limit', [{ value: 0, label: 'Display' }, { value: 60, label: '60' }, { value: 120, label: '120' }, { value: 144, label: '144' }, { value: 240, label: '240' }] as const, () => g().fpsCap, (fpsCap) => save({ fpsCap })),
     ];
     const list = h('ol');
@@ -588,7 +587,7 @@ export class Menus {
     };
     const grid = keyGrid(NAME_CHARS, 10, (ch) => put(nameCase(this.name + ch)));
     grid.el.lastElementChild!.classList.add('space');
-    grid.help = () => `Up to ${NAME_LENGTH} letters. You can type it too.`;
+    grid.help = () => `Type or pick up to ${NAME_LENGTH} characters.`;
     const done = action('Save', () => {
       saveSettings({ playerName: this.name.trim() });
       this.lobby?.setSelf({ name: this.name.trim() });
@@ -622,11 +621,10 @@ export class Menus {
   private pause(): Screen {
     const title = h('h1');
     const items = [
-      action('Resume', () => this.host.resume()),
-      action('Settings', () => this.open('settings'), () => 'Sound, controls and graphics.'),
-      action('Leave match', () => this.host.quitMatch(), () => (this.online ? 'A bot takes your ship.' : 'This match is not saved.')),
+      action('Resume', () => this.host.resume(), () => (this.online ? 'The match is still running.' : '')),
+      action('Settings', () => this.open('settings')),
+      action('Leave match', () => this.host.quitMatch(), () => (this.online ? 'A bot takes your ship.' : '')),
     ];
-    items[0]!.help = () => (this.online ? 'The match is still running.' : 'The match is stopped.');
     const el = h('main.screen', null, title, h('div.list', { style: 'top:45rem' }, ...items.map((i) => i.el)), this.pauseBoard.el);
     return this.screen(66, el, items, {
       back: () => this.host.resume(),
@@ -660,12 +658,12 @@ export class Menus {
       const c = this.lastSetup!;
       this.host.quitMatch(true);
       this.startOffline({ ...c, seed: (Math.random() * 0xffffffff) >>> 0 });
-    }, () => 'Same rules, new match.', () => !!this.lobby || !this.lastSetup);
+    }, undefined, () => !!this.lobby || !this.lastSetup);
     const room = action('Back to lobby', () => {
       this.host.quitMatch(true);
       this.open('lobby');
-    }, () => 'The room stays open.', () => !this.lobby);
-    const leave = action('Leave', () => this.host.quitMatch(), () => 'Return to the title screen.');
+    }, undefined, () => !this.lobby);
+    const leave = action('Leave', () => this.host.quitMatch());
     const el = h(
       'main.screen', null,
       word, why,
@@ -691,7 +689,7 @@ export class Menus {
 
   private lost(): Screen {
     const text = h('p.say', { style: 'top:17rem' });
-    const leave = action('Leave', () => this.host.quitMatch(), () => 'Return to the title screen.');
+    const leave = action('Leave', () => this.host.quitMatch());
     const el = h('main.screen', null, h('h1', null, 'Link lost'), text, h('div.list', { style: 'top:58rem' }, leave.el));
     return this.screen(72, el, [leave], { hints: [HINT_PICK], refresh: () => setText(text, this.lostText) });
   }
