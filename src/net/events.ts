@@ -27,6 +27,7 @@ const TABLE: Table = {
   scrape: { shipId: ID, pos: POS, speed: SPEED },
 };
 const HOT = Object.entries(TABLE).map(([type, fields]) => ({ type, fields: Object.entries(fields) as [string, Codec<unknown>][] }));
+const HOT_BY_TYPE = new Map(HOT.map((h, i) => [h.type, i]));
 const AS_JSON = 255;
 
 /** seq counts batches from 1, so a reader can prove it missed or repeated none. */
@@ -35,13 +36,17 @@ export function writeEvents(o: Writer, seq: number, list: readonly TimedEvent[])
   o.varint(seq);
   o.varint(base);
   o.varint(list.length);
-  for (const { tick, event } of list) {
+  for (let idx = 0; idx < list.length; idx++) {
+    const { tick, event } = list[idx]!;
     o.varint(tick - base);
-    const code = HOT.findIndex((h) => h.type === event.type);
-    const hot = HOT[code];
-    if (hot) {
+    const code = HOT_BY_TYPE.get(event.type);
+    if (code !== undefined) {
+      const hot = HOT[code]!;
       o.u8(code);
-      for (const [key, codec] of hot.fields) codec.write(o, (event as unknown as Record<string, unknown>)[key]);
+      for (let f = 0; f < hot.fields.length; f++) {
+        const [key, codec] = hot.fields[f]!;
+        codec.write(o, (event as unknown as Record<string, unknown>)[key]);
+      }
     } else {
       o.u8(AS_JSON);
       o.text(JSON.stringify(event));

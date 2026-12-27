@@ -55,6 +55,7 @@ export class ClientCore {
   readonly latch = new InputLatch();
 
   private readonly smoother = new Smoother();
+  private readonly predInput = new Map<number, InputCmd>();
   private decoder: SnapshotDecoder;
   private history: WorldState[] = [];
   private pending: InputCmd[] = [];
@@ -125,7 +126,7 @@ export class ClientCore {
 
   update(sec: number, input: InputCmd): FrameResult {
     this.latch.frame(input);
-    this.acc = Math.min(this.acc + sec, 0.25);
+    this.acc = Math.min(this.acc + sec, 4 * TICK_DT);
     let ticked = false;
     while (this.acc >= TICK_DT) {
       this.acc -= TICK_DT;
@@ -139,7 +140,9 @@ export class ClientCore {
       this.send(null, packet(KIND.ping, (o) => o.uint(Math.floor(this.now()) % 2 ** 32, 4)), false);
     }
     const ease = Math.exp(-EASE * sec);
-    this.errPos = [this.errPos[0] * ease, this.errPos[1] * ease, this.errPos[2] * ease];
+    this.errPos[0] *= ease;
+    this.errPos[1] *= ease;
+    this.errPos[2] *= ease;
     this.errRot = nlerp(NO_TURN, this.errRot, ease);
     this.moveClock(sec);
     return { state: this.compose(), events: this.dueEvents() };
@@ -157,7 +160,9 @@ export class ClientCore {
 
   private predict(cmd: InputCmd): SimEvent[] {
     this.smoother.capture(this.sim.state);
-    return this.sim.step(this.localShipId === null ? new Map() : new Map([[this.localShipId, cmd]]));
+    this.predInput.clear();
+    if (this.localShipId !== null) this.predInput.set(this.localShipId, cmd);
+    return this.sim.step(this.predInput);
   }
 
   /** Own shots and rolls are shown the moment the button goes down, so the host's copy is dropped. */

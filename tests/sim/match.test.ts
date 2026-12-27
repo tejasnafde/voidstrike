@@ -157,3 +157,33 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
   console.log(`step with 300 projectiles: median ${median.toFixed(4)} ms, mean ${mean.toFixed(4)} ms`);
   expect(median).toBeLessThan(0.5);
 });
+
+// Recorded from unmodified code before CPU optimization pass (seed 42, 3600 ticks, botSkill 0.6).
+const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
+  fleet: {
+    state: 'ef2ddea19a3d62779e2b21d5e908524fb707a9497a8c7c66aff5e169832133e4',
+    events: 'd01c6887d01f030d2ecc665eecf997ffa077e9fac1c3f5c4ba4d2b3e0a46c7c1',
+  },
+  dogfight: {
+    state: '44e2e8b1fc7edfa62ec6e75bc743b376fb19eb2f36729fa1656bfa2b41f33bd4',
+    events: '0235bcf39ec05439265bf73c421f7bc12bff7c86e7aa72f5ef3264d0a68b3c68',
+  },
+};
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+test.each<GameMode>(['fleet', 'dogfight'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
+  const sim = createSim({ seed: 42, mode, players: [], durationSec: 600, botSkill: 0.6 });
+  const evParts: string[] = [];
+  for (let t = 0; t < 3600; t++) {
+    const evs = sim.step(NO_INPUT);
+    if (evs.length) evParts.push(JSON.stringify(evs));
+  }
+  const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
+  const eventsHash = await sha256Hex(evParts.join(''));
+  expect(stateHash).toBe(BASELINE_HASH[mode].state);
+  expect(eventsHash).toBe(BASELINE_HASH[mode].events);
+});

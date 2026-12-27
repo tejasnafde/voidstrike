@@ -136,8 +136,16 @@ export function readPad(pad: PadLike): PadState {
 
 /** True when a person is touching the pad. The stick limit is far above any drift. */
 export function padActive(s: PadState): boolean {
-  if (Math.hypot(s.lx, s.ly) > 0.4 || Math.hypot(s.rx, s.ry) > 0.4 || s.lt > 0.25 || s.rt > 0.25) return true;
-  return Object.values(s).some((v) => v === true);
+  return (
+    s.lx * s.lx + s.ly * s.ly > 0.16 ||
+    s.rx * s.rx + s.ry * s.ry > 0.16 ||
+    s.lt > 0.25 ||
+    s.rt > 0.25 ||
+    s.south || s.east || s.west || s.north ||
+    s.lb || s.rb || s.l3 || s.r3 ||
+    s.select || s.start ||
+    s.up || s.down || s.left || s.right
+  );
 }
 
 /**

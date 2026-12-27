@@ -144,6 +144,10 @@ const dir: Vec3 = [0, 0, 0];
 const lead: Vec3 = [0, 0, 0];
 const local: Vec3 = [0, 0, 0];
 const tmp: Vec3 = [0, 0, 0];
+const ZERO_VEC: Vec3 = [0, 0, 0];
+const launchAxis: Vec3 = [0, 0, 0];
+const breakOutVec: Vec3 = [0, 0, 0];
+const PROBE_RINGS = [0.35, 0.75, 1.2, 1.9] as const;
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
@@ -242,35 +246,37 @@ function takeCover(ctx: Ctx, ship: ShipState, b: BotBrain, from: Vec3): boolean 
   let route = -1;
   let point = 0;
   let rock = -1;
-  const away = (p: Vec3): number => {
-    // Metres to fly, plus a fine for flying back at the hunter.
-    const d = dist(p, ship.pos);
-    const toward = ((p[0] - ship.pos[0]) * (from[0] - ship.pos[0]) + (p[1] - ship.pos[1]) * (from[1] - ship.pos[1]) + (p[2] - ship.pos[2]) * (from[2] - ship.pos[2])) / Math.max(1, d * dist(from, ship.pos));
-    return d + 900 * Math.max(0, toward) + 500 * rand(ctx.state);
-  };
+  const fromDist = dist(from, ship.pos);
   // Now and then a long dive for the canyons beats the nearest rock.
   const dive = rand(ctx.state) < 0.3 ? 1500 : 0;
-  ROUTES.forEach((r, i) => {
+  for (let i = 0; i < ROUTES.length; i++) {
+    const r = ROUTES[i]!;
     const bold = i < 3 ? dive : 0;
     // Pipes only from their mouths; canyons from anywhere along the rim.
     const step = i >= 3 ? r.length - 1 : 3;
     for (let j = 0; j < r.length; j += step) {
-      const s = away(r[j]!) - 500 - bold;
+      const p = r[j]!;
+      const d = dist(p, ship.pos);
+      const toward = ((p[0] - ship.pos[0]) * (from[0] - ship.pos[0]) + (p[1] - ship.pos[1]) * (from[1] - ship.pos[1]) + (p[2] - ship.pos[2]) * (from[2] - ship.pos[2])) / Math.max(1, d * fromDist);
+      const s = d + 900 * Math.max(0, toward) + 500 * rand(ctx.state) - 500 - bold;
       if (s < best) {
         best = s;
         route = i;
         point = j;
       }
     }
-  });
-  COVER.forEach((c, i) => {
-    const s = away(c.pos);
+  }
+  for (let i = 0; i < COVER.length; i++) {
+    const p = COVER[i]!.pos;
+    const d = dist(p, ship.pos);
+    const toward = ((p[0] - ship.pos[0]) * (from[0] - ship.pos[0]) + (p[1] - ship.pos[1]) * (from[1] - ship.pos[1]) + (p[2] - ship.pos[2]) * (from[2] - ship.pos[2])) / Math.max(1, d * fromDist);
+    const s = d + 900 * Math.max(0, toward) + 500 * rand(ctx.state);
     if (s < best) {
       best = s;
       rock = i;
       route = -1;
     }
-  });
+  }
   if (route >= 0) {
     const r = ROUTES[route]!;
     let step = point < r.length / 2 ? 1 : -1;
@@ -322,16 +328,21 @@ function pursuer(ctx: Ctx, ship: ShipState): ShipState | undefined {
 /** Two ships either side of a wall would circle it for ever: leave by the most open way and come back. */
 function breakOut(ctx: Ctx, ship: ShipState, b: BotBrain): void {
   let best = -1;
-  const out: Vec3 = [0, 0, 0];
+  breakOutVec[0] = breakOutVec[1] = breakOutVec[2] = 0;
   for (let i = 0; i < 14; i++) {
     for (let k = 0; k < 3; k++) tmp[k] = rand(ctx.state) - 0.5 + nose[k]! * 0.25;
     normalize(tmp);
     const free = freePath(ship.pos, tmp[0], tmp[1], tmp[2], 900, 22);
     if (free <= best) continue;
     best = free;
-    for (let k = 0; k < 3; k++) out[k] = tmp[k]!;
+    breakOutVec[0] = tmp[0];
+    breakOutVec[1] = tmp[1];
+    breakOutVec[2] = tmp[2];
   }
-  for (let k = 0; k < 3; k++) b.goal[k] = ship.pos[k]! + out[k]! * Math.max(best, 200);
+  const reach = Math.max(best, 200);
+  b.goal[0] = ship.pos[0] + breakOutVec[0] * reach;
+  b.goal[1] = ship.pos[1] + breakOutVec[1] * reach;
+  b.goal[2] = ship.pos[2] + breakOutVec[2] * reach;
   b.boxed = 0;
   setMode(b, 'extend', lerp(2, 3.4, rand(ctx.state)));
 }
@@ -372,7 +383,7 @@ function skirt(from: Vec3, goal: Vec3, centre: Vec3, radius: number): void {
 /** Stick input that turns the nose to a world direction the way a pilot would: roll, then pull. */
 function steer(ship: ShipState, want: Vec3, cmd: InputCmd): number {
   unrotate(ship.rot, want, local);
-  const av = ship.angVel ?? [0, 0, 0];
+  const av = ship.angVel ?? ZERO_VEC;
   const flat = Math.sqrt(local[0] * local[0] + local[1] * local[1]);
   const off = Math.atan2(flat, -local[2]);
   if (off > 0.45) {
@@ -427,7 +438,8 @@ function probeTerrain(ship: ShipState, b: BotBrain, want: Vec3, reach: number): 
   const bz = want[0] * ay - want[1] * ax;
   let bestScore = -Infinity;
   const best: Vec3 = [0, 0, 0];
-  for (const ring of [0.35, 0.75, 1.2, 1.9]) {
+  for (let rIdx = 0; rIdx < PROBE_RINGS.length; rIdx++) {
+    const ring = PROBE_RINGS[rIdx]!;
     const c = Math.cos(ring);
     const s = Math.sin(ring);
     let open = false;
@@ -456,10 +468,23 @@ function probeTerrain(ship: ShipState, b: BotBrain, want: Vec3, reach: number): 
 // ------------------------------------------------------------------ the pilot
 
 /** One tick of a bot. Writes ship.lockTargetId directly: bots do not need the cycle button. */
-export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain): InputCmd {
+export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd): InputCmd {
   const { state, skill } = ctx;
   const st = SHIP_STATS[ship.cls];
-  const cmd: InputCmd = { ...NEUTRAL, seq: state.tick };
+  const cmd: InputCmd = out ?? { ...NEUTRAL, seq: state.tick };
+  if (out) {
+    cmd.seq = state.tick;
+    cmd.pitch = 0;
+    cmd.yaw = 0;
+    cmd.roll = 0;
+    cmd.throttle = NEUTRAL.throttle;
+    cmd.boost = false;
+    cmd.brake = false;
+    cmd.firePrimary = false;
+    cmd.fireSecondary = false;
+    cmd.evade = 0;
+    cmd.cycleTarget = false;
+  }
   forward(ship.rot, nose);
 
   b.modeLeft -= DT;
@@ -494,7 +519,10 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain): InputCmd {
   switch (b.mode) {
     case 'launch': {
       const cap = CAPITALS[ship.team];
-      rotate(cap.rot, [cap.launchSide, 0, 0], dir);
+      launchAxis[0] = cap.launchSide;
+      launchAxis[1] = 0;
+      launchAxis[2] = 0;
+      rotate(cap.rot, launchAxis, dir);
       const rel = (ship.pos[0] - cap.pos[0]) * dir[0] + (ship.pos[1] - cap.pos[1]) * dir[1] + (ship.pos[2] - cap.pos[2]) * dir[2];
       if (rel > 230) setMode(b, b.target >= 100 ? 'strike' : 'hunt', 0);
       throttle = 1;

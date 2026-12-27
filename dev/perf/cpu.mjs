@@ -104,7 +104,8 @@ function summarizeProfile(profile, distRoot, framesInWindow) {
 
   for (let k = 0; k < profile.samples.length; k++) {
     const id = profile.samples[k];
-    const dt = profile.timeDeltas[k] ?? 0;
+    // V8 CPUProfile timeDeltas[k] is the interval BEFORE samples[k], so samples[k] owns timeDeltas[k + 1].
+    const dt = profile.timeDeltas[k + 1] ?? 0;
     totalUs += dt;
     const node = byId.get(id);
     const cf = node.callFrame;
@@ -257,10 +258,22 @@ try {
   if (!launchBtn) throw new Error('Launch button not found on Fly Solo screen');
 
   // Start GC tracing before match launch (only v8.gc category so memory stays tiny).
+  // Filter to top-level main-thread GC pauses (avoiding nested sub-phases and background worker threads).
+  const TOP_GC = new Set([
+    'V8.GC_SCAVENGER',
+    'V8.GC_MARK_COMPACTOR',
+    'V8.GC_MC_INCREMENTAL',
+    'V8.GC_MC_INCREMENTAL_START',
+    'V8.GC_MC_INCREMENTAL_FINALIZE',
+    'V8.GC_MC_INCREMENTAL_EXTERNAL_PROLOGUE',
+    'V8.GC_MC_INCREMENTAL_EXTERNAL_EPILOGUE',
+    'MajorGC',
+    'MinorGC',
+  ]);
   const gcEvents = [];
   cdp.on('Tracing.dataCollected', ({ value }) => {
     for (const ev of value) {
-      if (ev.ph === 'X' && ev.dur > 0 && /GC|Scavenge|Mark|Sweep/i.test(ev.name)) {
+      if (ev.ph === 'X' && ev.dur > 0 && TOP_GC.has(ev.name)) {
         gcEvents.push({ name: ev.name, durMs: +(ev.dur / 1000).toFixed(3), ts: ev.ts });
       }
     }

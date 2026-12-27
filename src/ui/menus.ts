@@ -36,6 +36,7 @@ export const nameCase = (s: string): string => s.replace(/[A-Za-z]+/g, (w) => w[
 
 const HINT_PICK: [BindingAction, string] = ['menuAccept', 'Select'];
 const HINT_BACK: [BindingAction, string] = ['menuBack', 'Back'];
+const DIRS: readonly Dir[] = ['up', 'down', 'left', 'right'];
 
 export interface MenuHost {
   resume(): void;
@@ -163,7 +164,10 @@ export class Menus {
       }
       return;
     }
-    for (const d of ['up', 'down', 'left', 'right'] as const) if (nav[d]) return this.move(d);
+    for (let i = 0; i < DIRS.length; i++) {
+      const d = DIRS[i]!;
+      if (nav[d]) return this.move(d);
+    }
     if (nav.accept || (nav.pause && this.current === 'title')) this.press();
   }
 

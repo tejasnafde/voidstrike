@@ -26,6 +26,7 @@ const fwd: Vec3 = [0, 0, 0];
 const aim: Vec3 = [0, 0, 0];
 const toT: Vec3 = [0, 0, 0];
 const muzzle: Vec3 = [0, 0, 0];
+const aimErr: Vec3 = [0, 0, 0];
 
 // ------------------------------------------------------------------- damage
 
@@ -198,7 +199,10 @@ export function stepWeapons(ctx: Ctx, ship: ShipState, cmd: InputCmd): void {
     ship.spawnProtect = 0;
     ship.missileCooldown = 0.7;
     ship.lockProgress = 0.3;
-    rotate(ship.rot, [0, -2.5, -st.length / 2], muzzle);
+    muzzle[0] = 0;
+    muzzle[1] = -2.5;
+    muzzle[2] = -st.length / 2;
+    rotate(ship.rot, muzzle, muzzle);
     for (let i = 0; i < 3; i++) muzzle[i]! += ship.pos[i]!;
     addProjectile(ctx, 'missile', ship.id, ship.team, muzzle, fwd, MISSILE.speed, MISSILE.life, st.missileDamage, st.capitalDamage, ship.lockTargetId);
   }
@@ -233,8 +237,11 @@ function fireLaser(ctx: Ctx, ship: ShipState): void {
   }
   const [ex, ey] = ctx.aimError(ship.id);
   if (ex !== 0 || ey !== 0) {
-    const e = rotate(ship.rot, [ex, ey, 0], [0, 0, 0]);
-    for (let i = 0; i < 3; i++) aim[i]! += e[i]!;
+    aimErr[0] = ex;
+    aimErr[1] = ey;
+    aimErr[2] = 0;
+    rotate(ship.rot, aimErr, aimErr);
+    for (let i = 0; i < 3; i++) aim[i]! += aimErr[i]!;
   }
   normalize(aim);
   for (let i = 0; i < 3; i++) aim[i] = aim[i]! * range - muzzle[i]!;
@@ -478,7 +485,15 @@ export function stepProjectiles(ctx: Ctx): void {
     const damage = p.damage ?? 0;
     if (blocked) {
       const capId = p.kind === 'flak' ? -1 : capitalAt(at[0], at[1], at[2]);
-      const hull = state.capitals.find((c) => c.id === capId);
+      let hull: CapitalState | undefined;
+      if (capId >= 0) {
+        for (let ci = 0; ci < state.capitals.length; ci++) {
+          if (state.capitals[ci]!.id === capId) {
+            hull = state.capitals[ci];
+            break;
+          }
+        }
+      }
       if (hull && hull.team !== p.team) damageCapital(ctx, hull, damage * (p.capitalDamage ?? 1), p.ownerId, at);
       else ctx.events.push({ type: 'impact', kind: p.kind, pos: [...at] });
       if (p.kind !== 'laser') burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, undefined);

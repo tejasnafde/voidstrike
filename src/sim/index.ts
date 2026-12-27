@@ -15,6 +15,8 @@ const LAUNCH_SPEED = 150;
 /** Class of the bot in each seat of a team. */
 const BOT_CLASSES: readonly ShipClassId[] = ['fighter', 'interceptor', 'bomber', 'interceptor', 'fighter'];
 const NO_ERROR = [0, 0] as const;
+const colN: Vec3 = [0, 0, 0];
+const colBack: Vec3 = [0, 0, 0];
 
 type Brains = (BotBrain | null)[];
 
@@ -35,21 +37,20 @@ function copy<T>(v: T): T {
 
 const unit = (v: number): number => (Number.isFinite(v) ? clamp(v, -1, 1) : 0);
 
-/** Inputs arrive from other machines: keep them in range. */
-function clean(c: InputCmd): InputCmd {
-  return {
-    seq: c.seq,
-    pitch: unit(c.pitch),
-    yaw: unit(c.yaw),
-    roll: unit(c.roll),
-    throttle: Math.max(0, unit(c.throttle)),
-    boost: !!c.boost,
-    brake: !!c.brake,
-    firePrimary: !!c.firePrimary,
-    fireSecondary: !!c.fireSecondary,
-    evade: c.evade > 0 ? 1 : c.evade < 0 ? -1 : 0,
-    cycleTarget: !!c.cycleTarget,
-  };
+/** Inputs arrive from other machines: keep them in range, writing into `out` when provided. */
+function cleanInto(c: InputCmd, out: InputCmd): InputCmd {
+  out.seq = c.seq;
+  out.pitch = unit(c.pitch);
+  out.yaw = unit(c.yaw);
+  out.roll = unit(c.roll);
+  out.throttle = Math.max(0, unit(c.throttle));
+  out.boost = !!c.boost;
+  out.brake = !!c.brake;
+  out.firePrimary = !!c.firePrimary;
+  out.fireSecondary = !!c.fireSecondary;
+  out.evade = c.evade > 0 ? 1 : c.evade < 0 ? -1 : 0;
+  out.cycleTarget = !!c.cycleTarget;
+  return out;
 }
 
 export function createSim(config: MatchConfig): Sim {
@@ -118,6 +119,13 @@ export function createSim(config: MatchConfig): Sim {
   for (const s of state.ships) launch(ctx, s, 0);
   ctx.events = [];
 
+  // Two ping-pong InputCmd slots per ship so step() allocates zero command objects
+  // while stepFlight/stepWeapons still see the previous tick's s.lastInput untouched.
+  const shipCount = TEAM_SIZE * 2;
+  const cmdA: InputCmd[] = Array.from({ length: shipCount }, () => ({ ...NEUTRAL }));
+  const cmdB: InputCmd[] = Array.from({ length: shipCount }, () => ({ ...NEUTRAL }));
+  const stepCmds: InputCmd[] = new Array(shipCount);
+
   function setPhase(phase: WorldState['phase'], seconds: number): void {
     state.phase = phase;
     state.timeLeft = seconds;
@@ -139,8 +147,9 @@ export function createSim(config: MatchConfig): Sim {
     if (state.phase !== 'battle') return;
     const [a, b] = state.score;
     if (mode === 'fleet') {
-      const lost = state.capitals.map((c) => !c.alive);
-      if (lost[0] || lost[1]) return end(lost[0] && lost[1] ? null : lost[0] ? 1 : 0);
+      const lost0 = !state.capitals[0]!.alive;
+      const lost1 = !state.capitals[1]!.alive;
+      if (lost0 || lost1) return end(lost0 && lost1 ? null : lost0 ? 1 : 0);
     } else if (Math.max(a, b) >= ctx.killLimit) {
       return end(a === b ? null : a > b ? 0 : 1);
     }
@@ -148,8 +157,8 @@ export function createSim(config: MatchConfig): Sim {
   }
 
   function collideShips(): void {
-    const n: Vec3 = [0, 0, 0];
-    const back: Vec3 = [0, 0, 0];
+    const n = colN;
+    const back = colBack;
     for (let i = 0; i < state.ships.length; i++) {
       const a = state.ships[i]!;
       if (!a.alive) continue;
@@ -159,7 +168,9 @@ export function createSim(config: MatchConfig): Sim {
         const d = dist(a.pos, b.pos);
         const gap = d - SHIP_STATS[a.cls].radius - SHIP_STATS[b.cls].radius;
         if (gap >= 0) continue;
-        for (let k = 0; k < 3; k++) n[k] = a.pos[k]! - b.pos[k]!;
+        n[0] = a.pos[0] - b.pos[0];
+        n[1] = a.pos[1] - b.pos[1];
+        n[2] = a.pos[2] - b.pos[2];
         if (d < 0.01) n[1] = 1;
         normalize(n);
         for (let k = 0; k < 3; k++) {
@@ -188,29 +199,35 @@ export function createSim(config: MatchConfig): Sim {
 
     if (state.phase === 'warmup') {
       // Clamped in the hangar. Buttons still register, so a held one is not a fresh press at launch.
-      for (const s of state.ships) {
+      for (let i = 0; i < state.ships.length; i++) {
+        const s = state.ships[i]!;
         const given = s.pilotId !== null ? inputs.get(s.id) : undefined;
-        if (given) s.lastInput = clean(given);
+        if (given) {
+          const slot = s.lastInput === cmdA[s.id] ? cmdB[s.id]! : cmdA[s.id]!;
+          s.lastInput = cleanInto(given, slot);
+        }
       }
       return ctx.events;
     }
 
     const minds = brains();
     // Bots decide from the same picture before anyone moves.
-    const cmds: InputCmd[] = [];
-    for (const s of state.ships) {
+    for (let i = 0; i < state.ships.length; i++) {
+      const s = state.ships[i]!;
+      const slot = s.lastInput === cmdA[s.id] ? cmdB[s.id]! : cmdA[s.id]!;
       let cmd: InputCmd | undefined;
       if (s.pilotId === null) {
-        if (s.alive) cmd = thinkBot(ctx, s, (minds[s.id] ??= newBrain(ctx, s)));
+        if (s.alive) cmd = thinkBot(ctx, s, (minds[s.id] ??= newBrain(ctx, s)), slot);
       } else {
         const given = inputs.get(s.id);
-        if (given) cmd = clean(given);
+        if (given) cmd = cleanInto(given, slot);
       }
-      cmds.push(cmd ?? s.lastInput ?? { ...NEUTRAL });
+      stepCmds[s.id] = cmd ?? s.lastInput ?? cleanInto(NEUTRAL, slot);
     }
 
-    for (const s of state.ships) {
-      const cmd = cmds[s.id]!;
+    for (let i = 0; i < state.ships.length; i++) {
+      const s = state.ships[i]!;
+      const cmd = stepCmds[s.id]!;
       if (!s.alive) {
         s.lastInput = cmd;
         s.respawnIn = Math.max(0, s.respawnIn - TICK_DT);

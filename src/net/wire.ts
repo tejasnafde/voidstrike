@@ -3,10 +3,17 @@ import type { InputCmd, Quat, ShipClassId, Vec3 } from '../shared/types';
 // Byte-level building blocks. A Codec turns one value into bytes and back; the
 // snapshot and event tables are lists of them.
 
+const TEXT_ENC = new TextEncoder();
+const TEXT_DEC = new TextDecoder();
+
 export class Writer {
   private buf = new Uint8Array(2048);
   private view = new DataView(this.buf.buffer);
   private at = 0;
+
+  reset(): void {
+    this.at = 0;
+  }
 
   private room(n: number): number {
     const at = this.at;
@@ -27,7 +34,11 @@ export class Writer {
   /** Little-endian unsigned integer of 1 to 4 bytes. */
   uint(v: number, bytes: number): void {
     const at = this.room(bytes);
-    for (let i = 0; i < bytes; i++) this.buf[at + i] = Math.floor(v / 2 ** (8 * i)) & 255;
+    let x = v >>> 0;
+    for (let i = 0; i < bytes; i++) {
+      this.buf[at + i] = x & 255;
+      x >>>= 8;
+    }
   }
   f32(v: number): void {
     const at = this.room(4);
@@ -36,13 +47,13 @@ export class Writer {
   /** Unsigned integer, 7 bits per byte: small numbers stay small. */
   varint(v: number): void {
     while (v >= 128) {
-      this.u8((v % 128) | 128);
+      this.u8((v & 127) | 128);
       v = Math.floor(v / 128);
     }
     this.u8(v);
   }
   text(s: string): void {
-    const bytes = new TextEncoder().encode(s);
+    const bytes = TEXT_ENC.encode(s);
     this.varint(bytes.length);
     const at = this.room(bytes.length);
     this.buf.set(bytes, at);
@@ -70,26 +81,30 @@ export class Reader {
   }
   uint(bytes: number): number {
     const at = this.take(bytes);
-    let v = 0;
-    for (let i = 0; i < bytes; i++) v += this.buf[at + i]! * 2 ** (8 * i);
-    return v;
+    const b = this.buf;
+    if (bytes === 1) return b[at]!;
+    if (bytes === 2) return b[at]! | (b[at + 1]! << 8);
+    if (bytes === 3) return b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16);
+    return (b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16) | (b[at + 3]! << 24)) >>> 0;
   }
   f32(): number {
     return this.view.getFloat32(this.take(4), true);
   }
   varint(): number {
     let v = 0;
+    let mul = 1;
     for (let shift = 0; shift < 49; shift += 7) {
       const b = this.u8();
-      v += (b & 127) * 2 ** shift;
+      v += (b & 127) * mul;
       if (b < 128) return v;
+      mul *= 128;
     }
     throw new RangeError('bad varint');
   }
   text(): string {
     const n = this.varint();
     const at = this.take(n);
-    return new TextDecoder().decode(this.buf.subarray(at, at + n));
+    return TEXT_DEC.decode(this.buf.subarray(at, at + n));
   }
 }
 
@@ -146,6 +161,11 @@ export const POINTS: Codec<number> = {
   write: (o, v) => o.uint(clamp(v > 0 ? Math.max(1, Math.round(v * 100)) : 0, 0, 0xffffff), 3),
   read: (i) => i.uint(3) / 100,
 };
+/** Fighter hull/shield points in hundredths (0..655.35) in 2 bytes. */
+export const SHIP_POINTS: Codec<number> = {
+  write: (o, v) => o.uint(clamp(v > 0 ? Math.max(1, Math.round(v * 100)) : 0, 0, 0xffff), 2),
+  read: (i) => i.uint(2) / 100,
+};
 /** World position: 1 mm steps out to 8.3 km. */
 export const POS = vec(sfixed(3, 1000));
 /** Ship and missile speed, up to 819 m/s per axis. */
@@ -170,16 +190,19 @@ export const ROT: Codec<Quat> = {
     o.uint(Math.floor(bits / 2 ** 24), 3);
   },
   read(i) {
-    let bits = i.uint(3);
-    bits += i.uint(3) * 2 ** 24;
-    const part: number[] = [];
-    for (let k = 0; k < 3; k++) {
-      part.unshift(((bits % 32768) / 32767 - 0.5) * Math.SQRT2);
-      bits = Math.floor(bits / 32768);
-    }
-    const [a, b, c] = part as Vec3;
-    part.splice(bits & 3, 0, Math.sqrt(Math.max(0, 1 - a * a - b * b - c * c)));
-    return part as Quat;
+    let bits = i.uint(3) + i.uint(3) * 16777216;
+    const c = ((bits % 32768) / 32767 - 0.5) * Math.SQRT2;
+    bits = Math.floor(bits / 32768);
+    const b = ((bits % 32768) / 32767 - 0.5) * Math.SQRT2;
+    bits = Math.floor(bits / 32768);
+    const a = ((bits % 32768) / 32767 - 0.5) * Math.SQRT2;
+    bits = Math.floor(bits / 32768);
+    const big = bits & 3;
+    const d = Math.sqrt(Math.max(0, 1 - a * a - b * b - c * c));
+    if (big === 0) return [d, a, b, c];
+    if (big === 1) return [a, d, b, c];
+    if (big === 2) return [a, b, d, c];
+    return [a, b, c, d];
   },
 };
 
@@ -227,7 +250,19 @@ export const INPUT: Codec<InputCmd> = {
 
 /** The input exactly as the host will read it, so prediction flies on the same numbers. */
 export function asSent(cmd: InputCmd): InputCmd {
-  const o = new Writer();
-  INPUT.write(o, cmd);
-  return INPUT.read(new Reader(o.done()));
+  const qAxis = (v: number): number => clamp(Math.round(v * 32767), -32767, 32767) / 32767;
+  const qUnit = (v: number): number => clamp(Math.round(v * 65535), 0, 65535) / 65535;
+  return {
+    seq: Math.max(0, Math.floor(cmd.seq)),
+    pitch: qAxis(cmd.pitch),
+    yaw: qAxis(cmd.yaw),
+    roll: qAxis(cmd.roll),
+    throttle: qUnit(cmd.throttle),
+    boost: !!cmd.boost,
+    brake: !!cmd.brake,
+    firePrimary: !!cmd.firePrimary,
+    fireSecondary: !!cmd.fireSecondary,
+    evade: cmd.evade === 1 ? 1 : cmd.evade === -1 ? -1 : 0,
+    cycleTarget: !!cmd.cycleTarget,
+  };
 }

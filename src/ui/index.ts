@@ -16,10 +16,10 @@ export interface UIHandle extends GameUI {
 }
 
 export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
-  void loadFonts();
   const style = installStyle();
   const el = h('div', { id: 'vs' });
   const hud = new Hud(deps.project, deps.input);
+  void loadFonts().then(() => hud.onFontsReady());
   const held = h('div.held');
   const heldBoard = createBoard();
   held.append(heldBoard.el);
@@ -31,6 +31,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
   let last: FrameResult | null = null;
   let verdict = 0;
   let boardAge = 1;
+  let boardShown = false;
 
   const menus = new Menus(el, deps, {
     resume: () => menus.open(null),
@@ -72,7 +73,9 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
       menus.open(null);
     }
     last = frame;
-    const me = state.ships.find((s) => s.id === session.localShipId);
+    const localId = session.localShipId;
+    const direct = localId !== null && localId >= 0 ? state.ships[localId] : undefined;
+    const me = direct && direct.id === localId ? direct : state.ships.find((s) => s.id === localId);
     hud.take(frame.events, state, me);
 
     if (session.notice?.fatal && menus.current !== 'lost' && menus.current !== 'end') {
@@ -89,7 +92,10 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     }
 
     const board = !!nav.scoreboard && menus.current === null;
-    held.classList.toggle('show', board);
+    if (board !== boardShown) {
+      boardShown = board;
+      held.classList.toggle('show', board);
+    }
     boardAge += dt;
     if (board && boardAge > 0.25) {
       heldBoard.showScore(state, session.localShipId);
@@ -111,7 +117,10 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     update(frame, session, dt) {
       const nav = deps.input.pollMenu();
       if (frame && session) return inMatch(frame, session, dt, nav);
-      held.classList.remove('show');
+      if (boardShown) {
+        boardShown = false;
+        held.classList.remove('show');
+      }
       menus.update(nav);
       flightMode();
     },

@@ -35,16 +35,18 @@ html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
 /* ---- the plate */
 #vs .plate {
   position: absolute; top: 0; left: 0; width: 200rem; height: 100%;
-  transform: translateX(calc(var(--reach) * 1rem - 200rem)); transition: transform .42s var(--go);
+  transform: translateX(calc(var(--reach) * 1rem - 200rem));
+  visibility: visible;
+  transition: transform .42s var(--go), visibility 0s;
 }
 #vs .plate i { position: absolute; inset: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 100vh * var(--slant)) 100%, 0 100%); transition: background-color .3s; }
 #vs .plate .trim { background: var(--sig); transform: translateX(2.1rem); }
 #vs .plate .gap { background: #07090a; transform: translateX(1.1rem); }
 #vs .plate .face { background: var(--plate); }
-#vs.closed .plate { transform: translateX(-206rem); }
+#vs.closed .plate { transform: translateX(-206rem); visibility: hidden; transition: transform .42s var(--go), visibility 0s linear .42s; }
 
 /* ---- screens */
-#vs .screen { position: absolute; inset: 0; padding: 0 0 0 8rem; color: var(--ink); visibility: hidden; }
+#vs .screen { position: absolute; inset: 0; padding: 0 0 0 8rem; color: var(--ink); visibility: hidden; contain: layout style; }
 #vs .screen.show { visibility: visible; }
 #vs .screen > *, #vs .board .slab { pointer-events: none; }
 #vs .screen.show .live, #vs .screen.show button, #vs .screen.show .row { pointer-events: auto; }
@@ -190,7 +192,7 @@ html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
 #vs .card li .cap.round:has(svg) { width: 2.4rem; }
 
 /* ---- over the match */
-#vs canvas.hud { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .2s; }
+#vs canvas.hud { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .2s; contain: strict; }
 #vs.menu canvas.hud { opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) {

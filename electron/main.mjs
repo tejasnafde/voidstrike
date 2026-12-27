@@ -20,6 +20,8 @@ app.commandLine.appendSwitch('force_high_performance_gpu');
 // A covered window keeps its frames, or the game would take the pause for a slow
 // GPU and lower its resolution, and a match host would stall everyone else.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+// Prevent accidental laptop trackpad pinch-zoom from creating compositor zoom layers.
+app.commandLine.appendSwitch('disable-pinch');
 
 // A file:// page may not fetch its own models. This scheme acts like a web origin.
 protocol.registerSchemesAsPrivileged([
@@ -70,9 +72,13 @@ async function serve(request) {
   if (url.host !== 'game' || !file.startsWith(dist + path.sep)) return new Response('Not found', { status: 404 });
   try {
     const body = await readFile(file);
+    // Vite hashes everything under /assets/, so Chromium can safely reuse both HTTP
+    // and V8 bytecode caches across launches while index.html always revalidates.
+    const cache = url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
     return new Response(body, {
       headers: {
         'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+        'Cache-Control': cache,
         'Content-Security-Policy': CSP,
         'X-Content-Type-Options': 'nosniff',
       },
@@ -131,10 +137,14 @@ function createWindow() {
       webviewTag: false,
       spellcheck: false,
       backgroundThrottling: false,
+      // Generate V8 bytecode cache on the first launch (keeping lazy parsing) so
+      // subsequent launches skip parsing/compiling the game chunks.
+      v8CacheOptions: 'bypassHeatCheck',
       devTools: !app.isPackaged,
     },
   });
   const page = win.webContents;
+  void page.setVisualZoomLevelLimits(1, 1);
 
   page.setWindowOpenHandler(() => ({ action: 'deny' }));
   for (const type of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {

@@ -31,11 +31,13 @@ export type Control =
   // Match, client to the peer it expects to be the new host
   | { t: 'rejoin' };
 
+const SCRATCH_WRITER = new Writer();
+
 export const packet = (kind: number, body: (o: Writer) => void): Uint8Array<ArrayBuffer> => {
-  const o = new Writer();
-  o.u8(kind);
-  body(o);
-  return o.done();
+  SCRATCH_WRITER.reset();
+  SCRATCH_WRITER.u8(kind);
+  body(SCRATCH_WRITER);
+  return SCRATCH_WRITER.done();
 };
 
 export const control = (msg: Control): Uint8Array<ArrayBuffer> => packet(KIND.control, (o) => o.text(JSON.stringify(msg)));

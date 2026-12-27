@@ -37,7 +37,7 @@ function matchOf(config: MatchConfig): { mode: GameMode; killLimit?: number } {
 
 export function createOfflineSession(config: MatchConfig, deps: Pick<SessionDeps, 'createSim'>): GameSession {
   const sim = deps.createSim(config);
-  const host = new HostCore(sim, sim.snapshot(), new Map(), config.players[0]?.pilotId ?? '', noNetwork);
+  const host = new HostCore(sim, null, new Map(), config.players[0]?.pilotId ?? '', noNetwork);
   return {
     role: 'offline',
     match: matchOf(config),
@@ -246,7 +246,7 @@ export class MatchSession implements GameSession, TransportListener {
     if (stage.name !== 'host' || stage.gather || now - this.lastRun < (this.hidden ? 1 : HIDDEN_AFTER_MS)) return;
     if (!this.hidden) stage.core.latch.release();
     this.hidden = true;
-    stage.core.advance((now - this.lastRun) / 1000);
+    stage.core.advance((now - this.lastRun) / 1000, 0.25);
     this.lastRun = now;
   }
 

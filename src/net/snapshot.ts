@@ -1,7 +1,7 @@
 import { TICK_DT } from '../shared/constants';
 import type { CapitalState, Phase, ProjectileKind, ProjectileState, ShipState, Team, Vec3, WorldState } from '../shared/types';
-import { along, dist, lerp3 } from './math';
-import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader, SECONDS, SHOT_VEL, SPIN, UNIT, UNIT8, VEL, Writer, ufixed } from './wire';
+import { along, lerp3 } from './math';
+import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader, SECONDS, SHIP_POINTS, SHOT_VEL, SPIN, UNIT, UNIT8, VEL, Writer, ufixed } from './wire';
 
 // World snapshot codec.
 //
@@ -15,29 +15,6 @@ import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader,
 // pilots come from the reliable roster message.
 
 type OptionalKey<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T];
-type Packed = 'team' | 'cls' | 'boosting' | 'alive';
-type Roster = 'pilotId' | 'name';
-
-/** Fields every ship sends, in wire order. */
-const SHIP_CORE: { [K in Exclude<keyof ShipState, OptionalKey<ShipState> | Packed | Roster>]: Codec<ShipState[K]> } = {
-  id: ID,
-  pos: POS,
-  rot: ROT,
-  vel: VEL,
-  throttle: UNIT,
-  hull: POINTS,
-  hullMax: POINTS,
-  shield: POINTS,
-  shieldMax: POINTS,
-  energy: UNIT,
-  heat: UNIT,
-  missiles: COUNT,
-  lockTargetId: ID,
-  lockProgress: UNIT8,
-  respawnIn: SECONDS,
-  kills: COUNT,
-  deaths: COUNT,
-};
 
 interface Extra<T> {
   codec: Codec<T>;
@@ -72,47 +49,151 @@ const SHIP_EXTRA: { [K in OptionalKey<ShipState>]-?: Extra<NonNullable<ShipState
   lastHitAge: num(SECONDS),
 };
 
-const CORE = Object.entries(SHIP_CORE) as [keyof ShipState, Codec<unknown>][];
 const EXTRA = Object.entries(SHIP_EXTRA) as [keyof ShipState, Extra<unknown>][];
 
-function writeShip(o: Writer, s: ShipState): void {
-  o.u8(s.team | (CLASSES.indexOf(s.cls) << 1) | (s.boosting ? 8 : 0) | (s.alive ? 16 : 0));
-  for (const [key, codec] of CORE) codec.write(o, s[key]);
+function writeShip(o: Writer, s: ShipState, base: ShipState | undefined): void {
+  const customMax = !base || s.hullMax !== base.hullMax || s.shieldMax !== base.shieldMax;
+  const locked = s.alive && s.lockTargetId >= 0;
+  o.u8(
+    s.team |
+      (CLASSES.indexOf(s.cls) << 1) |
+      (s.boosting ? 8 : 0) |
+      (s.alive ? 16 : 0) |
+      (customMax ? 32 : 0) |
+      (locked ? 64 : 0),
+  );
+  ID.write(o, s.id);
+  POS.write(o, s.pos);
+  ROT.write(o, s.rot);
+  if (s.alive) {
+    VEL.write(o, s.vel);
+    UNIT.write(o, s.throttle);
+    SHIP_POINTS.write(o, s.hull);
+    SHIP_POINTS.write(o, s.shield);
+    UNIT8.write(o, s.energy);
+    UNIT8.write(o, s.heat);
+    COUNT.write(o, s.missiles);
+    if (locked) {
+      ID.write(o, s.lockTargetId);
+      UNIT8.write(o, s.lockProgress);
+    }
+  } else {
+    SECONDS.write(o, s.respawnIn);
+    COUNT.write(o, s.missiles);
+  }
+  if (customMax) {
+    SHIP_POINTS.write(o, s.hullMax);
+    SHIP_POINTS.write(o, s.shieldMax);
+  }
+  COUNT.write(o, s.kills);
+  COUNT.write(o, s.deaths);
+
   let mask = 0;
-  EXTRA.forEach(([key, x], n) => {
-    if (s[key] !== undefined && !x.atRest(s[key], s)) mask += 2 ** n;
-  });
-  o.varint(mask);
-  EXTRA.forEach(([key, x], n) => {
-    if (Math.floor(mask / 2 ** n) % 2) x.codec.write(o, s[key]);
-  });
+  for (let n = 0; n < EXTRA.length; n++) {
+    const [key, x] = EXTRA[n]!;
+    const v = s[key];
+    if (v !== undefined && !x.atRest(v, s)) mask |= 1 << n;
+  }
+  o.varint(mask >>> 0);
+  if (mask !== 0) {
+    for (let n = 0; n < EXTRA.length; n++) {
+      if ((mask & (1 << n)) !== 0) EXTRA[n]![1].codec.write(o, s[EXTRA[n]![0]]);
+    }
+  }
 }
 
-function readShip(i: Reader, roster: ReadonlyMap<number, Seat>): ShipState {
+function readShip(i: Reader, roster: ReadonlyMap<number, Seat>, templateShips: readonly ShipState[]): ShipState {
   const b = i.u8();
+  const team = (b & 1) as Team;
+  const cls = CLASSES[(b >> 1) & 3] ?? 'fighter';
+  const boosting = (b & 8) !== 0;
+  const alive = (b & 16) !== 0;
+  const customMax = (b & 32) !== 0;
+  const locked = (b & 64) !== 0;
+
+  const id = ID.read(i);
+  const pos = POS.read(i);
+  const rot = ROT.read(i);
+  let vel: Vec3;
+  let throttle: number;
+  let hull: number;
+  let shield: number;
+  let energy: number;
+  let heat: number;
+  let missiles: number;
+  let lockTargetId = -1;
+  let lockProgress = 0;
+  let respawnIn = 0;
+  if (alive) {
+    vel = VEL.read(i);
+    throttle = UNIT.read(i);
+    hull = SHIP_POINTS.read(i);
+    shield = SHIP_POINTS.read(i);
+    energy = UNIT8.read(i);
+    heat = UNIT8.read(i);
+    missiles = COUNT.read(i);
+    if (locked) {
+      lockTargetId = ID.read(i);
+      lockProgress = UNIT8.read(i);
+    }
+  } else {
+    vel = [0, 0, 0];
+    throttle = 0;
+    hull = 0;
+    shield = 0;
+    energy = 0;
+    heat = 0;
+    respawnIn = SECONDS.read(i);
+    missiles = COUNT.read(i);
+  }
+  const base = templateShips[id];
+  const hullMax = customMax ? SHIP_POINTS.read(i) : (base?.hullMax ?? 100);
+  const shieldMax = customMax ? SHIP_POINTS.read(i) : (base?.shieldMax ?? 80);
+  const kills = COUNT.read(i);
+  const deaths = COUNT.read(i);
+
+  const seat = roster.get(id);
   const s: Record<string, unknown> = {
-    pilotId: null,
-    name: '',
-    team: b & 1,
-    cls: CLASSES[(b >> 1) & 3] ?? 'fighter',
-    boosting: (b & 8) !== 0,
-    alive: (b & 16) !== 0,
+    id,
+    pilotId: seat ? seat.pilotId : null,
+    name: seat ? seat.name : '',
+    team,
+    cls,
+    pos,
+    rot,
+    vel,
+    throttle,
+    boosting,
+    hull,
+    hullMax,
+    shield,
+    shieldMax,
+    energy,
+    heat,
+    missiles,
+    lockTargetId,
+    lockProgress,
+    alive,
+    respawnIn,
+    kills,
+    deaths,
   };
-  for (const [key, codec] of CORE) s[key] = codec.read(i);
   const mask = i.varint();
-  EXTRA.forEach(([key, x], n) => {
-    if (Math.floor(mask / 2 ** n) % 2) s[key] = x.codec.read(i);
-  });
-  const seat = roster.get(s.id as number);
-  if (seat) {
-    s.pilotId = seat.pilotId;
-    s.name = seat.name;
+  if (mask !== 0) {
+    for (let n = 0; n < EXTRA.length; n++) {
+      if ((mask & (1 << n)) !== 0) {
+        const [key, x] = EXTRA[n]!;
+        s[key] = x.codec.read(i);
+      }
+    }
   }
   return s as unknown as ShipState;
 }
 
 function writeCapital(o: Writer, c: CapitalState, base: CapitalState): void {
-  const moved = c.pos.some((v, k) => v !== base.pos[k]) || c.rot.some((v, k) => v !== base.rot[k]);
+  const moved =
+    c.pos[0] !== base.pos[0] || c.pos[1] !== base.pos[1] || c.pos[2] !== base.pos[2] ||
+    c.rot[0] !== base.rot[0] || c.rot[1] !== base.rot[1] || c.rot[2] !== base.rot[2] || c.rot[3] !== base.rot[3];
   o.u8((c.shielded ? 1 : 0) | (c.alive ? 2 : 0) | (moved ? 4 : 0));
   POINTS.write(o, c.hull);
   if (moved) {
@@ -121,37 +202,55 @@ function writeCapital(o: Writer, c: CapitalState, base: CapitalState): void {
   }
   let hurt = 0;
   let dead = 0;
-  c.hardpoints.forEach((h, n) => {
-    if (h.hp !== h.hpMax) hurt += 2 ** n;
-    if (!h.alive) dead += 2 ** n;
-  });
-  o.varint(hurt);
-  o.varint(dead);
-  for (const h of c.hardpoints) if (h.hp !== h.hpMax) POINTS.write(o, h.hp);
+  const hps = c.hardpoints;
+  for (let n = 0; n < hps.length; n++) {
+    const h = hps[n]!;
+    if (h.hp !== h.hpMax) hurt |= 1 << n;
+    if (!h.alive) dead |= 1 << n;
+  }
+  o.varint(hurt >>> 0);
+  o.varint(dead >>> 0);
+  if (hurt !== 0) {
+    for (let n = 0; n < hps.length; n++) {
+      const h = hps[n]!;
+      if (h.hp !== h.hpMax) POINTS.write(o, h.hp);
+    }
+  }
 }
 
 function readCapital(i: Reader, base: CapitalState): CapitalState {
   const b = i.u8();
   const hull = POINTS.read(i);
   const moved = (b & 4) !== 0;
-  const pos = moved ? POS.read(i) : base.pos;
-  const rot = moved ? ROT.read(i) : base.rot;
+  const pos: Vec3 = moved ? POS.read(i) : [base.pos[0], base.pos[1], base.pos[2]];
+  const rot = moved ? ROT.read(i) : ([base.rot[0], base.rot[1], base.rot[2], base.rot[3]] as CapitalState['rot']);
   const hurt = i.varint();
   const dead = i.varint();
+  const baseHps = base.hardpoints;
+  const hardpoints = new Array(baseHps.length);
+  for (let n = 0; n < baseHps.length; n++) {
+    const h = baseHps[n]!;
+    hardpoints[n] = {
+      id: h.id,
+      kind: h.kind,
+      localPos: h.localPos,
+      hp: (hurt & (1 << n)) !== 0 ? POINTS.read(i) : h.hpMax,
+      hpMax: h.hpMax,
+      alive: (dead & (1 << n)) === 0,
+      cooldown: 0,
+    };
+  }
   return {
-    ...base,
-    pos: [...pos],
-    rot: [...rot],
+    id: base.id,
+    team: base.team,
+    pos,
+    rot,
     hull,
+    hullMax: base.hullMax,
     shielded: (b & 1) !== 0,
     alive: (b & 2) !== 0,
     // Turret cooldowns stay home: after a host change every turret is simply ready.
-    hardpoints: base.hardpoints.map((h, n) => ({
-      ...h,
-      hp: Math.floor(hurt / 2 ** n) % 2 ? POINTS.read(i) : h.hpMax,
-      alive: Math.floor(dead / 2 ** n) % 2 === 0,
-      cooldown: 0,
-    })),
+    hardpoints,
   };
 }
 
@@ -214,18 +313,21 @@ function readShot(i: Reader, tick: number): { tick: number; shot: ProjectileStat
 /** Host side. Call observe() after every tick and encode() when a snapshot is due. */
 export class SnapshotEncoder {
   private readonly shots = new Map<number, Sighting>();
-  private gone: { id: number; tick: number; sent: number }[] = [];
+  private readonly gone: { id: number; tick: number; sent: number }[] = [];
+  private readonly writer = new Writer();
 
   constructor(private readonly template: WorldState) {}
 
   observe(state: WorldState): void {
     const { tick } = state;
-    for (const p of state.projectiles) {
+    const list = state.projectiles;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]!;
       const r = this.shots.get(p.id);
       if (r && sameLine(r, p, tick)) {
         r.seen = tick;
       } else {
-        this.shots.set(p.id, { tick, shot: { ...p, pos: [...p.pos], vel: [...p.vel] }, sent: 0, seen: tick });
+        this.shots.set(p.id, { tick, shot: { ...p, pos: [p.pos[0], p.pos[1], p.pos[2]], vel: [p.vel[0], p.vel[1], p.vel[2]] }, sent: 0, seen: tick });
       }
     }
     for (const [id, r] of this.shots) {
@@ -241,29 +343,45 @@ export class SnapshotEncoder {
   }
 
   encode(state: WorldState): Uint8Array<ArrayBuffer> {
-    const o = new Writer();
+    const o = this.writer;
+    o.reset();
     o.uint(state.tick, 4);
     o.u8(PHASES.indexOf(state.phase) | ((state.winner === null ? 0 : state.winner + 1) << 2));
     o.f32(state.timeLeft);
     COUNT.write(o, state.score[0]);
     COUNT.write(o, state.score[1]);
-    o.varint(state.ships.length);
-    for (const s of state.ships) writeShip(o, s);
-    state.capitals.forEach((c, n) => writeCapital(o, c, this.template.capitals[n]!));
+    const ships = state.ships;
+    const baseShips = this.template.ships;
+    o.varint(ships.length);
+    for (let i = 0; i < ships.length; i++) {
+      const s = ships[i]!;
+      writeShip(o, s, baseShips[s.id]);
+    }
+    for (let n = 0; n < state.capitals.length; n++) {
+      writeCapital(o, state.capitals[n]!, this.template.capitals[n]!);
+    }
 
-    const fresh = [...this.shots.values()].filter((r) => r.sent < SHOT_REPEATS);
-    o.varint(fresh.length);
-    for (const r of fresh) {
-      writeShot(o, r, state.tick);
-      r.sent++;
+    let freshCount = 0;
+    for (const r of this.shots.values()) if (r.sent < SHOT_REPEATS) freshCount++;
+    o.varint(freshCount);
+    if (freshCount > 0) {
+      for (const r of this.shots.values()) {
+        if (r.sent < SHOT_REPEATS) {
+          writeShot(o, r, state.tick);
+          r.sent++;
+        }
+      }
     }
     o.varint(this.gone.length);
-    for (const g of this.gone) {
+    let keepGone = 0;
+    for (let i = 0; i < this.gone.length; i++) {
+      const g = this.gone[i]!;
       ID.write(o, g.id);
       o.varint(state.tick - g.tick);
       g.sent++;
+      if (g.sent < SHOT_REPEATS) this.gone[keepGone++] = g;
     }
-    this.gone = this.gone.filter((g) => g.sent < SHOT_REPEATS);
+    this.gone.length = keepGone;
     return o.done();
   }
 }
@@ -271,7 +389,15 @@ export class SnapshotEncoder {
 function sameLine(r: Sighting, p: ProjectileState, tick: number): boolean {
   if (p.kind === 'missile') return false;
   const v = r.shot.vel;
-  return dist(v, p.vel) < 0.05 && dist(along(r.shot.pos, v, (tick - r.tick) * TICK_DT), p.pos) < 0.25;
+  const dvx = v[0] - p.vel[0];
+  const dvy = v[1] - p.vel[1];
+  const dvz = v[2] - p.vel[2];
+  if (dvx * dvx + dvy * dvy + dvz * dvz >= 0.0025) return false;
+  const dt = (tick - r.tick) * TICK_DT;
+  const dpx = r.shot.pos[0] + v[0] * dt - p.pos[0];
+  const dpy = r.shot.pos[1] + v[1] * dt - p.pos[1];
+  const dpz = r.shot.pos[2] + v[2] * dt - p.pos[2];
+  return dpx * dpx + dpy * dpy + dpz * dpz < 0.0625;
 }
 
 interface Track {
@@ -317,18 +443,25 @@ export class SnapshotDecoder {
     const b = i.u8();
     const timeLeft = i.f32();
     const score: [number, number] = [COUNT.read(i), COUNT.read(i)];
-    const ships: ShipState[] = [];
-    for (let n = i.varint(); n > 0; n--) ships.push(readShip(i, this.roster));
-    const capitals = this.template.capitals.map((c) => readCapital(i, c));
-    const seen: { tick: number; shot: ProjectileState }[] = [];
-    for (let n = i.varint(); n > 0; n--) seen.push(readShot(i, tick));
-    const gone: [id: number, tick: number][] = [];
-    for (let n = i.varint(); n > 0; n--) gone.push([ID.read(i), tick - i.varint()]);
+    const shipCount = i.varint();
+    const ships: ShipState[] = new Array(shipCount);
+    const baseShips = this.template.ships;
+    for (let n = 0; n < shipCount; n++) ships[n] = readShip(i, this.roster, baseShips);
+    const baseCaps = this.template.capitals;
+    const capitals: CapitalState[] = new Array(baseCaps.length);
+    for (let n = 0; n < baseCaps.length; n++) capitals[n] = readCapital(i, baseCaps[n]!);
+    const seenCount = i.varint();
+    const seen: { tick: number; shot: ProjectileState }[] = new Array(seenCount);
+    for (let n = 0; n < seenCount; n++) seen[n] = readShot(i, tick);
+    const goneCount = i.varint();
+    const gone: [id: number, tick: number][] = new Array(goneCount);
+    for (let n = 0; n < goneCount; n++) gone[n] = [ID.read(i), tick - i.varint()];
 
     // Read in full: only now does it count.
     this.last = tick;
-    for (const mark of seen) this.mark(mark);
-    for (const [id, at] of gone) {
+    for (let n = 0; n < seenCount; n++) this.mark(seen[n]!);
+    for (let n = 0; n < goneCount; n++) {
+      const [id, at] = gone[n]!;
       const t = this.tracks.get(id);
       // An id can be used again: an old end must not kill a newer shot.
       if (t && t.marks[0]!.tick <= at) t.end = Math.min(t.end, at);
@@ -356,14 +489,26 @@ export class SnapshotDecoder {
       const from = marks[n]!;
       const to = marks[n + 1];
       const sec = (tick - from.tick) * TICK_DT;
-      const shot = { ...from.shot };
-      if (shot.life !== undefined) {
+      const src = from.shot;
+      let life = src.life;
+      if (life !== undefined) {
         // Half a tick of grace: rounding must not end a shot the host still flies.
-        if (shot.life - sec < -TICK_DT / 2) continue;
-        shot.life = Math.max(0, shot.life - sec);
+        if (life - sec < -TICK_DT / 2) continue;
+        life = Math.max(0, life - sec);
       }
-      shot.pos = to ? lerp3(from.shot.pos, to.shot.pos, (tick - from.tick) / (to.tick - from.tick)) : along(from.shot.pos, from.shot.vel, sec);
-      shot.vel = [...from.shot.vel] as Vec3;
+      const pos = to ? lerp3(src.pos, to.shot.pos, (tick - from.tick) / (to.tick - from.tick)) : along(src.pos, src.vel, sec);
+      const shot: ProjectileState = {
+        id: src.id,
+        kind: src.kind,
+        ownerId: src.ownerId,
+        team: src.team,
+        pos,
+        vel: [src.vel[0], src.vel[1], src.vel[2]],
+        targetId: src.targetId,
+      };
+      if (life !== undefined) shot.life = life;
+      if (src.damage !== undefined) shot.damage = src.damage;
+      if (src.capitalDamage !== undefined) shot.capitalDamage = src.capitalDamage;
       out.push(shot);
     }
     return out;
@@ -371,7 +516,7 @@ export class SnapshotDecoder {
 
   private mark(m: { tick: number; shot: ProjectileState }): void {
     const t = this.tracks.get(m.shot.id);
-    const newest = t?.marks.at(-1);
+    const newest = t?.marks[t.marks.length - 1];
     if (!t || !newest || (m.tick > newest.tick && (m.tick >= t.end || newest.shot.ownerId !== m.shot.ownerId || newest.shot.kind !== m.shot.kind))) {
       this.tracks.set(m.shot.id, { marks: [m], end: Infinity });
     } else if (m.tick > newest.tick) {
@@ -381,7 +526,7 @@ export class SnapshotDecoder {
 
   private prune(tick: number): void {
     for (const [id, t] of this.tracks) {
-      const newest = t.marks.at(-1)!;
+      const newest = t.marks[t.marks.length - 1]!;
       if (t.end === Infinity && newest.shot.kind === 'missile' && tick - newest.tick > MISSILE_SILENCE) t.end = newest.tick + 1;
       if (newest.shot.life !== undefined) t.end = Math.min(t.end, newest.tick + Math.ceil(newest.shot.life / TICK_DT) + 1);
       if (t.end < tick - KEEP_TICKS) this.tracks.delete(id);

@@ -10,7 +10,7 @@ import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
 import { labelFor } from '../labels';
 import { FLAGSHIP_BOXES, FLAGSHIP_MARKS } from '../plans';
-import { clamp, clock, dist, leadPoint, metres, radarPoint, rotate, screenAngle, toLocal } from './math';
+import { clamp, clock, dist, leadPointInto, metres, radarPointInto, rotateInto, screenAngle, toLocalInto } from './math';
 import { DANGER, INK, Pen, sideOf } from './pen';
 
 const RING = 172;
@@ -21,6 +21,17 @@ const HIT_LIFE = 0.9;
 const RADAR_RANGE = 3200;
 
 const POINT_NAMES: Readonly<Record<HardpointKind, string>> = { turret: 'Turret', shieldgen: 'Shield generator', engine: 'Engine', bridge: 'Bridge' };
+const HIT_K = [-1, -0.33, 0.33, 1] as const;
+const LOCK_CORNERS = [1, 3, 5, 7] as const;
+const RADAR_TICKS: readonly (readonly [number, number])[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const FLASH_SIGNS: readonly (readonly [number, number])[] = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
+const WARMUP_ROW: readonly (readonly [BindingAction, string])[] = [
+  ['firePrimary', 'Fire'],
+  ['fireSecondary', 'Missile'],
+  ['boost', 'Boost'],
+  ['evadeLeft', 'Evade'],
+  ['cycleTarget', 'Next target'],
+];
 
 export interface MatchRules {
   mode: GameMode;
@@ -48,21 +59,41 @@ interface Target {
   shield: number | null;
 }
 
-type Pts = [number, number][];
 const STILL: Vec3 = [0, 0, 0];
 
-/** Octagon round a point, starting at the left end of its top side, clockwise. */
-const octagon = (x: number, y: number, r: number): Pts => {
+/** Write an octagon's 8 vertices into a flat 16-number buffer, clockwise from top-left. */
+function writeOctagon(buf: Float64Array, x: number, y: number, r: number): void {
   const s = r * TAN;
-  return [[x - s, y - r], [x + s, y - r], [x + r, y - s], [x + r, y + s], [x + s, y + r], [x - s, y + r], [x - r, y + s], [x - r, y - s]];
-};
+  buf[0] = x - s; buf[1] = y - r;
+  buf[2] = x + s; buf[3] = y - r;
+  buf[4] = x + r; buf[5] = y - s;
+  buf[6] = x + r; buf[7] = y + s;
+  buf[8] = x + s; buf[9] = y + r;
+  buf[10] = x - s; buf[11] = y + r;
+  buf[12] = x - r; buf[13] = y + s;
+  buf[14] = x - r; buf[15] = y - s;
+}
 
-/** One flank of the ring, bottom end first: half a corner, the upright side, half a corner. */
-const flank = (x: number, y: number, r: number, side: 1 | -1): Pts => {
+/** Write one flank of the ring (4 points, bottom end first) into a flat 8-number buffer. */
+function writeFlank(buf: Float64Array, x: number, y: number, r: number, side: 1 | -1): void {
   const s = r * TAN;
   const m = (r + s) / 2;
-  return [[x + side * m, y + m], [x + side * r, y + s], [x + side * r, y - s], [x + side * m, y - m]];
-};
+  buf[0] = x + side * m; buf[1] = y + m;
+  buf[2] = x + side * r; buf[3] = y + s;
+  buf[4] = x + side * r; buf[5] = y - s;
+  buf[6] = x + side * m; buf[7] = y - m;
+}
+
+function shipById(state: WorldState, id: number | null): ShipState | undefined {
+  if (id === null || id < 0) return undefined;
+  const direct = state.ships[id];
+  if (direct && direct.id === id) return direct;
+  for (let i = 0; i < state.ships.length; i++) {
+    const s = state.ships[i]!;
+    if (s.id === id) return s;
+  }
+  return undefined;
+}
 
 export class Hud {
   readonly el: HTMLCanvasElement;
@@ -79,7 +110,42 @@ export class Hud {
   /** Damage shows as a pale stretch that drains after the bar has moved. */
   private ghost = { hull: 1, shield: 1 };
   private sightY = 0;
+  private dirty = false;
   private readonly off = new AbortController();
+
+  // Scratch buffers reused every frame to keep GC quiet.
+  private readonly vNose: Vec3 = [0, 0, 0];
+  private readonly vProj: Vec3 = [0, 0, 0];
+  private readonly vLocal: Vec3 = [0, 0, 0];
+  private readonly vLead: Vec3 = [0, 0, 0];
+  private readonly vPt: Vec3 = [0, 0, 0];
+  private readonly vTargetPos: Vec3 = [0, 0, 0];
+  private readonly radarOut: [number, number] = [0, 0];
+  private readonly sightPt: [number, number] = [0, 0];
+  private readonly leftFlank = new Float64Array(8);
+  private readonly leftOutFlank = new Float64Array(8);
+  private readonly rightFlank = new Float64Array(8);
+  private readonly rightOutFlank = new Float64Array(8);
+  private readonly octBuf = new Float64Array(16);
+  private readonly targetBuf: Target = {
+    id: -1, name: '', sub: '', team: 0, pos: STILL, vel: STILL, radius: 0, hull: 0, shield: null,
+  };
+
+  // Cached formatted labels for values that change infrequently.
+  private lastClockSec = -1;
+  private lastClockStr = '0:00';
+  private lastScore0 = -1;
+  private lastScore0Str = '0';
+  private lastScore1 = -1;
+  private lastScore1Str = '0';
+  private lastHull = -1;
+  private lastHullStr = '0';
+  private lastShield = -1;
+  private lastShieldStr = '0';
+  private lastSpeed = -1;
+  private lastSpeedStr = '0';
+  private lastPing = -1;
+  private lastPingStr = '0 ms';
 
   constructor(
     private readonly project: UIDeps['project'],
@@ -91,6 +157,11 @@ export class Hud {
     this.resize();
   }
 
+  /** Clear cached text widths after custom fonts load. */
+  onFontsReady(): void {
+    this.pen.clearWidths();
+  }
+
   private resize(): void {
     this.w = window.innerWidth;
     this.hgt = window.innerHeight;
@@ -98,23 +169,29 @@ export class Hud {
     this.el.width = Math.round(this.w * dpr);
     this.el.height = Math.round(this.hgt * dpr);
     this.pen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.pen.u = Math.max(0.72, Math.min(this.w / 1440, this.hgt / 900));
+    this.pen.resetState(Math.max(0.72, Math.min(this.w / 1440, this.hgt / 900)));
+    this.pen.c.lineJoin = 'miter';
+    this.pen.c.lineCap = 'butt';
     this.sightY = this.hgt / 2;
+    this.dirty = false;
   }
 
   /** Forget the last match. */
   reset(): void {
-    this.feed = [];
-    this.hits = [];
+    this.feed.length = 0;
+    this.hits.length = 0;
     this.say = null;
     this.downBy = '';
     this.hitMark = this.killMark = 9;
-    this.ghost = { hull: 1, shield: 1 };
+    this.ghost.hull = 1;
+    this.ghost.shield = 1;
     this.clear();
   }
 
   clear(): void {
+    if (!this.dirty) return;
     this.pen.c.clearRect(0, 0, this.w, this.hgt);
+    this.dirty = false;
   }
 
   dispose(): void {
@@ -124,16 +201,27 @@ export class Hud {
   // ------------------------------------------------------------------ events
 
   private nameOf(state: WorldState, id: number): { name: string; team: Team } | null {
-    const ship = state.ships.find((s) => s.id === id);
+    const ship = shipById(state, id);
     if (ship) return ship;
-    const cap = state.capitals.find((c) => c.hardpoints.some((p) => p.id === id));
-    return cap ? { name: 'Flagship guns', team: cap.team } : null;
+    for (let i = 0; i < state.capitals.length; i++) {
+      const c = state.capitals[i]!;
+      for (let j = 0; j < c.hardpoints.length; j++) {
+        if (c.hardpoints[j]!.id === id) return { name: 'Flagship guns', team: c.team };
+      }
+    }
+    return null;
   }
 
   private posOf(state: WorldState, id: number): Vec3 | null {
-    const ship = state.ships.find((s) => s.id === id);
+    const ship = shipById(state, id);
     if (ship) return ship.pos;
-    for (const c of state.capitals) for (const p of c.hardpoints) if (p.id === id) return pointPos(c, p);
+    for (let i = 0; i < state.capitals.length; i++) {
+      const c = state.capitals[i]!;
+      for (let j = 0; j < c.hardpoints.length; j++) {
+        const p = c.hardpoints[j]!;
+        if (p.id === id) return pointPosInto(c, p, this.vPt);
+      }
+    }
     return null;
   }
 
@@ -143,7 +231,8 @@ export class Hud {
 
   /** Events must arrive even while a menu covers the HUD. */
   take(events: readonly SimEvent[], state: WorldState, me: ShipState | undefined): void {
-    for (const e of events) {
+    for (let idx = 0; idx < events.length; idx++) {
+      const e = events[idx]!;
       if (e.type === 'kill') {
         const victim = this.nameOf(state, e.victimId);
         if (!victim) continue;
@@ -151,7 +240,7 @@ export class Hud {
         const killer = crash ? null : this.nameOf(state, e.killerId);
         const mine = !!me && (e.killerId === me.id || e.victimId === me.id);
         this.feed.unshift({ by: killer?.name ?? '', byTeam: killer?.team ?? victim.team, who: victim.name, whoTeam: victim.team, mine, age: 0 });
-        this.feed.length = Math.min(this.feed.length, FEED_MAX);
+        if (this.feed.length > FEED_MAX) this.feed.length = FEED_MAX;
         if (me && e.victimId === me.id) this.downBy = killer ? `Shot down by ${killer.name}` : 'You crashed';
         else if (me && e.killerId === me.id) {
           this.killMark = 0;
@@ -161,20 +250,38 @@ export class Hud {
         if (e.byId === me.id && e.targetId !== me.id) this.hitMark = 0;
         if (e.targetId === me.id && e.byId !== me.id) {
           const from = this.posOf(state, e.byId) ?? e.pos;
-          this.hits.push({ angle: screenAngle(toLocal(me.pos, me.rot, from)), age: 0, weight: clamp(e.damage / 30, 0.4, 1) });
+          toLocalInto(me.pos, me.rot, from, this.vLocal);
+          this.hits.push({ angle: screenAngle(this.vLocal), age: 0, weight: clamp(e.damage / 30, 0.4, 1) });
           if (this.hits.length > 6) this.hits.shift();
         }
       } else if (e.type === 'explode' && e.what === 'hardpoint') {
-        const cap = state.capitals.find((c) => c.hardpoints.some((p) => p.id === e.id));
-        const point = cap?.hardpoints.find((p) => p.id === e.id);
+        let cap: CapitalState | undefined;
+        let point: HardpointState | undefined;
+        for (let i = 0; i < state.capitals.length; i++) {
+          const c = state.capitals[i]!;
+          for (let j = 0; j < c.hardpoints.length; j++) {
+            const p = c.hardpoints[j]!;
+            if (p.id === e.id) {
+              cap = c;
+              point = p;
+              break;
+            }
+          }
+          if (cap) break;
+        }
         if (!cap || point?.kind !== 'shieldgen') continue;
-        const left = cap.hardpoints.filter((p) => p.kind === 'shieldgen' && p.alive).length;
+        let left = 0;
+        for (let j = 0; j < cap.hardpoints.length; j++) {
+          const p = cap.hardpoints[j]!;
+          if (p.kind === 'shieldgen' && p.alive) left++;
+        }
         const whose = me ? (cap.team === me.team ? 'Our flagship' : 'Enemy flagship') : `${TEAM_NAMES[cap.team]} flagship`;
         this.announce(left ? `${whose}: ${left} generator${left > 1 ? 's' : ''} left` : `${whose}: hull open`, sideOf(cap.team));
       } else if (e.type === 'phase' && e.phase === 'battle') {
-        this.feed = [];
+        this.feed.length = 0;
       } else if (e.type === 'spawn' && e.shipId === me?.id) {
-        this.ghost = { hull: 1, shield: 1 };
+        this.ghost.hull = 1;
+        this.ghost.shield = 1;
       }
     }
   }
@@ -185,43 +292,73 @@ export class Hud {
     const { state } = frame;
     const { pen } = this;
     const { u } = pen;
-    const me = state.ships.find((s) => s.id === session.localShipId);
+    const me = shipById(state, session.localShipId);
     this.time += dt;
     this.hitMark += dt;
     this.killMark += dt;
-    for (const f of this.feed) f.age += dt;
-    this.feed = this.feed.filter((f) => f.age < FEED_LIFE);
-    for (const x of this.hits) x.age += dt;
-    this.hits = this.hits.filter((x) => x.age < HIT_LIFE);
+
+    // Compact feed and hits in place (zero array allocations).
+    let keepFeed = 0;
+    for (let i = 0; i < this.feed.length; i++) {
+      const f = this.feed[i]!;
+      f.age += dt;
+      if (f.age < FEED_LIFE) this.feed[keepFeed++] = f;
+    }
+    this.feed.length = keepFeed;
+
+    let keepHits = 0;
+    for (let i = 0; i < this.hits.length; i++) {
+      const x = this.hits[i]!;
+      x.age += dt;
+      if (x.age < HIT_LIFE) this.hits[keepHits++] = x;
+    }
+    this.hits.length = keepHits;
+
     if (this.say && (this.say.age += dt) > 2.6) this.say = null;
 
-    this.clear();
-    pen.c.lineJoin = 'miter';
-    pen.c.lineCap = 'butt';
+    pen.c.clearRect(0, 0, this.w, this.hgt);
+    this.dirty = true;
     const cx = this.w / 2;
     this.drawMatch(state, rules, me);
     this.drawFeed();
     if (session.role === 'client') {
+      const ping = Math.round(session.pingMs);
+      if (ping !== this.lastPing) {
+        this.lastPing = ping;
+        this.lastPingStr = `${ping} ms`;
+      }
       const slow = session.pingMs > 140;
-      pen.text(`${Math.round(session.pingMs)} ms`, this.w - 34 * u, this.hgt - 30 * u, 14, slow ? DANGER : INK, 'right', 'text', slow ? 1 : 0.7);
+      pen.text(this.lastPingStr, this.w - 34 * u, this.hgt - 30 * u, 14, slow ? DANGER : INK, 'right', 'text', slow ? 1 : 0.7);
     }
 
     if (me?.alive && state.phase !== 'ended') {
-      const nose = rotate(me.rot, [0, 0, -1000]);
-      const p = this.project([me.pos[0] + nose[0], me.pos[1] + nose[1], me.pos[2] + nose[2]]);
-      const sight: [number, number] = p.behind ? [cx, this.hgt / 2] : [p.x, p.y];
+      rotateInto(me.rot, 0, 0, -1000, this.vNose);
+      this.vProj[0] = me.pos[0] + this.vNose[0];
+      this.vProj[1] = me.pos[1] + this.vNose[1];
+      this.vProj[2] = me.pos[2] + this.vNose[2];
+      const p = this.project(this.vProj);
+      if (p.behind) {
+        this.sightPt[0] = cx;
+        this.sightPt[1] = this.hgt / 2;
+      } else {
+        this.sightPt[0] = p.x;
+        this.sightPt[1] = p.y;
+      }
       // The ring is a dial to read, so it only drifts after the sight.
-      this.sightY += (clamp(sight[1], this.hgt * 0.3, this.hgt * 0.6) - this.sightY) * Math.min(1, dt * 2.5);
+      this.sightY += (clamp(this.sightPt[1], this.hgt * 0.3, this.hgt * 0.6) - this.sightY) * Math.min(1, dt * 2.5);
       const target = this.findTarget(state, me);
       if (state.phase === 'battle') {
         this.drawShips(state, me, target);
         this.drawObjectives(state, me, rules, target);
       }
-      if (target) this.drawTarget(me, target, session, sight);
+      if (target) this.drawTarget(me, target, session, this.sightPt);
       this.drawRing(state, me, cx, this.sightY);
-      this.drawSight(me, sight);
+      this.drawSight(me, this.sightPt);
       if (state.phase === 'battle') this.drawRadar(state, me, cx, this.hgt - 92 * u, target);
-      if (Math.hypot(...me.pos) > ARENA_RADIUS * 0.96) pen.text('Leaving the battle. Turning back.', cx, this.sightY + (RING + 58) * u, 17, DANGER, 'center');
+      const mp = me.pos;
+      if (mp[0] * mp[0] + mp[1] * mp[1] + mp[2] * mp[2] > (ARENA_RADIUS * 0.96) ** 2) {
+        pen.text('Leaving the battle. Turning back.', cx, this.sightY + (RING + 58) * u, 17, DANGER, 'center');
+      }
     } else if (me && !me.alive && state.phase === 'battle') {
       this.drawDown(me, cx);
     } else if (!me) {
@@ -245,15 +382,37 @@ export class Hud {
     const cx = this.w / 2;
     const y = 52 * u;
     const last = state.phase === 'battle' && state.timeLeft <= 30;
-    pen.text(state.phase === 'warmup' ? 'LAUNCH' : clock(state.phase === 'battle' ? state.timeLeft : 0), cx, y, state.phase === 'warmup' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
-    for (const team of [0, 1] as const) {
+    let label: string;
+    if (state.phase === 'warmup') {
+      label = 'LAUNCH';
+    } else {
+      const s = state.phase === 'battle' ? Math.max(0, Math.ceil(state.timeLeft)) : 0;
+      if (s !== this.lastClockSec) {
+        this.lastClockSec = s;
+        this.lastClockStr = clock(s);
+      }
+      label = this.lastClockStr;
+    }
+    pen.text(label, cx, y, state.phase === 'warmup' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
+
+    if (state.score[0] !== this.lastScore0) {
+      this.lastScore0 = state.score[0];
+      this.lastScore0Str = String(state.score[0]);
+    }
+    if (state.score[1] !== this.lastScore1) {
+      this.lastScore1 = state.score[1];
+      this.lastScore1Str = String(state.score[1]);
+    }
+
+    for (let team = 0 as Team; team < 2; team = (team + 1) as Team) {
       const side = team ? 1 : -1;
-      pen.text(String(state.score[team]), cx + side * 74 * u, y, 30, sideOf(team), team ? 'left' : 'right', 'hull');
+      const scoreStr = team ? this.lastScore1Str : this.lastScore0Str;
+      const x = cx + side * 74 * u;
+      pen.text(scoreStr, x, y, 30, sideOf(team), team ? 'left' : 'right', 'hull');
       // A short bar under the side you fly for.
       if (me?.team === team) {
-        const wide = pen.width(String(state.score[team]), 30, 'hull');
-        const x = cx + side * 74 * u;
-        pen.path([[x, y + 11 * u], [x + side * wide, y + 11 * u]]);
+        const wide = pen.width(scoreStr, 30, 'hull');
+        pen.seg(x, y + 11 * u, x + side * wide, y + 11 * u);
         pen.line(sideOf(team), 3);
       }
     }
@@ -261,7 +420,10 @@ export class Hud {
       pen.text(`First to ${rules.killLimit}`, cx, y + 24 * u, 14, INK, 'center', 'text', 0.85);
       return;
     }
-    for (const c of state.capitals) this.drawFlagship(c, cx + (c.team ? 1 : -1) * 250 * u, 44 * u);
+    for (let i = 0; i < state.capitals.length; i++) {
+      const c = state.capitals[i]!;
+      this.drawFlagship(c, cx + (c.team ? 1 : -1) * 250 * u, 44 * u);
+    }
   }
 
   /** Plan of the flagship lying on its side, bow to the clock, with a mark for every hardpoint. */
@@ -271,75 +433,83 @@ export class Hud {
     const g = pen.c;
     const k = 0.18 * u;
     const dir = c.team ? -1 : 1;
-    // Ship space is bow up (negative y); lay it down so the bow points at the clock.
-    const at = (px: number, py: number): [number, number] => [x - py * k * dir, y + px * k * 0.62];
+    const kd = k * dir;
+    const ky = k * 0.62;
     const color = sideOf(c.team);
+
     g.beginPath();
-    for (const [bx, by, bw, bh] of FLAGSHIP_BOXES) {
-      const [x0, y0] = at(bx, by);
-      const [x1, y1] = at(bx + bw, by + bh);
-      g.rect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+    for (let i = 0; i < FLAGSHIP_BOXES.length; i++) {
+      const b = FLAGSHIP_BOXES[i]!;
+      const x0 = x - b[1] * kd;
+      const y0 = y + b[0] * ky;
+      const x1 = x - (b[1] + b[3]) * kd;
+      const y1 = y + (b[0] + b[2]) * ky;
+      g.rect(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1, Math.abs(x1 - x0), Math.abs(y1 - y0));
     }
-    g.globalAlpha = c.alive ? 0.34 : 0.12;
-    g.fillStyle = '#05080a';
-    g.lineWidth = 3 * u;
+    pen.setAlpha(c.alive ? 0.34 : 0.12);
     g.strokeStyle = '#05080a';
+    g.lineWidth = 3 * u;
     g.stroke();
-    g.globalAlpha = c.alive ? 0.42 : 0.15;
+    pen.setAlpha(c.alive ? 0.42 : 0.15);
     g.fillStyle = color;
     g.fill();
-    g.globalAlpha = 1;
-    c.hardpoints.forEach((p, i) => {
+    pen.resetState();
+
+    let gens = 0;
+    for (let i = 0; i < c.hardpoints.length; i++) {
+      const p = c.hardpoints[i]!;
+      if (p.kind === 'shieldgen' && p.alive) gens++;
       const m = FLAGSHIP_MARKS[i];
-      if (!m) return;
-      const [px, py] = at(m.x, m.y);
+      if (!m) continue;
+      const px = x - m.y * kd;
+      const py = y + m.x * ky;
       if (p.kind === 'shieldgen') {
         const r = 5 * u;
-        pen.path(octagon(px, py, r), true);
-        if (!p.alive) return pen.line(INK, 1.2, 0.6);
+        pen.octagon(px, py, r);
+        if (!p.alive) {
+          pen.line(INK, 1.2, 0.6);
+          continue;
+        }
         pen.fill(INK);
         const lost = 1 - p.hp / p.hpMax;
         if (lost > 0.02) {
-          g.fillStyle = '#05080a';
-          g.fillRect(px - r, py - r, r * 2, r * 2 * lost);
-          pen.path(octagon(px, py, r), true);
+          pen.fillRect(px - r, py - r, r * 2, r * 2 * lost, '#05080a', 1);
+          pen.octagon(px, py, r);
           pen.line(INK, 1.2);
         }
-        return;
+        continue;
       }
-      if (!p.alive || p.kind === 'engine') return;
+      if (!p.alive || p.kind === 'engine') continue;
       const r = (p.kind === 'bridge' ? 2.2 : 1.5) * u;
-      g.fillStyle = INK;
-      g.globalAlpha = 0.9;
-      g.fillRect(px - r, py - r, r * 2, r * 2);
-      g.globalAlpha = 1;
-    });
+      pen.fillRect(px - r, py - r, r * 2, r * 2, INK, 0.9);
+    }
 
     const half = 74 * u;
     const by = y + 31 * u;
     const frac = c.hull / c.hullMax;
     const from = c.team ? x - half : x + half;
-    pen.path([[x - half, by], [x + half, by]]);
+    pen.seg(x - half, by, x + half, by);
     pen.line(color, 1.2, 0.5);
     if (frac > 0) {
-      pen.path([[from, by], [from + (c.team ? 1 : -1) * half * 2 * frac, by]]);
+      pen.seg(from, by, from + (c.team ? 1 : -1) * half * 2 * frac, by);
       pen.line(color, 4);
     }
-    const gens = c.hardpoints.filter((p) => p.kind === 'shieldgen' && p.alive).length;
-    const text = !c.alive ? 'Destroyed' : c.shielded ? `${gens} generator${gens > 1 ? 's' : ''} left` : `Hull ${Math.ceil(frac * 100)}%`;
+    const text = !c.alive ? 'Destroyed' : c.shielded ? (gens > 1 ? `${gens} generators left` : `${gens} generator left`) : `Hull ${Math.ceil(frac * 100)}%`;
     pen.text(text, from, by + 18 * u, 14, c.shielded || !c.alive ? INK : color, c.team ? 'left' : 'right', c.shielded ? 'text' : 'strong', c.shielded ? 0.85 : 1);
   }
 
   private drawFeed(): void {
     const { pen } = this;
     const { u } = pen;
-    this.feed.forEach((f, i) => {
+    for (let i = 0; i < this.feed.length; i++) {
+      const f = this.feed[i]!;
       const a = clamp((FEED_LIFE - f.age) * 2, 0, 1);
-      const slide = (1 - clamp(f.age * 7, 0, 1)) ** 2 * 26 * u;
+      const s = 1 - clamp(f.age * 7, 0, 1);
+      const slide = s * s * 26 * u;
       const right = this.w - 34 * u + slide;
       const y = (44 + i * 25) * u;
       const wWho = pen.width(f.who, 16);
-      const wBy = pen.width(f.by, 16);
+      const wBy = f.by ? pen.width(f.by, 16) : 0;
       const gap = 24 * u;
       const lost = f.by ? 0 : pen.width('crashed', 16, 'text') + 8 * u;
       if (f.mine) {
@@ -349,18 +519,32 @@ export class Hud {
       if (!f.by) {
         pen.text('crashed', right, y, 16, INK, 'right', 'text', a * 0.85);
         pen.text(f.who, right - lost, y, 16, sideOf(f.whoTeam), 'right', 'strong', a);
-        return;
+        continue;
       }
       pen.text(f.who, right, y, 16, sideOf(f.whoTeam), 'right', 'strong', a);
       // The cut: whoever stands left of it did it.
       const x = right - wWho - gap / 2;
-      pen.path([[x + 2.6 * u, y - 13 * u], [x - 1.8 * u, y + 2.5 * u]]);
+      pen.seg(x + 2.6 * u, y - 13 * u, x - 1.8 * u, y + 2.5 * u);
       pen.line(INK, 2, a * 0.9);
       pen.text(f.by, right - wWho - gap, y, 16, sideOf(f.byTeam), 'right', 'strong', a);
-    });
+    }
   }
 
   // ------------------------------------------------------- the ring and sight
+
+  private drawGauge(pts: Float64Array, v: number, wide: number, color: string, alpha = 1, was = v): void {
+    const { pen } = this;
+    pen.partFlat(pts, 4, 0, 1);
+    pen.line(INK, 1, 0.34);
+    if (was > v + 0.004) {
+      pen.partFlat(pts, 4, v, was);
+      pen.line(DANGER, wide, 0.75);
+    }
+    if (v > 0.002) {
+      pen.partFlat(pts, 4, 0, v);
+      pen.line(color, wide, alpha);
+    }
+  }
 
   private drawRing(state: WorldState, me: ShipState, x: number, y: number): void {
     const { pen } = this;
@@ -374,68 +558,92 @@ export class Hud {
     const low = hull < 0.3;
     const pulse = low ? 0.65 + 0.35 * Math.sin(this.time * 9) : 1;
 
-    const gauge = (pts: Pts, v: number, wide: number, color: string, alpha = 1, was = v): void => {
-      pen.part(pts, 0, 1);
-      pen.line(INK, 1, 0.34);
-      if (was > v + 0.004) {
-        pen.part(pts, v, was);
-        pen.line(DANGER, wide, 0.75);
-      }
-      if (v > 0.002) {
-        pen.part(pts, 0, v);
-        pen.line(color, wide, alpha);
-      }
-    };
-    const left = flank(x, y, r, -1);
-    const leftOut = flank(x, y, r + 10 * u, -1);
-    const right = flank(x, y, r, 1);
-    const rightOut = flank(x, y, r + 10 * u, 1);
-    gauge(left, hull, 5.5, low ? DANGER : INK, pulse, this.ghost.hull);
-    gauge(leftOut, shield, 2.6, INK, 0.95, this.ghost.shield);
+    writeFlank(this.leftFlank, x, y, r, -1);
+    writeFlank(this.leftOutFlank, x, y, r + 10 * u, -1);
+    writeFlank(this.rightFlank, x, y, r, 1);
+    writeFlank(this.rightOutFlank, x, y, r + 10 * u, 1);
 
-    const speed = Math.hypot(...me.vel);
+    this.drawGauge(this.leftFlank, hull, 5.5, low ? DANGER : INK, pulse, this.ghost.hull);
+    this.drawGauge(this.leftOutFlank, shield, 2.6, INK, 0.95, this.ghost.shield);
+
+    const vx = me.vel[0];
+    const vy = me.vel[1];
+    const vz = me.vel[2];
+    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
     const top = st.boostSpeed;
-    gauge(rightOut, clamp(speed / top, 0, 1), 2.6, INK, 0.95);
+    this.drawGauge(this.rightOutFlank, clamp(speed / top, 0, 1), 2.6, INK, 0.95);
     const dry = !!me.boostLock || me.energy < 0.04;
-    gauge(right, me.energy, 5.5, dry ? DANGER : INK, me.boosting ? 1 : 0.8);
+    this.drawGauge(this.rightFlank, me.energy, 5.5, dry ? DANGER : INK, me.boosting ? 1 : 0.8);
     // The notch is the speed the throttle asks for.
     const want = (st.minSpeed + (st.maxSpeed - st.minSpeed) * me.throttle) / top;
-    this.notch(rightOut, want, 1);
+    this.notch(this.rightOutFlank, want, 1);
 
-    const foot = leftOut[0]!;
-    const head = leftOut[3]!;
     const pad = 11 * u;
-    pen.text(String(Math.ceil(me.hull)), foot[0] - pad, foot[1] + 17 * u, 21, low ? DANGER : INK, 'right');
-    pen.text('Hull', foot[0] - pad - pen.width(String(Math.ceil(me.hull)), 21) - 7 * u, foot[1] + 17 * u, 14, INK, 'right', 'text', 0.8);
-    pen.text(String(Math.ceil(me.shield)), head[0] - pad, head[1] - 6 * u, 21, shield <= 0 ? DANGER : INK, 'right');
-    pen.text('Shield', head[0] - pad - pen.width(String(Math.ceil(me.shield)), 21) - 7 * u, head[1] - 6 * u, 14, INK, 'right', 'text', 0.8);
-    const rf = rightOut[0]!;
-    const rh = rightOut[3]!;
-    const sw = pen.text(String(Math.round(speed)), rh[0] + pad, rh[1] - 6 * u, 21);
-    pen.text('m/s', rh[0] + pad + sw + 7 * u, rh[1] - 6 * u, 14, INK, 'left', 'text', 0.8);
-    pen.text(dry ? 'Boost empty' : 'Boost', rf[0] + pad, rf[1] + 17 * u, 14, dry ? DANGER : INK, 'left', dry ? 'strong' : 'text', dry ? 1 : 0.8);
+    const hullInt = Math.ceil(me.hull);
+    if (hullInt !== this.lastHull) {
+      this.lastHull = hullInt;
+      this.lastHullStr = String(hullInt);
+    }
+    const shieldInt = Math.ceil(me.shield);
+    if (shieldInt !== this.lastShield) {
+      this.lastShield = shieldInt;
+      this.lastShieldStr = String(shieldInt);
+    }
+    const speedInt = Math.round(speed);
+    if (speedInt !== this.lastSpeed) {
+      this.lastSpeed = speedInt;
+      this.lastSpeedStr = String(speedInt);
+    }
+
+    const footX = this.leftOutFlank[0]!;
+    const footY = this.leftOutFlank[1]!;
+    const headX = this.leftOutFlank[6]!;
+    const headY = this.leftOutFlank[7]!;
+    pen.text(this.lastHullStr, footX - pad, footY + 17 * u, 21, low ? DANGER : INK, 'right');
+    pen.text('Hull', footX - pad - pen.width(this.lastHullStr, 21) - 7 * u, footY + 17 * u, 14, INK, 'right', 'text', 0.8);
+    pen.text(this.lastShieldStr, headX - pad, headY - 6 * u, 21, shield <= 0 ? DANGER : INK, 'right');
+    pen.text('Shield', headX - pad - pen.width(this.lastShieldStr, 21) - 7 * u, headY - 6 * u, 14, INK, 'right', 'text', 0.8);
+
+    const rfX = this.rightOutFlank[0]!;
+    const rfY = this.rightOutFlank[1]!;
+    const rhX = this.rightOutFlank[6]!;
+    const rhY = this.rightOutFlank[7]!;
+    pen.text(this.lastSpeedStr, rhX + pad, rhY - 6 * u, 21);
+    const sw = pen.width(this.lastSpeedStr, 21);
+    pen.text('m/s', rhX + pad + sw + 7 * u, rhY - 6 * u, 14, INK, 'left', 'text', 0.8);
+    pen.text(dry ? 'Boost empty' : 'Boost', rfX + pad, rfY + 17 * u, 14, dry ? DANGER : INK, 'left', dry ? 'strong' : 'text', dry ? 1 : 0.8);
 
     this.drawMissiles(me, x, y + r);
 
     // Danger: hits and homing missiles, on a wider ring, at the side they come from.
-    for (const hit of this.hits) {
+    for (let i = 0; i < this.hits.length; i++) {
+      const hit = this.hits[i]!;
       const a = 1 - hit.age / HIT_LIFE;
       const rr = r + 36 * u;
       const span = 0.13 + 0.12 * hit.weight;
-      pen.path([-1, -0.33, 0.33, 1].map((k) => [x + Math.cos(hit.angle + k * span) * rr, y + Math.sin(hit.angle + k * span) * rr]));
+      pen.c.beginPath();
+      for (let j = 0; j < HIT_K.length; j++) {
+        const ang = hit.angle + HIT_K[j]! * span;
+        const hx = x + Math.cos(ang) * rr;
+        const hy = y + Math.sin(ang) * rr;
+        if (j === 0) pen.c.moveTo(hx, hy);
+        else pen.c.lineTo(hx, hy);
+      }
       pen.line(DANGER, 3 + 7 * hit.weight, a);
     }
     let nearest = Infinity;
-    for (const p of state.projectiles) {
+    for (let i = 0; i < state.projectiles.length; i++) {
+      const p = state.projectiles[i]!;
       if (p.kind !== 'missile' || p.targetId !== me.id || p.team === me.team) continue;
       const d = dist(p.pos, me.pos);
-      nearest = Math.min(nearest, d);
+      if (d < nearest) nearest = d;
       const on = this.project(p.pos);
       if (!on.behind && this.inView(on.x, on.y)) {
-        pen.path([[on.x, on.y - 8 * u], [on.x + 8 * u, on.y], [on.x, on.y + 8 * u], [on.x - 8 * u, on.y]], true);
+        pen.diamond(on.x, on.y, 8 * u);
         pen.line(DANGER, 2);
       }
-      this.arrow(x, y, r + 50 * u, screenAngle(toLocal(me.pos, me.rot, p.pos)), DANGER, true);
+      toLocalInto(me.pos, me.rot, p.pos, this.vLocal);
+      this.arrow(x, y, r + 50 * u, screenAngle(this.vLocal), DANGER, true);
     }
     if (nearest < Infinity) {
       const beat = Math.sin(this.time * (nearest < 500 ? 26 : 13)) > -0.4;
@@ -443,33 +651,39 @@ export class Hud {
     }
   }
 
-  private notch(pts: Pts, v: number, alpha: number): void {
+  private notch(pts: Float64Array, v: number, alpha: number): void {
     const { pen } = this;
     const at = clamp(v, 0.004, 0.996);
-    let total = 0;
-    const lens = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i]![0], p[1] - pts[i]![1]));
-    for (const l of lens) total += l;
-    let left = at * total;
-    for (let i = 0; i < lens.length; i++) {
-      const l = lens[i]!;
-      if (left > l) {
-        left -= l;
-        continue;
+    const l0 = Math.hypot(pts[2]! - pts[0]!, pts[3]! - pts[1]!);
+    const l1 = Math.hypot(pts[4]! - pts[2]!, pts[5]! - pts[3]!);
+    const l2 = Math.hypot(pts[6]! - pts[4]!, pts[7]! - pts[5]!);
+    let left = at * (l0 + l1 + l2);
+    let i = 0;
+    let l = l0;
+    if (left > l0) {
+      left -= l0;
+      i = 1;
+      l = l1;
+      if (left > l1) {
+        left -= l1;
+        i = 2;
+        l = l2;
       }
-      const [x0, y0] = pts[i]!;
-      const [x1, y1] = pts[i + 1]!;
-      const dx = (x1 - x0) / l;
-      const dy = (y1 - y0) / l;
-      const px = x0 + dx * left;
-      const py = y0 + dy * left;
-      const out = Math.sign(pts[1]![0] - this.w / 2);
-      const nx = Math.abs(dy) * out;
-      const ny = -Math.sign(dy || 1) * dx * out;
-      const k = 9 * pen.u;
-      pen.path([[px - nx * 2 * pen.u, py - ny * 2 * pen.u], [px + nx * k, py + ny * k]]);
-      pen.line(INK, 2.4, alpha);
-      return;
     }
+    const x0 = pts[i * 2]!;
+    const y0 = pts[i * 2 + 1]!;
+    const x1 = pts[(i + 1) * 2]!;
+    const y1 = pts[(i + 1) * 2 + 1]!;
+    const dx = (x1 - x0) / l;
+    const dy = (y1 - y0) / l;
+    const px = x0 + dx * left;
+    const py = y0 + dy * left;
+    const out = Math.sign(pts[2]! - this.w / 2);
+    const nx = Math.abs(dy) * out;
+    const ny = -Math.sign(dy || 1) * dx * out;
+    const k = 9 * pen.u;
+    pen.seg(px - nx * 2 * pen.u, py - ny * 2 * pen.u, px + nx * k, py + ny * k);
+    pen.line(INK, 2.4, alpha);
   }
 
   /** Leaning strokes, one per missile; the next one fills as it is restocked. Chevrons: evade is ready. */
@@ -481,38 +695,55 @@ export class Hud {
     const x0 = x - ((st.missiles - 1) * step) / 2;
     const tall = 17 * u;
     const lean = tall * 0.249;
-    const pip = (px: number, k: number): void => pen.path([[px - lean / 2, y + tall / 2], [px - lean / 2 + lean * k, y + tall / 2 - tall * k]]);
-    for (let i = 0; i < st.missiles; i++) {
-      const px = x0 + i * step;
-      if (i < me.missiles) {
-        pip(px, 1);
-        pen.line(INK, 5);
-        continue;
+    const halfLean = lean / 2;
+    const yBot = y + tall / 2;
+
+    if (me.missiles > 0) {
+      pen.c.beginPath();
+      const loaded = Math.min(me.missiles, st.missiles);
+      for (let i = 0; i < loaded; i++) {
+        const px = x0 + i * step;
+        pen.addSeg(px - halfLean, yBot, px + halfLean, yBot - tall);
       }
-      pip(px, 1);
+      pen.line(INK, 5);
+    }
+    if (me.missiles < st.missiles) {
+      pen.c.beginPath();
+      for (let i = me.missiles; i < st.missiles; i++) {
+        const px = x0 + i * step;
+        pen.addSeg(px - halfLean, yBot, px + halfLean, yBot - tall);
+      }
       pen.line(INK, 1.2, 0.4);
-      if (i === me.missiles && me.missileReload !== undefined && me.missileReload > 0) {
-        pip(px, 1 - clamp(me.missileReload / st.missileReload, 0, 1));
+      if (me.missileReload !== undefined && me.missileReload > 0) {
+        const px = x0 + me.missiles * step;
+        const k = 1 - clamp(me.missileReload / st.missileReload, 0, 1);
+        pen.seg(px - halfLean, yBot, px - halfLean + lean * k, yBot - tall * k);
         pen.line(INK, 2.4, 0.8);
       }
     }
     const ready = !me.evadeCooldown;
     const gap = ((st.missiles - 1) * step) / 2 + 25 * u;
-    for (const s of [-1, 1]) {
-      pen.path([[x + s * gap, y - 6 * u], [x + s * (gap + 6 * u), y], [x + s * gap, y + 6 * u]]);
-      pen.line(INK, 2, ready ? 1 : 0.28);
-    }
+    pen.c.beginPath();
+    pen.c.moveTo(x - gap, y - 6 * u);
+    pen.c.lineTo(x - (gap + 6 * u), y);
+    pen.c.lineTo(x - gap, y + 6 * u);
+    pen.c.moveTo(x + gap, y - 6 * u);
+    pen.c.lineTo(x + (gap + 6 * u), y);
+    pen.c.lineTo(x + gap, y + 6 * u);
+    pen.line(INK, 2, ready ? 1 : 0.28);
   }
 
-  private drawSight(me: ShipState, [x, y]: [number, number]): void {
+  private drawSight(me: ShipState, sight: readonly [number, number]): void {
     const { pen } = this;
     const { u } = pen;
-    const arms: Pts[] = [[[x - 24 * u, y], [x - 11 * u, y]], [[x + 11 * u, y], [x + 24 * u, y]], [[x, y + 11 * u], [x, y + 18 * u]]];
-    for (const a of arms) {
-      pen.path(a);
-      pen.line(INK, 2.2);
-    }
-    pen.path(octagon(x, y, 1.9 * u), true);
+    const x = sight[0];
+    const y = sight[1];
+    pen.c.beginPath();
+    pen.addSeg(x - 24 * u, y, x - 11 * u, y);
+    pen.addSeg(x + 11 * u, y, x + 24 * u, y);
+    pen.addSeg(x, y + 11 * u, x, y + 18 * u);
+    pen.line(INK, 2.2);
+    pen.octagon(x, y, 1.9 * u);
     pen.fill(INK);
 
     // Guns: a bar under the sight that is only there while it says something.
@@ -520,23 +751,30 @@ export class Hud {
       const half = 34 * u;
       const by = y + 34 * u;
       const hot = me.heat > 0.72 || me.overheated;
-      pen.path([[x - half, by], [x + half, by]]);
+      pen.seg(x - half, by, x + half, by);
       pen.line(INK, 1, 0.35);
-      pen.path([[x - half * me.heat, by], [x + half * me.heat, by]]);
+      pen.seg(x - half * me.heat, by, x + half * me.heat, by);
       pen.line(hot ? DANGER : INK, 3.4);
       if (me.overheated) pen.text('Guns too hot', x, by + 21 * u, 15, DANGER, 'center');
     }
-    const flash = (age: number, life: number, from: number, len: number, wide: number): void => {
-      if (age > life) return;
-      const k = age / life;
-      for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-        const a = (from + k * 5) * u;
-        pen.path([[x + sx * a, y + sy * a], [x + sx * (a + len * u), y + sy * (a + len * u)]]);
-        pen.line(INK, wide, 1 - k);
-      }
-    };
-    flash(this.hitMark, 0.18, 8, 7, 2.2);
-    flash(this.killMark, 0.55, 13, 13, 4);
+    this.drawFlash(x, y, this.hitMark, 0.18, 8, 7, 2.2);
+    this.drawFlash(x, y, this.killMark, 0.55, 13, 13, 4);
+  }
+
+  private drawFlash(x: number, y: number, age: number, life: number, from: number, len: number, wide: number): void {
+    if (age > life) return;
+    const { pen } = this;
+    const { u } = pen;
+    const k = age / life;
+    const a = (from + k * 5) * u;
+    const b = a + len * u;
+    pen.c.beginPath();
+    for (let i = 0; i < FLASH_SIGNS.length; i++) {
+      const sx = FLASH_SIGNS[i]![0];
+      const sy = FLASH_SIGNS[i]![1];
+      pen.addSeg(x + sx * a, y + sy * a, x + sx * b, y + sy * b);
+    }
+    pen.line(INK, wide, 1 - k);
   }
 
   // ------------------------------------------------------- marks in the world
@@ -548,15 +786,19 @@ export class Hud {
   /** Radius in pixels of something `radius` metres across at `pos`. */
   private spread(pos: Vec3, radius: number, me: ShipState | null, x: number, y: number): number {
     if (!me) return 0;
-    const up = rotate(me.rot, [0, radius, 0]);
-    const q = this.project([pos[0] + up[0], pos[1] + up[1], pos[2] + up[2]]);
+    rotateInto(me.rot, 0, radius, 0, this.vPt);
+    this.vProj[0] = pos[0] + this.vPt[0];
+    this.vProj[1] = pos[1] + this.vPt[1];
+    this.vProj[2] = pos[2] + this.vPt[2];
+    const q = this.project(this.vProj);
     return Math.hypot(q.x - x, q.y - y);
   }
 
   private drawShips(state: WorldState, me: ShipState | null, target: Target | null): void {
     const { pen } = this;
     const { u } = pen;
-    for (const s of state.ships) {
+    for (let i = 0; i < state.ships.length; i++) {
+      const s = state.ships[i]!;
       if (!s.alive || s === me || s.id === target?.id) continue;
       const p = this.project(s.pos);
       if (p.behind || !this.inView(p.x, p.y)) continue;
@@ -565,12 +807,12 @@ export class Hud {
       const top = p.y - Math.min(60 * u, this.spread(s.pos, SHIP_STATS[s.cls].radius, me, p.x, p.y)) - 9 * u;
       if (me && s.team === me.team) {
         // Friends: a flat dash, and a name only when they are close.
-        pen.path([[p.x - 6 * u, top], [p.x + 6 * u, top]]);
+        pen.seg(p.x - 6 * u, top, p.x + 6 * u, top);
         pen.line(sideOf(s.team), 2.4, a * 0.85);
         if (d < 700) pen.text(s.name, p.x, top - 7 * u, 13, sideOf(s.team), 'center', 'text', 0.9);
       } else {
         const k = (d < 900 ? 7.5 : 6) * u;
-        pen.path([[p.x - k, top - k], [p.x, top], [p.x + k, top - k]]);
+        pen.poly3(p.x - k, top - k, p.x, top, p.x + k, top - k);
         pen.line(sideOf(s.team), 2.6, a);
       }
     }
@@ -580,13 +822,19 @@ export class Hud {
     if (rules.mode !== 'fleet') return;
     const { pen } = this;
     const { u } = pen;
-    const foe = state.capitals.find((c) => c.team !== me.team);
+    let foe: CapitalState | undefined;
+    for (let i = 0; i < state.capitals.length; i++) {
+      if (state.capitals[i]!.team !== me.team) {
+        foe = state.capitals[i];
+        break;
+      }
+    }
     if (!foe?.alive) return;
     const away = dist(foe.pos, me.pos);
     if (away > 1600) {
       const p = this.project(foe.pos);
       if (!p.behind && this.inView(p.x, p.y, 40 * u)) {
-        pen.path(octagon(p.x, p.y, 7 * u), true);
+        pen.octagon(p.x, p.y, 7 * u);
         pen.line(sideOf(foe.team), 2);
         pen.text(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), 'left', 'text');
       }
@@ -595,13 +843,14 @@ export class Hud {
     // One caption at a time: a locked hardpoint already has its own.
     const quiet = target !== null && target.vel === STILL;
     const locked = quiet ? this.project(target.pos) : null;
-    for (const g of foe.hardpoints) {
+    for (let i = 0; i < foe.hardpoints.length; i++) {
+      const g = foe.hardpoints[i]!;
       if (!g.alive || g.id === target?.id || (foe.shielded ? g.kind !== 'shieldgen' : g.kind !== 'bridge' && g.kind !== 'engine')) continue;
-      const pos = pointPos(foe, g);
+      const pos = pointPosInto(foe, g, this.vPt);
       const p = this.project(pos);
       if (p.behind || !this.inView(p.x, p.y, 20 * u)) continue;
       if (locked && Math.abs(p.x - locked.x) < 200 * u && Math.abs(p.y - locked.y) < 30 * u) continue;
-      pen.path(octagon(p.x, p.y, 7 * u), true);
+      pen.octagon(p.x, p.y, 7 * u);
       pen.line(sideOf(foe.team), 2);
       if (!quiet) pen.text(foe.shielded ? `Generator ${metres(dist(pos, me.pos))}` : POINT_NAMES[g.kind], p.x + 13 * u, p.y + 5 * u, 13, sideOf(foe.team), 'left', 'text');
     }
@@ -610,76 +859,122 @@ export class Hud {
   private findTarget(state: WorldState, me: ShipState): Target | null {
     const id = me.lockTargetId;
     if (id < 0) return null;
-    const s = state.ships.find((x) => x.id === id);
+    const s = shipById(state, id);
     if (s) {
       if (!s.alive) return null;
-      return { id, name: s.name, sub: CLASS_NAMES[s.cls], team: s.team, pos: s.pos, vel: s.vel, radius: SHIP_STATS[s.cls].radius, hull: s.hull / s.hullMax, shield: s.shield / s.shieldMax };
+      const t = this.targetBuf;
+      t.id = id;
+      t.name = s.name;
+      t.sub = CLASS_NAMES[s.cls];
+      t.team = s.team;
+      t.pos = s.pos;
+      t.vel = s.vel;
+      t.radius = SHIP_STATS[s.cls].radius;
+      t.hull = s.hull / s.hullMax;
+      t.shield = s.shield / s.shieldMax;
+      return t;
     }
-    for (const c of state.capitals) {
-      const p = c.hardpoints.find((x) => x.id === id);
-      if (p?.alive) return { id, name: POINT_NAMES[p.kind], sub: 'Flagship', team: c.team, pos: pointPos(c, p), vel: STILL, radius: p.kind === 'turret' ? 12 : 26, hull: p.hp / p.hpMax, shield: null };
+    for (let i = 0; i < state.capitals.length; i++) {
+      const c = state.capitals[i]!;
+      for (let j = 0; j < c.hardpoints.length; j++) {
+        const p = c.hardpoints[j]!;
+        if (p.id === id) {
+          if (!p.alive) return null;
+          const t = this.targetBuf;
+          t.id = id;
+          t.name = POINT_NAMES[p.kind];
+          t.sub = 'Flagship';
+          t.team = c.team;
+          t.pos = pointPosInto(c, p, this.vTargetPos);
+          t.vel = STILL;
+          t.radius = p.kind === 'turret' ? 12 : 26;
+          t.hull = p.hp / p.hpMax;
+          t.shield = null;
+          return t;
+        }
+      }
     }
     return null;
   }
 
-  private drawTarget(me: ShipState, t: Target, session: GameSession, sight: [number, number]): void {
+  private drawTarget(me: ShipState, t: Target, session: GameSession, sight: readonly [number, number]): void {
     const { pen } = this;
     const { u } = pen;
     const color = sideOf(t.team);
     const d = dist(t.pos, me.pos);
     const p = this.project(t.pos);
     if (p.behind || !this.inView(p.x, p.y, 8 * u)) {
-      const a = screenAngle(toLocal(me.pos, me.rot, t.pos));
+      toLocalInto(me.pos, me.rot, t.pos, this.vLocal);
+      const a = screenAngle(this.vLocal);
       const x = this.w / 2;
       const r = (RING + 34) * u;
       this.arrow(x, this.sightY, r, a, color, false);
-      const tx = x + Math.cos(a) * (r + 40 * u);
-      const align = Math.cos(a) > 0.35 ? 'left' : Math.cos(a) < -0.35 ? 'right' : 'center';
+      const ca = Math.cos(a);
+      const tx = x + ca * (r + 40 * u);
+      const align = ca > 0.35 ? 'left' : ca < -0.35 ? 'right' : 'center';
       pen.text(metres(d), tx, this.sightY + Math.sin(a) * (r + 36 * u) + 5 * u, 15, color, align);
       return;
     }
 
     // Four cut corners. As the lock builds they grow along the sides until the shape closes.
     const r = clamp(this.spread(t.pos, t.radius, me, p.x, p.y) * 1.25, 17 * u, 92 * u);
-    const o = octagon(p.x, p.y, r);
     const lock = clamp(me.lockProgress, 0, 1);
     const locked = lock >= 1;
     if (locked) {
-      pen.path(o, true);
+      pen.octagon(p.x, p.y, r);
       pen.line(color, 3);
     } else {
-      for (const i of [1, 3, 5, 7]) {
-        const a = o[i]!;
-        const b = o[(i + 1) % 8]!;
-        const before = o[(i + 7) % 8]!;
-        const after = o[(i + 2) % 8]!;
-        const k = lock / 2;
-        const mix = (q: [number, number], w: [number, number]): [number, number] => [q[0] + (w[0] - q[0]) * k, q[1] + (w[1] - q[1]) * k];
-        pen.path([mix(a, before), a, b, mix(b, after)]);
-        pen.line(color, 2.2);
+      const o = this.octBuf;
+      writeOctagon(o, p.x, p.y, r);
+      const k = lock / 2;
+      pen.c.beginPath();
+      for (let cIdx = 0; cIdx < LOCK_CORNERS.length; cIdx++) {
+        const i = LOCK_CORNERS[cIdx]!;
+        const ax = o[i * 2]!;
+        const ay = o[i * 2 + 1]!;
+        const bi = (i + 1) & 7;
+        const bx = o[bi * 2]!;
+        const by = o[bi * 2 + 1]!;
+        const beforeI = (i + 7) & 7;
+        const afterI = (i + 2) & 7;
+        const m0x = ax + (o[beforeI * 2]! - ax) * k;
+        const m0y = ay + (o[beforeI * 2 + 1]! - ay) * k;
+        const m1x = bx + (o[afterI * 2]! - bx) * k;
+        const m1y = by + (o[afterI * 2 + 1]! - by) * k;
+        pen.c.moveTo(m0x, m0y);
+        pen.c.lineTo(ax, ay);
+        pen.c.lineTo(bx, by);
+        pen.c.lineTo(m1x, m1y);
       }
+      pen.line(color, 2.2);
     }
 
     // Name and state stand on the side the lead marker is not.
-    const lead = leadPoint(me.pos, t.pos, t.vel, LASER.speed, session.remoteDelaySec ?? 0);
-    const q = this.project(lead);
+    leadPointInto(me.pos, t.pos, t.vel, LASER.speed, session.remoteDelaySec ?? 0, this.vLead);
+    const q = this.project(this.vLead);
     const flip = p.x + r + 150 * u > this.w || (q.x > p.x + 4 * u && p.x - r > 150 * u);
     const s = flip ? -1 : 1;
     const x = p.x + s * (r + 12 * u);
     const align = flip ? 'right' : 'left';
     pen.text(t.name, x, p.y - 7 * u, 17, color, align);
     pen.text(locked ? `Locked, ${metres(d)}` : `${t.sub}, ${metres(d)}`, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95);
-    const bar = (y: number, v: number, wide: number): void => {
-      const l = 62 * u * s;
-      pen.path([[x, y], [x + l, y]]);
+    const l = 62 * u * s;
+    if (t.shield !== null) {
+      const sy = p.y + 20 * u;
+      pen.seg(x, sy, x + l, sy);
       pen.line(INK, 1, 0.35);
-      if (v > 0.005) {
-        pen.path([[x, y], [x + l * clamp(v, 0, 1), y]]);
-        pen.line(INK, wide);
+      if (t.shield > 0.005) {
+        pen.seg(x, sy, x + l * clamp(t.shield, 0, 1), sy);
+        pen.line(INK, 2);
       }
-    };
-    if (t.shield !== null) bar(p.y + 20 * u, t.shield, 2);
-    bar(p.y + (t.shield === null ? 21 : 26) * u, t.hull, 3.6);
+    }
+    const hy = p.y + (t.shield === null ? 21 : 26) * u;
+    pen.seg(x, hy, x + l, hy);
+    pen.line(INK, 1, 0.35);
+    if (t.hull > 0.005) {
+      pen.seg(x, hy, x + l * clamp(t.hull, 0, 1), hy);
+      pen.line(INK, 3.6);
+    }
 
     if (t.vel === STILL && d < LASER.range) return;
     const far = d > LASER.range;
@@ -691,7 +986,7 @@ export class Hud {
     if (gap > r + lr) {
       const ux = (q.x - p.x) / gap;
       const uy = (q.y - p.y) / gap;
-      pen.path([[p.x + ux * r, p.y + uy * r], [q.x - ux * lr, q.y - uy * lr]]);
+      pen.seg(p.x + ux * r, p.y + uy * r, q.x - ux * lr, q.y - uy * lr);
       pen.line(color, 1, far ? 0.3 : 0.6);
     }
     pen.c.beginPath();
@@ -705,13 +1000,25 @@ export class Hud {
     const { u } = pen;
     const c = Math.cos(a);
     const s = Math.sin(a);
-    const at = (f: number, k: number): [number, number] => [x + c * f - s * k, y + s * f + c * k];
+    const tipF = r + 13 * u;
     if (solid) {
-      pen.path([at(r + 13 * u, 0), at(r, 9 * u), at(r, -9 * u)], true);
+      const k = 9 * u;
+      pen.poly3(
+        x + c * tipF, y + s * tipF,
+        x + c * r - s * k, y + s * r + c * k,
+        x + c * r + s * k, y + s * r - c * k,
+        true,
+      );
       pen.fill(color);
       return;
     }
-    pen.path([at(r, 12 * u), at(r + 13 * u, 0), at(r, -12 * u)]);
+    const k = 12 * u;
+    pen.poly3(
+      x + c * r - s * k, y + s * r + c * k,
+      x + c * tipF, y + s * tipF,
+      x + c * r + s * k, y + s * r - c * k,
+      false,
+    );
     pen.line(color, 4);
   }
 
@@ -722,48 +1029,59 @@ export class Hud {
     const { u } = pen;
     const g = pen.c;
     const r = 66 * u;
-    pen.path(octagon(x, y, r), true);
-    g.globalAlpha = 0.46;
+    pen.octagon(x, y, r);
+    pen.setAlpha(0.46);
     g.fillStyle = '#05080a';
     g.fill();
-    g.globalAlpha = 1;
+    pen.resetState();
     pen.line(INK, 1.2, 0.6);
     // Inside the small ring is in front of you; outside it is behind.
-    pen.path(octagon(x, y, r / 2), true);
+    pen.octagon(x, y, r / 2);
     pen.line(INK, 1, 0.34);
-    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
-      pen.path([[x + dx * r * 0.93, y + dy * r * 0.93], [x + dx * r, y + dy * r]]);
-      pen.line(INK, 1.2, 0.6);
+    g.beginPath();
+    for (let i = 0; i < RADAR_TICKS.length; i++) {
+      const dx = RADAR_TICKS[i]![0];
+      const dy = RADAR_TICKS[i]![1];
+      pen.addSeg(x + dx * r * 0.93, y + dy * r * 0.93, x + dx * r, y + dy * r);
     }
-    const put = (pos: Vec3): [number, number, number] => {
-      const l = toLocal(me.pos, me.rot, pos);
-      const [px, py] = radarPoint(l);
-      return [x + px * r * 0.94, y + py * r * 0.94, Math.hypot(...l)];
-    };
-    for (const c of state.capitals) {
+    pen.line(INK, 1.2, 0.6);
+
+    const rr = r * 0.94;
+    for (let i = 0; i < state.capitals.length; i++) {
+      const c = state.capitals[i]!;
       if (!c.alive) continue;
-      const [px, py] = put(c.pos);
-      pen.path([[px - 7 * u, py], [px + 7 * u, py]]);
+      toLocalInto(me.pos, me.rot, c.pos, this.vLocal);
+      radarPointInto(this.vLocal, this.radarOut);
+      const px = x + this.radarOut[0] * rr;
+      const py = y + this.radarOut[1] * rr;
+      pen.seg(px - 7 * u, py, px + 7 * u, py);
       pen.line(sideOf(c.team), 4, 0.95);
     }
-    for (const s of state.ships) {
+    for (let i = 0; i < state.ships.length; i++) {
+      const s = state.ships[i]!;
       if (!s.alive || s === me) continue;
-      const [px, py, d] = put(s.pos);
+      toLocalInto(me.pos, me.rot, s.pos, this.vLocal);
+      radarPointInto(this.vLocal, this.radarOut);
+      const px = x + this.radarOut[0] * rr;
+      const py = y + this.radarOut[1] * rr;
+      const lx = this.vLocal[0];
+      const ly = this.vLocal[1];
+      const lz = this.vLocal[2];
+      const d = Math.sqrt(lx * lx + ly * ly + lz * lz);
       const near = clamp(1 - d / RADAR_RANGE, 0, 1);
       const k = (1.6 + near * 1.8) * u;
-      g.globalAlpha = 0.5 + near * 0.5;
-      g.fillStyle = sideOf(s.team);
-      g.fillRect(px - k, py - k, k * 2, k * 2);
-      g.globalAlpha = 1;
+      pen.fillRect(px - k, py - k, k * 2, k * 2, sideOf(s.team), 0.5 + near * 0.5);
       if (s.id === target?.id) {
-        pen.path(octagon(px, py, 7 * u), true);
+        pen.octagon(px, py, 7 * u);
         pen.line(INK, 1.4);
       }
     }
-    for (const p of state.projectiles) {
+    for (let i = 0; i < state.projectiles.length; i++) {
+      const p = state.projectiles[i]!;
       if (p.kind !== 'missile' || p.targetId !== me.id) continue;
-      const [px, py] = put(p.pos);
-      pen.path([[px, py - 5 * u], [px + 5 * u, py], [px, py + 5 * u], [px - 5 * u, py]], true);
+      toLocalInto(me.pos, me.rot, p.pos, this.vLocal);
+      radarPointInto(this.vLocal, this.radarOut);
+      pen.diamond(x + this.radarOut[0] * rr, y + this.radarOut[1] * rr, 5 * u);
       pen.fill(DANGER);
     }
   }
@@ -787,19 +1105,24 @@ export class Hud {
     pen.text(String(left), x, this.hgt * 0.29, 96 + beat * 14, INK, 'center', 'hull');
     if (!me) return;
     const y = this.hgt - 64 * u;
-    const row: [BindingAction, string][] = [['firePrimary', 'Fire'], ['fireSecondary', 'Missile'], ['boost', 'Boost'], ['evadeLeft', 'Evade'], ['cycleTarget', 'Next target']];
-    const cells = row.map(([a, text]) => {
-      const key = a === 'evadeLeft' ? `${labelFor(this.input, 'evadeLeft')} / ${labelFor(this.input, 'evadeRight')}` : labelFor(this.input, a);
-      return { key, text, kw: pen.width(key, 15), tw: pen.width(text, 15, 'text') };
-    });
     const pad = 9 * u;
     const gap = 26 * u;
-    let at = x - (cells.reduce((n, c) => n + c.kw + c.tw + pad * 3, 0) + gap * (cells.length - 1)) / 2;
-    for (const c of cells) {
-      pen.plate(at, y - 17 * u, c.kw + pad * 2, 25 * u, INK);
-      pen.plain(c.key, at + pad, y, 15, '#14191c');
-      pen.text(c.text, at + c.kw + pad * 3, y, 15, INK, 'left', 'text');
-      at += c.kw + c.tw + pad * 3 + gap;
+    let totalW = gap * (WARMUP_ROW.length - 1);
+    for (let i = 0; i < WARMUP_ROW.length; i++) {
+      const [a, text] = WARMUP_ROW[i]!;
+      const key = a === 'evadeLeft' ? `${labelFor(this.input, 'evadeLeft')} / ${labelFor(this.input, 'evadeRight')}` : labelFor(this.input, a);
+      totalW += pen.width(key, 15) + pen.width(text, 15, 'text') + pad * 3;
+    }
+    let at = x - totalW / 2;
+    for (let i = 0; i < WARMUP_ROW.length; i++) {
+      const [a, text] = WARMUP_ROW[i]!;
+      const key = a === 'evadeLeft' ? `${labelFor(this.input, 'evadeLeft')} / ${labelFor(this.input, 'evadeRight')}` : labelFor(this.input, a);
+      const kw = pen.width(key, 15);
+      const tw = pen.width(text, 15, 'text');
+      pen.plate(at, y - 17 * u, kw + pad * 2, 25 * u, INK);
+      pen.plain(key, at + pad, y, 15, '#14191c');
+      pen.text(text, at + kw + pad * 3, y, 15, INK, 'left', 'text');
+      at += kw + tw + pad * 3 + gap;
     }
   }
 
@@ -818,12 +1141,15 @@ export class Hud {
     pen.plate(x - w / 2, y, w, 62 * u, '#0b0f11');
     pen.text(text, x, y + 34 * u, 24, INK, 'center');
     const k = (this.time * 0.7) % 1;
-    pen.path([[x - w * 0.36 + w * 0.58 * k, y + 48 * u], [x - w * 0.36 + w * 0.58 * k + w * 0.14, y + 48 * u]]);
+    pen.seg(x - w * 0.36 + w * 0.58 * k, y + 48 * u, x - w * 0.36 + w * 0.58 * k + w * 0.14, y + 48 * u);
     pen.line(DANGER, 3);
   }
 }
 
-function pointPos(c: CapitalState, p: HardpointState): Vec3 {
-  const l = rotate(c.rot, p.localPos);
-  return [c.pos[0] + l[0], c.pos[1] + l[1], c.pos[2] + l[2]];
+function pointPosInto(c: CapitalState, p: HardpointState, out: Vec3): Vec3 {
+  rotateInto(c.rot, p.localPos[0], p.localPos[1], p.localPos[2], out);
+  out[0] += c.pos[0];
+  out[1] += c.pos[1];
+  out[2] += c.pos[2];
+  return out;
 }

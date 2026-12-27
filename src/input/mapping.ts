@@ -67,14 +67,31 @@ export function responseCurve(x: number, centre: number): number {
  * is no snapping to the axes. Sensitivity bends the curve and never the end point:
  * full stick is the full turn rate at every setting.
  */
-export function shapeStick(x: number, y: number, t: StickTuning, sensitivity = 1): [x: number, y: number] {
+const MOUSE_STICK_TUNING: StickTuning = {
+  get inner() { return TUNING.mouse.inner; },
+  outer: 1,
+  get centre() { return TUNING.mouse.centre; },
+};
+
+/** Radial deadzone and curve into `out` (zero allocations). */
+export function shapeStickInto(x: number, y: number, t: StickTuning, sensitivity: number, out: [number, number]): [number, number] {
   const fx = finite(x);
   const fy = finite(y);
   const len = Math.hypot(fx, fy);
-  if (len <= t.inner) return [0, 0];
+  if (len <= t.inner) {
+    out[0] = 0;
+    out[1] = 0;
+    return out;
+  }
   const travel = clamp((len - t.inner) / (t.outer - t.inner), 0, 1);
   const k = responseCurve(travel, t.centre * sensitivity) / len;
-  return [fx * k, fy * k];
+  out[0] = fx * k;
+  out[1] = fy * k;
+  return out;
+}
+
+export function shapeStick(x: number, y: number, t: StickTuning, sensitivity = 1): [x: number, y: number] {
+  return shapeStickInto(x, y, t, sensitivity, [0, 0]);
 }
 
 /** One axis with a deadzone that grows with the deflection of the other axis. */
@@ -105,21 +122,33 @@ export function approach(current: number, target: number, maxStep: number): numb
   return current + clamp(target - current, -maxStep, maxStep);
 }
 
-/** Virtual stick of the mouse: motion pushes it, time pulls it back to the centre. */
-export function stepMouseStick(
-  stick: readonly [number, number], dx: number, dy: number, dt: number, sensitivity: number,
+/** Virtual stick of the mouse into `out` (zero allocations). */
+export function stepMouseStickInto(
+  stick: readonly [number, number], dx: number, dy: number, dt: number, sensitivity: number, out: [number, number],
 ): [number, number] {
   const decay = Math.exp(-TUNING.mouse.recentre * dt);
   const gain = sensitivity / TUNING.mouse.radius;
   const x = stick[0] * decay + finite(dx) * gain;
   const y = stick[1] * decay + finite(dy) * gain;
   const over = Math.max(1, Math.hypot(x, y));
-  return [x / over, y / over];
+  out[0] = x / over;
+  out[1] = y / over;
+  return out;
+}
+
+/** Virtual stick of the mouse: motion pushes it, time pulls it back to the centre. */
+export function stepMouseStick(
+  stick: readonly [number, number], dx: number, dy: number, dt: number, sensitivity: number,
+): [number, number] {
+  return stepMouseStickInto(stick, dx, dy, dt, sensitivity, [0, 0]);
+}
+
+export function shapeMouseInto(stick: readonly [number, number], out: [number, number]): [number, number] {
+  return shapeStickInto(stick[0], stick[1], MOUSE_STICK_TUNING, 1, out);
 }
 
 export function shapeMouse(stick: readonly [number, number]): [number, number] {
-  const { inner, centre } = TUNING.mouse;
-  return shapeStick(stick[0], stick[1], { inner, outer: 1, centre });
+  return shapeMouseInto(stick, [0, 0]);
 }
 
 /** Screen-down stick or mouse travel to pitch: up is nose up, inverted is flight-stick style. */

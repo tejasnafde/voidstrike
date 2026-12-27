@@ -1,20 +1,68 @@
 import type { Quat, Vec3 } from '../../shared/types';
 
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-export const dist = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+export const dist = (a: Vec3, b: Vec3): number => {
+  const dx = a[0] - b[0];
+  const dy = a[1] - b[1];
+  const dz = a[2] - b[2];
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+};
+
+/** Rotate (vx, vy, vz) by q into out (zero allocations). */
+export function rotateInto(q: Quat, vx: number, vy: number, vz: number, out: Vec3): Vec3 {
+  const x = q[0];
+  const y = q[1];
+  const z = q[2];
+  const w = q[3];
+  const tx = 2 * (y * vz - z * vy);
+  const ty = 2 * (z * vx - x * vz);
+  const tz = 2 * (x * vy - y * vx);
+  out[0] = vx + w * tx + y * tz - z * ty;
+  out[1] = vy + w * ty + z * tx - x * tz;
+  out[2] = vz + w * tz + x * ty - y * tx;
+  return out;
+}
 
 /** Rotate v by q. */
 export function rotate(q: Quat, v: Vec3): Vec3 {
-  const [x, y, z, w] = q;
-  const tx = 2 * (y * v[2] - z * v[1]);
-  const ty = 2 * (z * v[0] - x * v[2]);
-  const tz = 2 * (x * v[1] - y * v[0]);
-  return [v[0] + w * tx + y * tz - z * ty, v[1] + w * ty + z * tx - x * tz, v[2] + w * tz + x * ty - y * tx];
+  return rotateInto(q, v[0], v[1], v[2], [0, 0, 0]);
+}
+
+/** World point as seen from a ship into out (zero allocations). */
+export function toLocalInto(pos: Vec3, rot: Quat, p: Vec3, out: Vec3): Vec3 {
+  const x = -rot[0];
+  const y = -rot[1];
+  const z = -rot[2];
+  const w = rot[3];
+  const vx = p[0] - pos[0];
+  const vy = p[1] - pos[1];
+  const vz = p[2] - pos[2];
+  const tx = 2 * (y * vz - z * vy);
+  const ty = 2 * (z * vx - x * vz);
+  const tz = 2 * (x * vy - y * vx);
+  out[0] = vx + w * tx + y * tz - z * ty;
+  out[1] = vy + w * ty + z * tx - x * tz;
+  out[2] = vz + w * tz + x * ty - y * tx;
+  return out;
 }
 
 /** World point as seen from a ship: x right, y up, z back, in metres. */
 export function toLocal(pos: Vec3, rot: Quat, p: Vec3): Vec3 {
-  return rotate([-rot[0], -rot[1], -rot[2], rot[3]], [p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]]);
+  return toLocalInto(pos, rot, p, [0, 0, 0]);
+}
+
+/** Radar position of a local point into out (zero allocations). */
+export function radarPointInto(l: Vec3, out: [x: number, y: number]): [x: number, y: number] {
+  const side = Math.sqrt(l[0] * l[0] + l[1] * l[1]);
+  const off = Math.atan2(side, -l[2]) / Math.PI;
+  if (side < 1e-6) {
+    out[0] = 0;
+    out[1] = off;
+  } else {
+    out[0] = (l[0] / side) * off;
+    out[1] = (-l[1] / side) * off;
+  }
+  return out;
 }
 
 /**
@@ -23,29 +71,36 @@ export function toLocal(pos: Vec3, rot: Quat, p: Vec3): Vec3 {
  * astern: a blip sits the way you must steer to face it.
  */
 export function radarPoint(l: Vec3): [x: number, y: number] {
-  const side = Math.hypot(l[0], l[1]);
-  const off = Math.atan2(side, -l[2]) / Math.PI;
-  // Dead astern has no side; put it at the bottom, not in the centre.
-  return side < 1e-6 ? [0, off] : [(l[0] / side) * off, (-l[1] / side) * off];
+  return radarPointInto(l, [0, 0]);
 }
 
 /** Screen angle toward a local point: 0 is right, a quarter turn is down. */
-export const screenAngle = (l: Vec3): number => (Math.hypot(l[0], l[1]) < 1e-6 ? Math.PI / 2 : Math.atan2(-l[1], l[0]));
+export const screenAngle = (l: Vec3): number => (l[0] * l[0] + l[1] * l[1] < 1e-12 ? Math.PI / 2 : Math.atan2(-l[1], l[0]));
+
+/** Lead point into out (zero allocations). */
+export function leadPointInto(from: Vec3, pos: Vec3, vel: Vec3, speed: number, delay: number, out: Vec3): Vec3 {
+  let t = delay;
+  for (let i = 0; i < 3; i++) {
+    const ox = pos[0] + vel[0] * t - from[0];
+    const oy = pos[1] + vel[1] * t - from[1];
+    const oz = pos[2] + vel[2] * t - from[2];
+    t = Math.sqrt(ox * ox + oy * oy + oz * oz) / speed + delay;
+  }
+  out[0] = pos[0] + vel[0] * t;
+  out[1] = pos[1] + vel[1] * t;
+  out[2] = pos[2] + vel[2] * t;
+  return out;
+}
 
 /** Where to shoot so a shot of this speed meets a target that holds its course. delay is network lag in seconds. */
 export function leadPoint(from: Vec3, pos: Vec3, vel: Vec3, speed: number, delay = 0): Vec3 {
-  let t = delay;
-  let out: Vec3 = pos;
-  for (let i = 0; i < 3; i++) {
-    out = [pos[0] + vel[0] * t, pos[1] + vel[1] * t, pos[2] + vel[2] * t];
-    t = dist(from, out) / speed + delay;
-  }
-  return [pos[0] + vel[0] * t, pos[1] + vel[1] * t, pos[2] + vel[2] * t];
+  return leadPointInto(from, pos, vel, speed, delay, [0, 0, 0]);
 }
 
 export function clock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  const rem = s % 60;
+  return rem < 10 ? `${Math.floor(s / 60)}:0${rem}` : `${Math.floor(s / 60)}:${rem}`;
 }
 
 export const metres = (m: number): string => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);

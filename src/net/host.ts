@@ -8,8 +8,8 @@ import { InputLatch, Smoother } from './view';
 export type Send = (to: string | null, data: Uint8Array<ArrayBuffer>, reliable: boolean) => void;
 
 const TICKS_PER_SNAPSHOT = Math.round(TICK_RATE / SNAPSHOT_RATE);
-/** Most time one call may simulate; a longer hitch slows the match instead of jumping it. */
-const MAX_CATCH_UP = 0.25;
+/** Most time one rendered frame may simulate (4 ticks), preventing catch-up spirals after a stall. */
+const MAX_FRAME_CATCH_UP = 4 * TICK_DT;
 /** Events kept for a host whose window is hidden. */
 const MAX_LOCAL_EVENTS = 256;
 
@@ -68,28 +68,33 @@ export class HostCore {
   readonly pingMs = 0;
   readonly latch: InputLatch;
   private readonly smoother = new Smoother();
-  private readonly encoder: SnapshotEncoder;
+  private encoder: SnapshotEncoder | null = null;
   private readonly clients = new Map<string, InputQueue>();
+  private readonly given = new Map<number, InputCmd>();
   private outbox: TimedEvent[] = [];
   private batch = 0;
-  private local: SimEvent[] = [];
+  private localA: SimEvent[] = [];
+  private localB: SimEvent[] = [];
+  private useA = true;
   private acc = 0;
 
   /**
-   * template: first state of the match. homes: the ship each player started in,
+   * template: first state of the match (null for offline matches). homes: the ship each player started in,
    * so one who comes back gets it again.
    */
   constructor(
     readonly sim: Sim,
-    template: WorldState,
+    private readonly template: WorldState | null,
     private readonly homes: ReadonlyMap<string, { shipId: number; slot: PlayerSlot }>,
     private readonly selfId: string,
     private readonly send: Send,
     latch = new InputLatch(),
   ) {
     this.latch = latch;
-    this.encoder = new SnapshotEncoder(template);
-    this.encoder.observe(sim.state);
+    if (template) {
+      this.encoder = new SnapshotEncoder(template);
+      this.encoder.observe(sim.state);
+    }
   }
 
   get localShipId(): number | null {
@@ -101,6 +106,10 @@ export class HostCore {
     if (!home || this.clients.has(peerId)) return false;
     this.clients.set(peerId, new InputQueue());
     if (this.sim.shipIdForPilot(peerId) === null) this.sim.setPilot(home.shipId, home.slot);
+    if (!this.encoder) {
+      this.encoder = new SnapshotEncoder(this.template ?? this.sim.snapshot());
+      this.encoder.observe(this.sim.state);
+    }
     this.encoder.resend();
     return true;
   }
@@ -120,8 +129,8 @@ export class HostCore {
     this.send(null, control({ t: 'roster', order, seats: seatsOf(this.sim.state) }), true);
   }
 
-  advance(sec: number): void {
-    this.acc = Math.min(this.acc + sec, MAX_CATCH_UP);
+  advance(sec: number, maxCatchUp = MAX_FRAME_CATCH_UP): void {
+    this.acc = Math.min(this.acc + sec, maxCatchUp);
     while (this.acc >= TICK_DT) {
       this.acc -= TICK_DT;
       this.tick();
@@ -130,14 +139,16 @@ export class HostCore {
 
   /** What to draw now, with the events since the last call. */
   frame(): FrameResult {
-    const events = this.local;
-    this.local = [];
+    const events = this.useA ? this.localA : this.localB;
+    this.useA = !this.useA;
+    (this.useA ? this.localA : this.localB).length = 0;
     return { state: this.smoother.world(this.sim.state, this.acc / TICK_DT), events };
   }
 
   private tick(): void {
     const { sim } = this;
-    const given = new Map<number, InputCmd>();
+    const given = this.given;
+    given.clear();
     const own = this.localShipId;
     const cmd = this.latch.tick();
     if (own !== null) given.set(own, cmd);
@@ -148,13 +159,14 @@ export class HostCore {
     }
     this.smoother.capture(sim.state);
     const events = sim.step(given);
-    this.local.push(...events);
-    if (this.local.length > MAX_LOCAL_EVENTS) this.local.splice(0, this.local.length - MAX_LOCAL_EVENTS);
-    if (this.clients.size === 0) return;
+    const local = this.useA ? this.localA : this.localB;
+    for (let i = 0; i < events.length; i++) local.push(events[i]!);
+    if (local.length > MAX_LOCAL_EVENTS) local.splice(0, local.length - MAX_LOCAL_EVENTS);
+    if (this.clients.size === 0 || !this.encoder) return;
 
     this.encoder.observe(sim.state);
     const { tick } = sim.state;
-    for (const event of events) this.outbox.push({ tick, event });
+    for (let i = 0; i < events.length; i++) this.outbox.push({ tick, event: events[i]! });
     if (tick % TICKS_PER_SNAPSHOT !== 0) return;
     if (this.outbox.length > 0) {
       const list = this.outbox;

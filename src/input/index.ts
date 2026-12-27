@@ -2,7 +2,7 @@ import { getSettings } from '../shared/settings';
 import type { InputCmd, InputDevice, InputSource, MenuNav } from '../shared/types';
 import { bindingLabels, type BindingLabels } from './labels';
 import {
-  approach, hysteresis, NavRepeat, pitchFrom, PressLatch, shapeAxis, shapeMouse, shapeStick, stepMouseStick, stepThrottle, TUNING,
+  approach, hysteresis, NavRepeat, pitchFrom, PressLatch, shapeAxis, shapeMouseInto, shapeStickInto, stepMouseStickInto, stepThrottle, TUNING,
 } from './mapping';
 import { choosePad, IDLE_PAD, padActive, padFamily, padName, readPad, type PadFamily, type PadState } from './pads';
 
@@ -80,7 +80,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
   let mouseDx = 0;
   let mouseDy = 0;
   let mouseTravel = 0;
-  let mouseStick: [number, number] = [0, 0];
+  const mouseStick: [number, number] = [0, 0];
+  const stickOut: [number, number] = [0, 0];
   let keyRoll = 0;
   let keyPitch = 0;
   let keyYaw = 0;
@@ -108,10 +109,15 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     keys.clear();
     mouseButtons.clear();
     mouseDx = mouseDy = 0;
-    mouseStick = [0, 0];
+    mouseStick[0] = 0;
+    mouseStick[1] = 0;
     keyRoll = keyPitch = keyYaw = 0;
     held.fire = held.missile = false;
-    for (const l of Object.values(latch)) l.clear();
+    latch.fire.clear();
+    latch.missile.clear();
+    latch.left.clear();
+    latch.right.clear();
+    latch.cycle.clear();
   }
 
   function releasePointer(): void {
@@ -136,20 +142,53 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     }
   }
 
+  const padEntries: { index: number; active: boolean }[] = [];
+  const connectedPads: Gamepad[] = [];
+  const padStates = new Map<number, PadState>();
+
   // The standard buttons rise into latches here, so poll and pollMenu both see every press.
   function readPads(): void {
-    const all = env.getGamepads().filter((p): p is Gamepad => !!p?.connected);
-    const states = new Map(all.map((p) => [p.index, readPad(p)] as const));
-    const next = choosePad(padIndex, all.map((p) => ({ index: p.index, active: padActive(states.get(p.index)!) })));
-    const switched = next !== padIndex;
-    padIndex = next;
-    pad = all.find((p) => p.index === next) ?? null;
-    const before = switched ? IDLE_PAD : padState;
-    padState = (next !== null && states.get(next)) || { ...IDLE_PAD };
-    if (!pad) {
+    const raw = env.getGamepads();
+    connectedPads.length = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const p = raw[i];
+      if (p?.connected) connectedPads.push(p);
+    }
+    if (connectedPads.length === 0) {
+      padIndex = null;
+      pad = null;
+      padState = IDLE_PAD;
       if (device === 'gamepad') {
         device = 'keyboard';
         // The pad died mid-fight: ask for the pause menu, as consoles do.
+        if (flying()) nav.pause = true;
+      }
+      held.fire = held.missile = false;
+      return;
+    }
+    padStates.clear();
+    padEntries.length = 0;
+    for (let i = 0; i < connectedPads.length; i++) {
+      const p = connectedPads[i]!;
+      const st = readPad(p);
+      padStates.set(p.index, st);
+      padEntries.push({ index: p.index, active: padActive(st) });
+    }
+    const next = choosePad(padIndex, padEntries);
+    const switched = next !== padIndex;
+    padIndex = next;
+    pad = null;
+    for (let i = 0; i < connectedPads.length; i++) {
+      if (connectedPads[i]!.index === next) {
+        pad = connectedPads[i]!;
+        break;
+      }
+    }
+    const before = switched ? IDLE_PAD : padState;
+    padState = (next !== null && padStates.get(next)) || IDLE_PAD;
+    if (!pad) {
+      if (device === 'gamepad') {
+        device = 'keyboard';
         if (flying()) nav.pause = true;
       }
       held.fire = held.missile = false;
@@ -160,14 +199,15 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       padUsedAt = env.now();
     }
 
-    const rose = (k: 'south' | 'east' | 'west' | 'lb' | 'rb' | 'r3' | 'start'): boolean => padState[k] && !before[k];
-    if (rose('lb')) latch.left.press();
-    if (rose('rb')) latch.right.press();
-    if (rose('west') || rose('r3')) latch.cycle.press();
+    if (padState.lb && !before.lb) latch.left.press();
+    if (padState.rb && !before.rb) latch.right.press();
+    if ((padState.west && !before.west) || (padState.r3 && !before.r3)) latch.cycle.press();
     const swap = padFamily(pad.id) === 'switch';
-    if (rose(swap ? 'east' : 'south')) nav.accept = true;
-    if (rose(swap ? 'south' : 'east')) nav.back = true;
-    if (rose('start')) nav.pause = true;
+    const acceptKey = swap ? 'east' : 'south';
+    const backKey = swap ? 'south' : 'east';
+    if (padState[acceptKey] && !before[acceptKey]) nav.accept = true;
+    if (padState[backKey] && !before[backKey]) nav.back = true;
+    if (padState.start && !before.start) nav.pause = true;
   }
 
   listen(env.window, 'keydown', (e: KeyboardEvent) => {
@@ -256,25 +296,33 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       readPads();
       mouseTravel = Math.max(0, mouseTravel - 60 * dtSec);
       const { sensitivity, invertY } = getSettings();
-      const cmd: InputCmd = { ...NEUTRAL_INPUT, throttle };
+      const cmd: InputCmd = {
+        seq: 0, pitch: 0, yaw: 0, roll: 0, throttle,
+        boost: false, brake: false, firePrimary: false, fireSecondary: false,
+        evade: 0, cycleTarget: false,
+      };
 
-      const [mx, my] = [mouseDx, mouseDy];
+      const mx = mouseDx;
+      const my = mouseDy;
       mouseDx = mouseDy = 0;
       if (menuOpen) {
-        for (const l of Object.values(latch)) l.clear();
+        latch.fire.clear();
+        latch.missile.clear();
+        latch.left.clear();
+        latch.right.clear();
+        latch.cycle.clear();
         return cmd;
       }
 
-      const key = (c: string): number => (keys.has(c) ? 1 : 0);
-      mouseStick = stepMouseStick(mouseStick, mx, my, dtSec, sensitivity);
-      keyRoll = approach(keyRoll, key('KeyD') - key('KeyA'), 7 * dtSec);
-      keyYaw = approach(keyYaw, key('ArrowRight') - key('ArrowLeft'), 4 * dtSec);
-      keyPitch = approach(keyPitch, key('ArrowUp') - key('ArrowDown'), 4 * dtSec);
+      stepMouseStickInto(mouseStick, mx, my, dtSec, sensitivity, mouseStick);
+      keyRoll = approach(keyRoll, (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), 7 * dtSec);
+      keyYaw = approach(keyYaw, (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), 4 * dtSec);
+      keyPitch = approach(keyPitch, (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), 4 * dtSec);
 
       if (device === 'gamepad') {
-        const [x, y] = shapeStick(padState.rx, padState.ry, TUNING.aim, sensitivity);
-        cmd.yaw = x;
-        cmd.pitch = pitchFrom(y, invertY);
+        shapeStickInto(padState.rx, padState.ry, TUNING.aim, sensitivity, stickOut);
+        cmd.yaw = stickOut[0];
+        cmd.pitch = pitchFrom(stickOut[1], invertY);
         cmd.roll = shapeAxis(padState.lx, padState.ly, TUNING.lever, TUNING.crossGate);
         const lever = -shapeAxis(padState.ly, padState.lx, TUNING.lever, TUNING.crossGate);
         throttle = stepThrottle(throttle, lever, dtSec, TUNING.throttleMode);
@@ -284,11 +332,11 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         cmd.boost = padState.south || padState.l3;
         cmd.brake = padState.east;
       } else {
-        const [x, y] = shapeMouse(mouseStick);
-        cmd.yaw = Math.max(-1, Math.min(1, x + keyYaw));
-        cmd.pitch = Math.max(-1, Math.min(1, pitchFrom(y, invertY) + keyPitch));
+        shapeMouseInto(mouseStick, stickOut);
+        cmd.yaw = Math.max(-1, Math.min(1, stickOut[0] + keyYaw));
+        cmd.pitch = Math.max(-1, Math.min(1, pitchFrom(stickOut[1], invertY) + keyPitch));
         cmd.roll = keyRoll;
-        throttle = stepThrottle(throttle, key('KeyW') - key('KeyS'), dtSec, 'hold');
+        throttle = stepThrottle(throttle, (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), dtSec, 'hold');
         held.fire = mouseButtons.has(0);
         held.missile = mouseButtons.has(2);
         cmd.boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
@@ -308,7 +356,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       const now = env.now();
       const dt = lastMenuPoll === null ? 0 : now - lastMenuPoll;
       lastMenuPoll = now;
-      if (!flying()) {
+      const inFlight = flying();
+      if (!inFlight) {
         // No poll() for a while: the game is in menus, so give the mouse back.
         releasePointer();
         readPads();
@@ -320,21 +369,20 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         keyNav.up = keyNav.down = keyNav.left = keyNav.right = false;
       }
       const s = padState;
-      const key = (...c: string[]): boolean => c.some((k) => keys.has(k));
-      const dir = (k: 'up' | 'down' | 'left' | 'right', on: boolean): boolean => {
-        const tapped = keyNav[k];
-        keyNav[k] = false;
-        // A tap that ended between two polls is not held any more but still counts once.
-        return repeat[k].step(on || tapped, dt);
-      };
+      const tapUp = keyNav.up; keyNav.up = false;
+      const tapDown = keyNav.down; keyNav.down = false;
+      const tapLeft = keyNav.left; keyNav.left = false;
+      const tapRight = keyNav.right; keyNav.right = false;
       const out: MenuNav = {
-        up: dir('up', s.up || s.ly < -0.55 || key('ArrowUp', 'KeyW')),
-        down: dir('down', s.down || s.ly > 0.55 || key('ArrowDown', 'KeyS')),
-        left: dir('left', s.left || s.lx < -0.55 || key('ArrowLeft', 'KeyA')),
-        right: dir('right', s.right || s.lx > 0.55 || key('ArrowRight', 'KeyD')),
-        ...nav,
+        up: repeat.up.step(s.up || s.ly < -0.55 || keys.has('ArrowUp') || keys.has('KeyW') || tapUp, dt),
+        down: repeat.down.step(s.down || s.ly > 0.55 || keys.has('ArrowDown') || keys.has('KeyS') || tapDown, dt),
+        left: repeat.left.step(s.left || s.lx < -0.55 || keys.has('ArrowLeft') || keys.has('KeyA') || tapLeft, dt),
+        right: repeat.right.step(s.right || s.lx > 0.55 || keys.has('ArrowRight') || keys.has('KeyD') || tapRight, dt),
+        accept: nav.accept,
+        back: nav.back,
+        pause: nav.pause,
         // Only in flight: in a menu, Tab moves the focus.
-        scoreboard: flying() && (key('Tab') || s.select),
+        scoreboard: inFlight && (keys.has('Tab') || s.select),
       };
       nav.accept = nav.back = nav.pause = false;
       return out;
