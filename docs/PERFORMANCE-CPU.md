@@ -166,6 +166,11 @@ Note: `three` is tree-shaken by Vite 8 / Rolldown inside the `render` chunk (`80
 | Vsync / frame-rate limit | Kept ON | Deliberately did NOT pass `--disable-gpu-vsync` or `--disable-frame-rate-limit`: uncapped frames tear, increase GPU input queue latency, and thermally throttle laptops. |
 | ANGLE backend / GPU blocklist | Kept default | Left at Chromium defaults (D3D11 on Windows, Metal on macOS) and did NOT pass `--ignore-gpu-blocklist`: forcing Vulkan/OpenGL or bypassing blocklists crashes older Intel and Windows drivers. |
 
+### Linux (Ubuntu x64) Packaging Addition
+- Added Linux x64 targets (`AppImage` and `tar.gz` fallback for systems without FUSE) in `electron/electron-builder.yml`, `desktop:linux` / `linux` npm scripts, and an `ubuntu-latest` matrix job in `.github/workflows/desktop.yml`.
+- Kept Chromium's OS sandbox enabled by default (never silently passing `--no-sandbox`) and Electron's default X11/XWayland backend (more reliable `requestPointerLock` on Ubuntu GNOME than native Wayland). Added Linux session (`XDG_SESSION_TYPE`) and `--no-sandbox` logging to `voidstrike.log`.
+- Cross-built once on macOS to validate configuration: `Voidstrike-0.1.0-linux-x86_64.AppImage` (128 MB, ELF x86-64 executable) and `Voidstrike-0.1.0-linux-x64.tar.gz` (123 MB, containing `voidstrike`, `README.txt`, `chrome-sandbox`, `resources/app.asar`, `resources/THIRD-PARTY.md`, `resources/LICENSE-three.txt`, and English locales). Build output (`release/`, `dist/`, `electron/node_modules`) was deleted after inspection. **Not launched on Linux.**
+
 ## 7. What a Windows Tester Should Watch For
 
 1. **Second-launch speedup**: First launch builds V8 bytecode cache and D3D11 shader cache; compare menu startup speed on the second launch (`v8CacheOptions: 'bypassHeatCheck'` + immutable `/assets/` cache headers).

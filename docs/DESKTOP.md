@@ -21,7 +21,7 @@ Packages land in `release/`, which git ignores:
 | `Voidstrike-<version>-win-x64-setup.exe` | Windows installer for one user, no admin rights |
 | `Voidstrike-<version>-mac-arm64.zip` | `Voidstrike.app` for Apple silicon |
 | `Voidstrike-<version>-mac-x64.zip` | `Voidstrike.app` for Intel Macs |
-| `Voidstrike-<version>-linux-x64.AppImage` | Single-file Linux x64 app (needs FUSE 2) |
+| `Voidstrike-<version>-linux-x86_64.AppImage` | Single-file Linux x64 app (needs FUSE 2) |
 | `Voidstrike-<version>-linux-x64.tar.gz` | Unpacked Linux x64 archive (fallback without FUSE) |
 
 `.github/workflows/desktop.yml` builds Windows, macOS, and Linux on their own systems. It runs only
@@ -63,7 +63,7 @@ place of the `.glb` models. It also takes screenshots: look at them.
   `tar.gz`. The shell keeps the OS sandbox enabled by default and does not
   silently pass `--no-sandbox`. Testers can either keep the sandbox enabled in
   the `tar.gz` build (`sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`)
-  or opt in to `./Voidstrike-*-linux-x64.AppImage --no-sandbox` (logged to
+  or opt in to `./Voidstrike-*-linux-x86_64.AppImage --no-sandbox` (logged to
   `voidstrike.log`).
 - **Display backend:** The shell keeps Electron's default X11/XWayland backend
   rather than forcing native Wayland, because `requestPointerLock` is more
@@ -83,7 +83,7 @@ inside the Linux tar.gz). In short:
   macOS 15, start it once, then System Settings, Privacy & Security, "Open Anyway".
 - **macOS says the app is damaged:** a zip sent over chat carries a quarantine
   mark. Run `xattr -dr com.apple.quarantine <path to Voidstrike.app>`.
-- **Linux (Ubuntu):** `chmod +x Voidstrike-*-linux-x64.AppImage` and run it
+- **Linux (Ubuntu):** `chmod +x Voidstrike-*-linux-x86_64.AppImage` and run it
   (Ubuntu 22.04+ needs `libfuse2` / `libfuse2t64`), or unpack the `.tar.gz` and
   run `./voidstrike`. On Ubuntu 24.04 AppArmor may require configuring
   `chrome-sandbox` (`tar.gz`) or passing `--no-sandbox`; see `electron/README-linux.txt`.

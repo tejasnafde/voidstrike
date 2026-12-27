@@ -6,16 +6,16 @@ has not been launched on Linux yet, so please tell us first of all whether it
 starts.
 
 Two files are available for x86_64 Linux:
-  Voidstrike-...-linux-x64.AppImage   Single file; needs FUSE (libfuse2).
-  Voidstrike-...-linux-x64.tar.gz     Unpacked archive; use this if FUSE is
-                                      not installed or the AppImage will not
-                                      mount.
+  Voidstrike-...-linux-x86_64.AppImage  Single file; needs FUSE (libfuse2).
+  Voidstrike-...-linux-x64.tar.gz       Unpacked archive; use this if FUSE is
+                                        not installed or the AppImage will not
+                                        mount.
 
 
 START THE GAME (AppImage)
 1. Mark the file executable and run it from a terminal:
-     chmod +x Voidstrike-*-linux-x64.AppImage
-     ./Voidstrike-*-linux-x64.AppImage
+     chmod +x Voidstrike-*-linux-x86_64.AppImage
+     ./Voidstrike-*-linux-x86_64.AppImage
 2. Ubuntu 22.04 and later do not include FUSE 2 by default. If you see
    "dlopen(): error loading libfuse.so.2", either install FUSE 2:
      Ubuntu 24.04+:  sudo apt install libfuse2t64
@@ -42,7 +42,7 @@ You have two options:
        sudo chmod 4755 chrome-sandbox
        ./voidstrike
   B. Run without the OS sandbox for testing (AppImage or tar.gz):
-       ./Voidstrike-*-linux-x64.AppImage --no-sandbox
+       ./Voidstrike-*-linux-x86_64.AppImage --no-sandbox
        # or: ./voidstrike --no-sandbox
      Be aware that --no-sandbox turns off Chromium's OS-level process sandbox.
      The game page still runs with context isolation, a strict Content Security
