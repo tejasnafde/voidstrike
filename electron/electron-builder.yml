@@ -9,7 +9,7 @@ files:
   - from: ../dist
     to: dist
     filter: ['**/*', '!**/*.map']
-extraFiles:
+extraResources:
   - from: ../THIRD-PARTY.md
     to: THIRD-PARTY.md
 electronLanguages: [en, en-US]
