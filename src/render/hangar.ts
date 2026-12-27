@@ -301,7 +301,9 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       shaftMat.uniforms.uTime!.value = time;
       const a = 0.62 + time * 0.055;
       const dist = len * 1.55 + 7 + (1 - e) * 2;
-      camera.position.set(Math.sin(a) * dist, 4.2 + len * 0.13 + 1.3 * Math.sin(time * 0.071), Math.cos(a) * dist).applyQuaternion(bay.quaternion);
+      // A bomber's circle is wider than the bay: slide along the wall, not into it.
+      const side = THREE.MathUtils.clamp(Math.sin(a) * dist, 7 - HALF_W, HALF_W - 7);
+      camera.position.set(side, 4.2 + len * 0.13 + 1.3 * Math.sin(time * 0.071), Math.cos(a) * dist).applyQuaternion(bay.quaternion);
       const target = tmp.set(0, 4.5, 0).applyQuaternion(bay.quaternion);
       camera.up.copy(up);
       camera.lookAt(target);
