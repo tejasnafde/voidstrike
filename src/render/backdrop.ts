@@ -304,13 +304,13 @@ export interface Backdrop {
   dispose(): void;
 }
 
-export function* createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenerator, q: Quality): Generator<void, Backdrop> {
+export function* createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenerator, q: Quality, hurried: () => boolean): Generator<void, Backdrop> {
   const sky = new THREE.WebGLCubeRenderTarget(q.skyFace, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter });
   const skyBake = fullscreenMaterial(SKY_BAKE, { uFace: { value: 0 } });
   yield* bake(gl, skyBake, sky, 2);
   skyBake.dispose();
 
-  const bands = new THREE.WebGLRenderTarget(3072, 1536, { depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter });
+  const bands = new THREE.WebGLRenderTarget(q.giant, q.giant / 2, { depthBuffer: false, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter });
   const giantBake = fullscreenMaterial(GIANT_BAKE, {});
   yield* bake(gl, giantBake, bands, 3);
   giantBake.dispose();
@@ -345,6 +345,12 @@ export function* createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGener
   const envScene = new THREE.Scene();
   const envSurface = surface.clone();
   envScene.add(envSurface);
+  // The prefilter compiles its own shaders on the spot; the sky's need not add to that wait.
+  let compiled = false;
+  gl.setRenderTarget(sky);
+  void gl.compileAsync(envScene, new THREE.PerspectiveCamera()).then(() => { compiled = true; });
+  gl.setRenderTarget(null);
+  while (!compiled && !hurried()) yield;
   material.uniforms.uSunDisc!.value = 0;
   const env = pmrem.fromScene(envScene, 0, 0.1, 10);
   material.uniforms.uSunDisc!.value = 90;

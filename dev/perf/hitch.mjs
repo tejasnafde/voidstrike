@@ -56,7 +56,9 @@ try {
   await page.goto('http://127.0.0.1:5397/?perf');
   await page.waitForFunction(() => window.__vs, null, { timeout: 30000 });
   const press = (k) => page.keyboard.press(k, { delay: 90 });
-  await page.waitForFunction(() => performance.getEntriesByName('match ready')[0] || performance.now() > (window.__vs.renderer.scene && !performance.getEntriesByType('measure').length ? 9000 : 40000), null, { timeout: 45000 });
+  // EARLY=1: a pilot who launches as soon as the menu answers, long before all is ready.
+  if (process.env.EARLY) await page.waitForTimeout(1200);
+  else await page.waitForFunction(() => performance.getEntriesByName('match ready')[0] || performance.now() > (window.__vs.renderer.scene && !performance.getEntriesByType('measure').length ? 9000 : 40000), null, { timeout: 45000 });
   const title = await page.evaluate(() => ({ parts: performance.getEntriesByType('measure').map((m) => `${m.name.replace('build ', '')} ${Math.round(m.duration)}${m.name.startsWith('warm') ? '@' + (m.startTime / 1000).toFixed(1) : ''}`).join(', '), ready: Math.round(performance.getEntriesByName('match ready')[0]?.startTime ?? 0), paint: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0), first: window.__first, h: window.__h.slice() }));
   const show = (list, from) => { for (const x of list.slice(0, 40)) console.log(`+${((x.t - from) / 1000).toFixed(1)}s gap ${x.gap} cpu ${x.cpu} programs +${x.dp} textures +${x.dx} geoms +${x.dg} calls ${x.calls} tris ${x.tris}`); };
   console.log('first drawn menu frame at', title.first, 'ms after navigation; slow frames in the menu:', title.h.length);
@@ -66,8 +68,8 @@ try {
   console.log(`menu frames over 50 ms: ${over.length}, worst ${Math.max(0, ...title.h.map((x) => Math.max(x.gap, x.cpu)))} ms`);
   if (process.env.PROFILE === 'menu') busy((await cdp.send('Profiler.stop')).profile, 15);
   const heading = () => page.evaluate(() => [...document.querySelectorAll('#ui h1')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.textContent.trim().toLowerCase()).join('|'));
-  for (let i = 0; i < 6 && !(await heading()).includes('fly solo'); i++) { await press('Enter'); await page.waitForTimeout(900); }
-  for (let i = 0; i < 5; i++) { await press('ArrowDown'); await page.waitForTimeout(200); }
+  for (let i = 0; i < 6 && !(await heading()).includes('fly solo'); i++) { await press('Enter'); await page.waitForTimeout(process.env.EARLY ? 250 : 900); }
+  for (let i = 0; i < 5; i++) { await press('ArrowDown'); await page.waitForTimeout(process.env.EARLY ? 40 : 200); }
   const start = await page.evaluate(() => { window.__h.length = 0; return Math.round(performance.now()); });
   await press('Enter');
   await page.keyboard.down('KeyW');

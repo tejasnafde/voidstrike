@@ -221,8 +221,9 @@ export function createStencils(seed = 9): { material: THREE.MeshStandardMaterial
 }
 
 /** Rock with triplanar close-up relief, in object space so instances keep their own grain. */
-export function rockMaterial(detail: THREE.Texture): THREE.MeshStandardMaterial {
+export function rockMaterial(detail: THREE.Texture, plain = false): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0.02, vertexColors: true });
+  if (plain) m.defines = { ...m.defines, PLAIN: '' };
   m.onBeforeCompile = (s) => {
     s.uniforms.uDetail = { value: detail };
     s.vertexShader = s.vertexShader
@@ -240,7 +241,12 @@ export function rockMaterial(detail: THREE.Texture): THREE.MeshStandardMaterial 
         vec4 gRock;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec3 bw = pow(abs(normalize(vObjN)), vec3(4.)); bw /= bw.x + bw.y + bw.z;
-        vec4 r0 = tri(vObj / 260. + .3, bw), r1 = tri(vObj / 70., bw), r2 = tri(vObj / 11., bw), r3 = tri(vObj / 2.3, bw);
+        vec4 r0 = tri(vObj / 260. + .3, bw), r1 = tri(vObj / 70., bw), r2 = tri(vObj / 11., bw);
+        #ifdef PLAIN
+        vec4 r3 = vec4(.5);
+        #else
+        vec4 r3 = tri(vObj / 2.3, bw);
+        #endif
         float nearR = 1. - smoothstep(90., 420., length(vViewPosition));
         gRock = r1 * .6 + r2 * .4;
         // Dust in the hollows, bare dark stone on the crowns, and a few iron seams.

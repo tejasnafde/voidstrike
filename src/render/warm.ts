@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gpuDone, markGpu } from './fullscreen';
 
 // Everything a match draws is made ready while the menu shows, a little each frame.
 // A shader compiles in the background first; then each mesh is drawn once, off screen
@@ -10,8 +11,8 @@ const LAYER = 1;
 const FRAME = 1;
 /** Uploaded bytes that count as one frame's work. */
 const FRAME_BYTES = 6e6;
-/** Milliseconds of shader set-up per frame: building the source is on our thread. */
-const COMPILE_MS = 5;
+/** What asking for one shader counts for: ships of a kind share one, so few requests are really new. */
+const COMPILE = FRAME / 3;
 
 /** Yields the cost of each step just done, as a share of one frame. */
 export type Steps = Generator<number, void>;
@@ -20,7 +21,8 @@ export type Steps = Generator<number, void>;
 let doing = '';
 
 /** Runs steps until this frame's share is used up. True once there are none left. */
-export function advance(steps: Steps): boolean {
+export function advance(gl: THREE.WebGLRenderer, steps: Steps): boolean {
+  if (!gpuDone(gl)) return false;
   let used = 0;
   while (used < FRAME) {
     const start = performance.now();
@@ -31,6 +33,7 @@ export function advance(steps: Steps): boolean {
     if (s.done) return true;
     used += s.value;
   }
+  markGpu(gl);
   return false;
 }
 
@@ -77,7 +80,6 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
     o.children = kids;
   };
   const asked = new Set<string>();
-  let since = performance.now();
   for (const m of meshes) {
     const material = m.material as THREE.Material;
     const instanced = (m as THREE.InstancedMesh).isInstancedMesh === true;
@@ -85,6 +87,7 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
     if (!asked.has(key)) {
       asked.add(key);
       compile(m, isClipped(material));
+      yield COMPILE;
     }
     const depth = m.castShadow && gl.shadowMap.enabled ? m.customDepthMaterial : undefined;
     if (depth && !asked.has(depth.uuid)) {
@@ -94,10 +97,7 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
       scene.fog = null;
       compile(instanced ? new THREE.InstancedMesh(m.geometry, depth, 1) : new THREE.Mesh(m.geometry, depth), isClipped(material));
       scene.fog = fog;
-    }
-    if (performance.now() - since > COMPILE_MS) {
-      yield FRAME;
-      since = performance.now();
+      yield COMPILE;
     }
   }
   while (waiting > 0) yield FRAME;

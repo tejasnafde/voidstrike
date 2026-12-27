@@ -111,7 +111,7 @@ function casts(a: Rock, box: ShadowBox): boolean {
 export function* createAsteroids(detail: THREE.Texture, q: Quality): Generator<void, Asteroids> {
   const r = rng(77);
   const object = new THREE.Group();
-  const material = rockMaterial(detail);
+  const material = rockMaterial(detail, q.plain);
   const big: Rock[] = WORLD.asteroids.map((a) => {
     const k = rng(Math.floor(a.variant * 1e6));
     return {

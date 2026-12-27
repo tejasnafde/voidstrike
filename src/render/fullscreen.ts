@@ -40,18 +40,41 @@ export function blit(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, ta
   gl.render(quadScene, quadCamera);
 }
 
-/** Pixels baked in one step: grows and shrinks with how long frames take, so any GPU keeps the menu moving. */
-let share = 1 << 16;
-let lastStep = 0;
+let fence: WebGLSync | null = null;
 
-function pace(): number {
-  const now = performance.now();
-  const gap = now - lastStep;
-  lastStep = now;
-  if (gap > 30) share = Math.max(1 << 14, share / 2);
-  // Steps right after each other belong to one frame, or to a pilot who would not wait.
-  else if (gap > 4) share = Math.min(1 << 20, share * 1.25);
-  return share;
+/** Notes the work sent so far; gpuDone() tells when the GPU has finished it. */
+export function markGpu(gl: THREE.WebGLRenderer): void {
+  const c = gl.getContext() as WebGL2RenderingContext;
+  if (fence) c.deleteSync(fence);
+  fence = c.fenceSync(c.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  c.flush();
+}
+
+/** Work that piles up unseen on the GPU is paid for at once by the next call that needs an answer. */
+export function gpuDone(gl: THREE.WebGLRenderer): boolean {
+  if (!fence) return true;
+  const c = gl.getContext() as WebGL2RenderingContext;
+  if (!c.isContextLost() && c.getSyncParameter(fence, c.SYNC_STATUS) !== c.SIGNALED) return false;
+  c.deleteSync(fence);
+  fence = null;
+  return true;
+}
+
+/** Pixels baked in one step: follows how long the GPU takes, so any of them keeps the menu moving. */
+let share = 1 << 16;
+
+/** Waits for the strip just sent. */
+function* settled(gl: THREE.WebGLRenderer): Generator<void, void> {
+  markGpu(gl);
+  for (let frames = 1; ; frames++) {
+    const before = performance.now();
+    yield;
+    // Called again at once: someone would not wait, and nothing finishes within one task.
+    if (performance.now() - before < 1) return;
+    if (!gpuDone(gl)) continue;
+    share = frames > 1 ? Math.max(1 << 14, share / 2) : Math.min(1 << 20, share * 1.25);
+    return;
+  }
 }
 
 /**
@@ -66,14 +89,14 @@ export function* bake(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, t
   for (let f = 0; f < faces; f++) {
     if (faces > 1) material.uniforms.uFace!.value = f;
     for (let y = 0; y < height;) {
-      const rows = Math.min(height - y, Math.max(8, Math.round(pace() / weight / width)));
+      const rows = Math.min(height - y, Math.max(8, Math.round(share / weight / width)));
       target.scissor.set(0, y, width, rows);
       y += rows;
       // Mipmaps are made after a draw, so only ask for them on the last.
       texture.generateMipmaps = mips && f === faces - 1 && y >= height;
       blit(gl, material, target, f);
       gl.setRenderTarget(null);
-      yield;
+      yield* settled(gl);
     }
   }
   texture.generateMipmaps = mips;

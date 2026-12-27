@@ -124,7 +124,6 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     post.setSize(canvas.width, canvas.height);
     // Shared, or its shaders would compile twice.
     const pmrem = new THREE.PMREMGenerator(gl);
-    pmrem.compileCubemapShader();
     const bakes = [...BACKDROP_BAKES, ...MOON_BAKES, NOISE_BAKE].map((source) => fullscreenMaterial(source, {}));
     const until = function* (work: Promise<unknown>): Generator<void, void> {
       let done = false;
@@ -137,7 +136,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     scene.matrixAutoUpdate = false;
     scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
     scene.fog.color.copy(HAZE_COLOR);
-    const backdrop = yield* createBackdrop(gl, pmrem, q);
+    const backdrop = yield* createBackdrop(gl, pmrem, q, () => hurried);
     scene.environment = backdrop.environment;
     scene.environmentIntensity = 0.85;
     yield;
@@ -228,7 +227,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   }
 
   function warm(x: World): void {
-    if (!x.warm || !advance(x.warm)) return;
+    if (!x.warm || !advance(gl, x.warm)) return;
     x.warm = null;
     performance.mark('match ready');
   }

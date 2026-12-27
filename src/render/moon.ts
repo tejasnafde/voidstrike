@@ -245,10 +245,12 @@ void main(){
   alb *= 1. + steep * ((bed.z - .52) * 1.3 + (bed.w - .5) * .4) + kw * ((r1.z - .5) * .9 + (r2.z - .5) * .6);
   vec3 wn = (uT * wx + uB * wz) * ((r1.x - .5) * 1.7 + (r2.x - .5) * 1.5) + d * ((r1.y - .5) * 1.7 + (r2.y - .5) * 1.5);
   // Grit on the wall at arm's length.
+#ifndef PLAIN
   float kf = kw * (1. - smoothstep(80., 420., vDist));
   vec4 r3 = texture(uDetail, wp.xz / vec2(9., 7.)) * wx + texture(uDetail, wp.yz / vec2(9., 7.)) * wz;
   wn += ((uT * wx + uB * wz) * (r3.x - .5) + d * (r3.y - .5)) * .9 * kf / max(kw, 1e-3);
   alb *= 1. + (r3.z - .5) * .7 * kf;
+#endif
   n = normalize(n + wn * kw);
   // Close-up relief at three scales on the plane that faces us best.
   vec3 p = d * R; vec3 w = abs(d);
@@ -258,7 +260,11 @@ void main(){
   vec4 d1 = texture(uDetail, uv / 610.), d2 = texture(uDetail, mat2(.8,-.6,.6,.8) * uv / 97.), d3 = texture(uDetail, mat2(.6,.8,-.8,.6) * uv / 14.);
   float k1 = 1. - smoothstep(2500., 9000., vDist), k2 = 1. - smoothstep(500., 2200., vDist), k3 = 1. - smoothstep(60., 380., vDist);
   vec2 dn = (d1.xy - .5) * 1.5 * k1 + (d2.xy - .5) * 1.3 * k2 + (d3.xy - .5) * .9 * k3;
+#ifdef PLAIN
+  vec4 d4 = vec4(.5); float k4 = 0.;
+#else
   vec4 d4 = texture(uDetail, mat2(.6,.8,-.8,.6) * uv / 2.7); float k4 = 1. - smoothstep(12., 80., vDist);
+#endif
   dn += (d4.xy - .5) * .8 * k4;
   dn *= 1. - steep * .85;
   n = normalize(n + tx * dn.x + ty * dn.y);
@@ -358,7 +364,7 @@ export function* createMoon(gl: THREE.WebGLRenderer, q: Quality): Generator<void
   const cam = new THREE.Vector3();
   const giantDir = new THREE.Vector3(...WORLD.giant.dir).normalize();
   const material = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, vertexShader: vert(GRID), fragmentShader: FRAG, side: THREE.DoubleSide,
+    glslVersion: THREE.GLSL3, vertexShader: vert(GRID), fragmentShader: FRAG, side: THREE.DoubleSide, defines: q.plain ? { PLAIN: '' } : {},
     uniforms: {
       ...frame, uCam: { value: cam }, uPatchA: { value: patchA.texture }, uPatchB: { value: patchB.texture }, uCubeA: { value: cubeA.texture }, uCubeB: { value: cubeB.texture },
       uDetail: { value: detail.texture }, uSun: { value: SUN_DIR }, uSunColor: { value: SUN_COLOR.clone().multiplyScalar(SUN_INTENSITY) },
