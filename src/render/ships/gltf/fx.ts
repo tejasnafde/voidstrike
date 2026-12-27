@@ -185,6 +185,16 @@ export function buildFx(engines: EngineSpec[], lamps: LampSpec[], fires: THREE.V
     parts.push(tag(plume(), f, [FIRE, 0.22, 0.45 + 0.22 * i, i * 0.61 + 0.1], tint));
   });
   const geometry = merge(parts);
+  // Bounds of the longest flame the shader can draw, so a ship out of view is skipped.
+  const box = new THREE.Box3();
+  const reach = (p: THREE.Vector3, side: number, aft: number): void => {
+    box.expandByPoint(new THREE.Vector3(p.x - side, p.y - side, p.z - side));
+    box.expandByPoint(new THREE.Vector3(p.x + side, p.y + side, p.z + aft));
+  };
+  for (const e of engines) reach(e.pos, e.radius * 1.1, e.radius ** 0.7 * 0.86 * 12.5 * Math.max(1, e.stretch ?? 1) + e.depth);
+  for (const l of lamps) reach(l.pos, l.size + (l.parent ? 3 : 0), l.size + (l.parent ? 3 : 0));
+  for (const f of fires) reach(f, 1, 4);
+  geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
   const uniforms = {
     uTime: { value: 0 },
     uPower: { value: 0 },
@@ -203,7 +213,6 @@ export function buildFx(engines: EngineSpec[], lamps: LampSpec[], fires: THREE.V
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'fx';
-  mesh.frustumCulled = false; // The plume grows past its bounds; one small draw call.
   mesh.renderOrder = 2;
   const rest = lamps.map((l) => l.parent?.worldToLocal(l.pos.clone()));
   return {

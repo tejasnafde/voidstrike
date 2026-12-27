@@ -5,7 +5,7 @@ import { fighter } from './fighters';
 import { capital, equipment, mount } from './capitals';
 import { finish, plumes } from './finish';
 import { buildCapitalModelGltf, buildShipModelGltf, hasCapitalModel, hasShipModel, whenShipModelsLoad } from './gltf';
-export { preloadShipModels } from './gltf';
+export { preloadShipModels, shipModelsSettled, shipModelTextures } from './gltf';
 export { previewMounts } from './capitals';
 
 // Models face -Z, sit at the origin, and are in metres. Each call returns a fresh

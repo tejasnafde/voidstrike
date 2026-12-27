@@ -191,7 +191,11 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
       shared.uDamage.value = damage;
       shared.uPower.value = power;
       shared.uShield.value = shield;
-      for (const p of spins) p.node.rotation.y = time * p.rate;
+      for (const p of spins) {
+        p.node.rotation.y = time * p.rate;
+        // The ship around it lies still and is skipped by the scene's own pass.
+        p.node.updateMatrixWorld(true);
+      }
       for (const fx of effects) fx.update(time, power, boost, damage);
     },
     dispose() {

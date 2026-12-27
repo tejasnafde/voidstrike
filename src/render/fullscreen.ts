@@ -22,6 +22,17 @@ export function fullscreenMaterial(fragmentShader: string, uniforms: Record<stri
   });
 }
 
+/** Compiles in the background; blits that use these materials, or others with the same source, then start at once. */
+export async function compileFullscreen(gl: THREE.WebGLRenderer, materials: readonly THREE.ShaderMaterial[], target: THREE.WebGLRenderTarget | null): Promise<void> {
+  gl.setRenderTarget(target);
+  const all = materials.map((m) => {
+    quad.material = m;
+    return gl.compileAsync(quadScene, quadCamera);
+  });
+  gl.setRenderTarget(null);
+  await Promise.all(all);
+}
+
 /** Run a fragment shader over a whole target (or one cube face). */
 export function blit(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null, face = 0): void {
   quad.material = material;

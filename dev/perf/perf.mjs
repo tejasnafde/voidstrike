@@ -5,7 +5,7 @@ const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/nod
 const [root, mode] = process.argv.slice(2);
 const capped = mode === 'capped';
 const server = await preview({ build: { outDir: root }, logLevel: 'error', preview: { port: 5397, strictPort: true, host: '127.0.0.1' } });
-const exe = '/Users/tejas/Library/Caches/ms-playwright/chromium-1260/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 const args = ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-precise-memory-info'];
 if (!capped) args.push('--disable-gpu-vsync', '--disable-frame-rate-limit');
 let browser;
@@ -23,6 +23,7 @@ try {
     window.__cpu = [];
     window.requestAnimationFrame = (cb) => raf((t) => { const a = performance.now(); cb(t); window.__cpu.push(performance.now() - a); });
   });
+  if (process.env.QUALITY) await page.addInitScript((quality) => localStorage.setItem('voidstrike.settings', JSON.stringify({ quality })), process.env.QUALITY);
   await page.goto('http://127.0.0.1:5397/?perf');
   await page.waitForFunction(() => window.__vs, null, { timeout: 30000 });
   console.log('renderer ready ms', Date.now() - t0);

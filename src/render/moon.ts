@@ -4,7 +4,8 @@ import { bakeCube, blit, fullscreenMaterial } from './fullscreen';
 import { CUBE_DIR, NOISE } from './glsl';
 import { FILL_COLOR, HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
 import type { Quality } from './quality';
-import { MOON_MACRO_GLSL, WORLD } from './worldMap';
+import { settle } from './still';
+import { MOON_MACRO_GLSL, moonHeight, WORLD } from './worldMap';
 
 // The moon is a quadtree of grid patches displaced on the GPU. Relief, normals,
 // albedo and long sun shadows are baked once: a sharp square map for the side the
@@ -281,6 +282,9 @@ void main(){
   outColor = vec4(col, 1.);
 }`;
 
+/** The shaders createMoon bakes with, so they can compile before it runs. */
+export const MOON_BAKES = [BAKE_A, BAKE_B, DETAIL_BAKE];
+
 const bounceColor = FILL_COLOR.clone().multiplyScalar(0.30);
 
 export interface Moon {
@@ -290,7 +294,8 @@ export interface Moon {
   dispose(): void;
 }
 
-export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
+/** Pauses between bakes, so the GPU works them off one at a time. */
+export function* createMoon(gl: THREE.WebGLRenderer, q: Quality): Generator<void, Moon> {
   const { craters, radius } = WORLD.moon;
   const up = new THREE.Vector3(...WORLD.moon.frame.pole);
   const T = new THREE.Vector3(...WORLD.moon.frame.u);
@@ -310,13 +315,19 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
 
   const a = fullscreenMaterial(BAKE_A, { ...macro, ...frame, uFace: { value: 0 }, uPatch: { value: true }, uEps: { value: PATCH_SIZE / q.moonPatch } });
   blit(gl, a, patchA);
+  gl.setRenderTarget(null);
+  yield;
   a.uniforms.uPatch!.value = false;
   a.uniforms.uEps!.value = (radius * 1.6) / q.moonFace;
   bakeCube(gl, a, cubeA);
+  yield;
   const b = fullscreenMaterial(BAKE_B, { ...macro, ...frame, uFace: { value: 0 }, uPatch: { value: true }, uSun: { value: SUN_DIR }, uPatchA: { value: patchA.texture }, uCubeA: { value: cubeA.texture } });
   blit(gl, b, patchB);
+  gl.setRenderTarget(null);
+  yield;
   b.uniforms.uPatch!.value = false;
   bakeCube(gl, b, cubeB);
+  yield;
   const dm = fullscreenMaterial(DETAIL_BAKE, {});
   blit(gl, dm, detail);
   gl.setRenderTarget(null);
@@ -372,6 +383,11 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
   const pv = new THREE.Matrix4();
   const sphere = new THREE.Sphere();
   const camDir = new THREE.Vector3();
+  const inView = (at: THREE.Vector3, r: number): boolean => {
+    sphere.center.copy(at).add(center);
+    sphere.radius = r;
+    return frustum.intersectsSphere(sphere);
+  };
   let count = 0;
   let horizon = 0;
 
@@ -393,10 +409,15 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
     // Past the horizon, allowing for the node's own extent.
     const ang = Math.acos(Math.min(1, Math.max(-1, sphere.center.dot(camDir))));
     if (ang - (size * 0.75) > horizon) return;
+    const u = sphere.center.dot(T) * radius;
+    const v = sphere.center.dot(B) * radius;
+    // Relief spans 500 m, but a small patch near the arena is known to lie close to its own height.
+    const known = width < 600 && sphere.center.dot(up) > 0 && Math.max(Math.abs(u), Math.abs(v)) < PATCH_SIZE * 0.45;
+    const h = known ? moonHeight(u, v) : 0;
     sphere.center.multiplyScalar(radius);
     const dist = Math.max(0, sphere.center.distanceTo(cam) - width * 0.72);
-    sphere.center.add(center);
-    sphere.radius = width * 0.75 + 420;
+    sphere.center.multiplyScalar(1 + h / radius).add(center);
+    sphere.radius = width * 0.75 + (known ? 70 + Math.min(350, width * 1.4) : 420);
     if (!frustum.intersectsSphere(sphere)) return;
     if (depth < 9 && dist < width * SPLIT) {
       const h = size / 2;
@@ -413,6 +434,7 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
     count++;
   }
 
+  settle(object);
   return {
     object,
     detail: detail.texture,
@@ -426,9 +448,13 @@ export function createMoon(gl: THREE.WebGLRenderer, q: Quality): Moon {
       count = 0;
       for (let f = 0; f < 6; f++) visit(f, -1, -1, 2, 0);
       geometry.instanceCount = count;
-      boulders.update(cam);
-      nodes.needsUpdate = true;
-      morphs.needsUpdate = true;
+      ground.visible = count > 0;
+      boulders.update(cam, inView);
+      nodes.clearUpdateRanges();
+      nodes.addUpdateRange(0, count * 4);
+      morphs.clearUpdateRanges();
+      morphs.addUpdateRange(0, count * 2);
+      nodes.needsUpdate = morphs.needsUpdate = count > 0;
     },
     dispose() {
       for (const t of [patchA, patchB, cubeA, cubeB, detail]) t.dispose();

@@ -53,6 +53,22 @@ export function whenShipModelsLoad(done: () => void): () => void {
   };
 }
 
+/** True once every model file has loaded or failed; also when nobody asked for them. */
+export const shipModelsSettled = (): boolean => settled || !loading;
+
+/** Pictures of one ship, or of every model. */
+export function shipModelTextures(cls?: ShipClassId, team?: Team): THREE.Texture[] {
+  const out = new Set<THREE.Texture>();
+  for (const [name, scene] of templates) {
+    if (cls !== undefined && team !== undefined && name !== `${FACTION[team]}-${cls}`) continue;
+    scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const v of Object.values(o.material as object)) if (v instanceof THREE.Texture) out.add(v);
+    });
+  }
+  return [...out];
+}
+
 export function hasShipModel(cls: ShipClassId, team: Team): boolean {
   return templates.has(`${FACTION[team]}-${cls}`);
 }
@@ -73,7 +89,20 @@ function prepare(scene: THREE.Group): void {
     if (!(o instanceof THREE.Mesh)) return;
     const m = o.material as THREE.MeshStandardMaterial;
     for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap, m.emissiveMap]) if (t) t.anisotropy = 8;
+    const g = o.geometry as THREE.BufferGeometry;
+    // Every array is a view into the whole file, so one left behind keeps all of it.
+    // Hit points are picked from the far mesh: that one keeps a copy of its corners.
+    let far = false;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) far ||= p.name === 'lod1';
+    if (far) g.setAttribute('position', (g.getAttribute('position') as THREE.BufferAttribute).clone());
+    for (const [name, a] of Object.entries(g.attributes)) if (!far || name !== 'position') (a as THREE.BufferAttribute).onUpload(release);
+    g.index?.onUpload(release);
   });
+}
+
+/** Drops the main-memory copy once the GPU has its own. */
+function release(this: THREE.BufferAttribute): void {
+  (this as { array: unknown }).array = null;
 }
 
 const vec = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3());

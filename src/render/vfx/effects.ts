@@ -3,6 +3,7 @@ import type { ProjectileState, SimEvent, Team, WorldState } from '../../shared/t
 import { SHIP_SIZE, BREAK_Z, type CapitalView, type Fleet, type ShipView } from '../fleet';
 import { TEAM_HDR } from '../palette';
 import type { Quality } from '../quality';
+import { settle } from '../still';
 import { WORLD } from '../worldMap';
 import { Bolts } from './bolts';
 import { Debris } from './debris';
@@ -59,12 +60,13 @@ export class Effects {
     this.ribbons = new Ribbons(noise, 8000);
     this.shields = new Shields(noise);
     this.debris = new Debris(700);
+    this.object.add(this.debris.mesh, this.ribbons.mesh, this.shields.mesh, this.particles.mesh, this.bolts.object);
+    settle(this.object);
     for (let i = 0; i < q.lights; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 1500, 2);
       this.lights.push({ light, peak: 0, born: 0, life: 1 });
       this.object.add(light);
     }
-    this.object.add(this.debris.mesh, this.ribbons.mesh, this.shields.mesh, this.particles.mesh, this.bolts.object);
   }
 
   // -------------------------------------------------------------- building blocks

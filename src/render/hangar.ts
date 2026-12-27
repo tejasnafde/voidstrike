@@ -29,14 +29,22 @@ void main(){
   outColor = vec4(uColor * a * d, 0.);
 }`;
 
+export interface Showcase { cls: ShipClassId; team: Team }
+
 export interface Hangar {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  update(showcase: { cls: ShipClassId; team: Team }, dt: number): void;
+  /** Lights the bay by its own reflections and hangs up the sky. Draws the whole bay, so compile the scene first. */
+  light(sky: THREE.Object3D): void;
+  /** Puts a ship in the bay unseen, so its shaders can be made ready first. */
+  stage(showcase: Showcase): THREE.Object3D;
+  /** From now on ships are shown; until then the cradle stands empty. */
+  open(): void;
+  update(showcase: Showcase, dt: number): void;
   dispose(): void;
 }
 
-export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: THREE.Texture, environment: THREE.Texture, build: ModelBuilders, q: Quality): Hangar {
+export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, noise: THREE.Texture, environment: THREE.Texture, build: ModelBuilders, q: Quality): Hangar {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(36, 1.6, 0.3, 130000);
   // Bay space: -Z out of the mouth, towards the giant; +Y as close to the sun as that allows.
@@ -193,6 +201,10 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
   lampLight(22, 9, -6, 620, 0xffc890);
   lampLight(0, 13, -46, 900, 0xe9d2b0);
 
+  // Dark until a ship stands here, but counted from the start: the number of lights is part of every shader.
+  const rim = new THREE.PointLight(0xffffff, 0, 40, 2);
+  bay.add(rim);
+
   // Visible shafts under each louvre.
   const shaftMat = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, ...PREMULTIPLIED,
@@ -217,13 +229,15 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
   // Reflections come from the bay itself, so hulls pick up the lamps and the mouth.
   scene.environment = environment;
   scene.environmentIntensity = 1;
-  shafts.visible = false;
-  const pmrem = new THREE.PMREMGenerator(gl);
-  const probe = pmrem.fromScene(scene, 0, 0.1, 400, { position: V(0, 7, 0).applyQuaternion(bay.quaternion) });
-  pmrem.dispose();
-  shafts.visible = true;
-  scene.environment = probe.texture;
-  scene.environmentIntensity = 0.8;
+  let probe: THREE.WebGLRenderTarget | null = null;
+  const light = (sky: THREE.Object3D): void => {
+    shafts.visible = false;
+    probe = pmrem.fromScene(scene, 0, 0.1, 400, { position: V(0, 7, 0).applyQuaternion(bay.quaternion) });
+    shafts.visible = true;
+    scene.environment = probe.texture;
+    scene.environmentIntensity = 0.8;
+    scene.add(sky);
+  };
 
   const models = new Map<string, ShipModel>();
   let shown: ShipModel | null = null;
@@ -231,32 +245,42 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
   const stand = new THREE.Group();
   stand.position.y = 4.4;
   bay.add(stand);
-  const rim = new THREE.PointLight(0xffffff, 0, 40, 2);
-  bay.add(rim);
   let time = 0;
   let swap = 1;
+  let opened = false;
+  const stage = (s: Showcase): ShipModel => {
+    const name = `${s.cls}/${s.team}`;
+    let m = models.get(name);
+    if (!m) {
+      m = build.ship(s.cls, s.team);
+      m.root.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh && !(x.material as THREE.Material).transparent) x.castShadow = x.receiveShadow = true; });
+      m.root.visible = false;
+      stand.add(m.root);
+      models.set(name, m);
+    }
+    return m;
+  };
 
   return {
     scene,
     camera,
+    light,
+    stage: (s) => stage(s).root,
+    open() {
+      opened = true;
+    },
     update(showcase, dt) {
       time += dt;
       swap = Math.min(1, swap + dt * 1.6);
       const key2 = `${showcase.cls}/${showcase.team}`;
-      if (key2 !== shownKey) {
-        let m = models.get(key2);
-        if (!m) {
-          m = build.ship(showcase.cls, showcase.team);
-          m.root.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh && !(x.material as THREE.Material).transparent) x.castShadow = x.receiveShadow = true; });
-          models.set(key2, m);
-        }
-        if (shown) stand.remove(shown.root);
-        stand.add(m.root);
-        shown = m;
+      if (opened && key2 !== shownKey) {
+        if (shown) shown.root.visible = false;
+        shown = stage(showcase);
+        shown.root.visible = true;
         shownKey = key2;
         swap = 0;
       }
-      shown!.update(dt, { throttle: 0.08 + 0.03 * Math.sin(time * 1.3), boosting: false, hullFrac: 1 });
+      shown?.update(dt, { throttle: 0.08 + 0.03 * Math.sin(time * 1.3), boosting: false, hullFrac: 1 });
       // A new ship is lowered the last metre onto its cradle.
       const e = 1 - (1 - swap) ** 3;
       stand.position.y = 4.4 + (1 - e) * 1.6;
@@ -278,7 +302,7 @@ export function createHangar(gl: THREE.WebGLRenderer, plating: Plating, noise: T
     dispose() {
       for (const g of geometries) g.dispose();
       for (const m of models.values()) m.dispose();
-      shaftGeo.dispose(); shaftMat.dispose(); probe.dispose();
+      shaftGeo.dispose(); shaftMat.dispose(); probe?.dispose();
       wallMat.map?.dispose(); wallMat.bumpMap?.dispose(); deckMat.roughnessMap?.dispose();
       wallMat.dispose(); deckMat.dispose(); lampMat.dispose(); key.dispose();
     },

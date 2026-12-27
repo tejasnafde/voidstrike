@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { Builder, createStencils, createWindows, hullMaterial, type Plating, STENCILS } from './materials';
 import type { ArcCollider, BoxCollider, CapsuleCollider } from '../shared/map';
+import { castShadow } from './shadow';
+import { settle } from './still';
 import { rng, WORLD } from './worldMap';
 
 // The derelict ring, drawn over the sim's collider list part by part. Dead long
@@ -24,7 +26,8 @@ const WARM = new THREE.Color(5.5, 2.9, 1.1);
 const RED = new THREE.Color(9, 0.7, 0.25);
 const COLD = new THREE.Color(1.6, 2.6, 2.7);
 
-export function createStation(plating: Plating): Station {
+/** Pauses after each stretch of hull. */
+export function* createStation(plating: Plating): Generator<void, Station> {
   const { center, parts } = WORLD.station;
   const r = rng(31337);
   const object = new THREE.Group();
@@ -47,7 +50,7 @@ export function createStation(plating: Plating): Station {
       const g = b.build();
       geometries.push(g);
       const mesh = new THREE.Mesh(g, m);
-      mesh.castShadow = m === shell;
+      if (m === shell) castShadow(mesh);
       mesh.receiveShadow = m === shell || m === cabins.material;
       object.add(mesh);
     }
@@ -63,7 +66,7 @@ export function createStation(plating: Plating): Station {
     w.color.setRGB(v, v, v);
   };
 
-  function buildArc(c: ArcCollider): void {
+  function* buildArc(c: ArcCollider): Generator<void, void> {
     const R = c.ringRadius;
     const T = c.outer;
     const hollow = c.inner > 0;
@@ -257,6 +260,7 @@ export function createStation(plating: Plating): Station {
         }
       }
       add(b, l, w, n1);
+      yield;
     }
   }
 
@@ -454,11 +458,13 @@ export function createStation(plating: Plating): Station {
 
   for (const part of parts) {
     const c = part.collider;
-    if (c.shape === 'arc') buildArc(c);
+    if (c.shape === 'arc') yield* buildArc(c);
     else if (c.shape === 'capsule') buildSpoke(c);
     else if (c.shape === 'box') buildModule(c);
   }
+  yield;
   buildHub();
+  yield;
   {
     const g = beacons.build();
     geometries.push(g);
@@ -480,6 +486,8 @@ export function createStation(plating: Plating): Station {
     mesh.receiveShadow = true;
     object.add(mesh);
   }
+
+  settle(object);
 
   return {
     object,

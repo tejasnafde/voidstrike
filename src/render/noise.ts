@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { blit, fullscreenMaterial } from './fullscreen';
 
 /** One tiling texture for fire, smoke, dust and light shafts: billow, ridges, fine wisps, cells. */
-const NOISE_BAKE = /* glsl */ `
+export const NOISE_BAKE = /* glsl */ `
 float h2(vec2 p, float m, float s){ p = mod(p, m) + s; vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vn(vec2 p, float m, float s){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(h2(i, m, s), h2(i+vec2(1,0), m, s), f.x), mix(h2(i+vec2(0,1), m, s), h2(i+vec2(1,1), m, s), f.x), f.y); }

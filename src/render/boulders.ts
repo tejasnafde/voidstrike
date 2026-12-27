@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rock } from './asteroids';
 import { NOISE } from './glsl';
 import type { Quality } from './quality';
-import { WORLD } from './worldMap';
+import { moonHeight, WORLD } from './worldMap';
 
 // Loose rock on the moon. A grid of cells slides with the camera; each cell always
 // grows the same boulder on the same spot, and the GPU stands it on the baked relief.
@@ -11,6 +11,7 @@ import { WORLD } from './worldMap';
 
 const PLACE = (sample: string, cell: number, n: number, min: number, max: number, chance: number): string => /* glsl */ `
 precision highp float;
+in float aId; // which cell of the grid: only those in view are sent
 uniform vec3 uCam; uniform vec2 uCell; uniform sampler2D uPatchB;
 ${NOISE}
 ${sample}
@@ -19,7 +20,8 @@ vec3 dirAt(vec2 g){ g /= R; return uT * g.x + uB * g.y + uUp * sqrt(1. - dot(g, 
 float heightAt(vec3 d){ return textureLod(uPatchA, patchCoord(d).xy, 0.).w; }
 // Ground position in surface metres and size; size 0 means an empty cell.
 vec4 place(out vec4 rnd){
-  vec2 id = vec2(float(gl_InstanceID % N), float(gl_InstanceID / N)) - float(N / 2) + uCell;
+  int cell = int(aId + .5);
+  vec2 id = vec2(float(cell % N), float(cell / N)) - float(N / 2) + uCell;
   rnd = vec4(hash33(vec3(id, 3.)), hash13(vec3(id, 11.)));
   vec2 g = (id + rnd.xy) * CELL;
   if (length(g) > 6400.) return vec4(0.);
@@ -97,9 +99,13 @@ void main(){
   outColor = vec4(0., 0., 0., (1. - smoothstep(1. - soft, 1., r)) * .93 * vQ.z);
 }`;
 
+/** Cells along one side of a block that is culled as one. */
+const BLOCK = 6;
+
 export interface Boulders {
   object: THREE.Group;
-  update(cam: THREE.Vector3): void;
+  /** cam is relative to the moon's centre, inView is in the same space. */
+  update(cam: THREE.Vector3, inView: (at: THREE.Vector3, radius: number) => boolean): void;
   dispose(): void;
 }
 
@@ -110,11 +116,15 @@ export function createBoulders(sample: string, shared: Record<string, THREE.IUni
   const { frame, radius } = WORLD.moon;
   const T = new THREE.Vector3(...frame.u);
   const B = new THREE.Vector3(...frame.v);
-  const fields: { cell: number; uCell: THREE.Vector2 }[] = [];
+  const up = new THREE.Vector3(...frame.pole);
+  const at = new THREE.Vector3();
+  const fields: { cell: number; n: number; uCell: THREE.Vector2; ids: THREE.InstancedBufferAttribute; draws: THREE.InstancedBufferGeometry[] }[] = [];
   const trash: { dispose(): void }[] = [];
 
   const field = (cell: number, n: number, min: number, max: number, chance: number, detail: number): void => {
     const uCell = new THREE.Vector2();
+    const ids = new THREE.InstancedBufferAttribute(Float32Array.from({ length: n * n }, (_, i) => i), 1).setUsage(THREE.DynamicDrawUsage);
+    const draws: THREE.InstancedBufferGeometry[] = [];
     const uniforms = { ...shared, uCell: { value: uCell } };
     const head = PLACE(sample, cell, n, min, max, chance);
     const mesh = (src: THREE.BufferGeometry, body: string, frag: string, extra: THREE.ShaderMaterialParameters, order: number): void => {
@@ -122,7 +132,9 @@ export function createBoulders(sample: string, shared: Record<string, THREE.IUni
       g.setAttribute('position', src.getAttribute('position'));
       if (src.getAttribute('normal')) g.setAttribute('normal', src.getAttribute('normal'));
       g.setIndex(src.getIndex());
+      g.setAttribute('aId', ids);
       g.instanceCount = n * n;
+      draws.push(g);
       const material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: head + body, fragmentShader: frag, uniforms, ...extra });
       const m = new THREE.Mesh(g, material);
       m.frustumCulled = false;
@@ -132,7 +144,7 @@ export function createBoulders(sample: string, shared: Record<string, THREE.IUni
     };
     mesh(rock(0, detail), ROCK_BODY, ROCK_FRAG, {}, 0);
     mesh(strip(), SHADOW_BODY, SHADOW_FRAG, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }, -20);
-    fields.push({ cell, uCell });
+    fields.push({ cell, n, uCell, ids, draws });
   };
   const k = Math.sqrt(q.boulders);
   if (k > 0) {
@@ -141,13 +153,34 @@ export function createBoulders(sample: string, shared: Record<string, THREE.IUni
   }
   return {
     object,
-    update(cam) {
+    update(cam, inView) {
       const r = cam.length();
       object.visible = k > 0 && r - radius < 1100 && cam.y > 0;
       if (!object.visible) return;
       const u = (cam.dot(T) / r) * radius;
       const v = (cam.dot(B) / r) * radius;
-      for (const f of fields) f.uCell.set(Math.floor(u / f.cell), Math.floor(v / f.cell));
+      for (const f of fields) {
+        f.uCell.set(Math.floor(u / f.cell), Math.floor(v / f.cell));
+        // Whole blocks of cells are kept or dropped against the view.
+        const { cell, n, ids, draws } = f;
+        let count = 0;
+        for (let by = 0; by < n; by += BLOCK) for (let bx = 0; bx < n; bx += BLOCK) {
+          const gu = (bx + BLOCK / 2 - n / 2 + f.uCell.x) * cell;
+          const gv = (by + BLOCK / 2 - n / 2 + f.uCell.y) * cell;
+          const x = gu / radius;
+          const y = gv / radius;
+          at.copy(up).multiplyScalar(Math.sqrt(Math.max(0, 1 - x * x - y * y))).addScaledVector(T, x).addScaledVector(B, y).multiplyScalar(radius + moonHeight(gu, gv));
+          // Half the block's diagonal, its steepest walls, and the shadows that lead out of it.
+          if (!inView(at, BLOCK * cell * 1.5 + 70)) continue;
+          const y1 = Math.min(n, by + BLOCK);
+          const x1 = Math.min(n, bx + BLOCK);
+          for (let j = by; j < y1; j++) for (let i = bx; i < x1; i++) (ids.array as Float32Array)[count++] = j * n + i;
+        }
+        for (const g of draws) g.instanceCount = count;
+        ids.clearUpdateRanges();
+        ids.addUpdateRange(0, count);
+        ids.needsUpdate = count > 0;
+      }
     },
     dispose() {
       for (const t of trash) t.dispose();

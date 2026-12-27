@@ -1,13 +1,24 @@
 import * as THREE from 'three';
+import { CAPITAL_HARDPOINTS, CAPITALS } from '../shared/map';
 import type { CapitalState, HardpointState, ShipClassId, ShipState, Team, WorldState } from '../shared/types';
 import type { CapitalModel, ShipModel } from './ships';
+import { castShadow } from './shadow';
+import { Still } from './still';
+import type { Steps } from './warm';
 import { WORLD } from './worldMap';
 import { newTrail, type TrailState } from './vfx/ribbons';
 
 export interface ModelBuilders {
   ship(cls: ShipClassId, team: Team): ShipModel;
   capital(team: Team, hardpoints: readonly HardpointState[]): CapitalModel;
+  /** False while model files are still loading; absent when there are none to wait for. */
+  ready?(): boolean;
+  /** Pictures the models of one side, or all of them, will draw with. */
+  textures?(cls?: ShipClassId, team?: Team): THREE.Texture[];
 }
+
+/** Ships kept ready per side: the usual bots, plus one more of whichever class the pilot picks. */
+const STOCK: readonly ShipClassId[] = ['fighter', 'fighter', 'interceptor', 'interceptor', 'interceptor', 'bomber', 'bomber'];
 
 /** Shield shell half-sizes and chase distances by class. */
 export const SHIP_SIZE: Record<ShipClassId, { shell: THREE.Vector3; length: number }> = {
@@ -17,7 +28,8 @@ export const SHIP_SIZE: Record<ShipClassId, { shell: THREE.Vector3; length: numb
 };
 
 export class ShipView {
-  readonly root = new THREE.Group();
+  /** Still while hidden: a dead or spare ship costs nothing. */
+  readonly root = new Still();
   readonly trails: TrailState[];
   readonly tips: [TrailState, TrailState] = [newTrail(), newTrail()];
   readonly smoke = newTrail();
@@ -46,14 +58,15 @@ export class ShipView {
 }
 
 export class CapitalView {
-  readonly root = new THREE.Group();
+  /** Capital ships hold their place, so their matrices are built only when the pose changes. */
+  readonly root = new Still();
   readonly alive = new Map<number, boolean>();
   hullFrac = 1;
   /** True once the hull has broken and the halves have replaced the model. */
   broken = false;
-  /** Frames left to draw the unbroken halves instead, so their shaders compile at load. */
-  warm = 2;
-  halves: { root: THREE.Object3D; plane: THREE.Plane; drift: THREE.Vector3; axis: THREE.Vector3; rate: number }[] = [];
+  /** Hardpoints hidden on the halves, because they were gone when the ship broke. */
+  lost: THREE.Object3D[] = [];
+  halves: { root: Still; plane: THREE.Plane; drift: THREE.Vector3; axis: THREE.Vector3; rate: number }[] = [];
 
   constructor(readonly id: number, readonly team: Team, readonly model: CapitalModel) {
     this.root.add(model.root);
@@ -66,7 +79,9 @@ function shadows(o: THREE.Object3D): void {
     if (!m.isMesh) return;
     const mat = Array.isArray(m.material) ? m.material[0]! : m.material;
     const solid = !mat.transparent && !(mat as THREE.ShaderMaterial).isShaderMaterial;
-    m.castShadow = m.receiveShadow = solid;
+    m.receiveShadow = solid;
+    if (solid) castShadow(m);
+    else m.castShadow = false;
   });
 }
 
@@ -77,12 +92,39 @@ export class Fleet {
   readonly capitals = new Map<number, CapitalView>();
   private readonly spare: ShipView[] = [];
 
-  constructor(private readonly build: ModelBuilders) {}
+  constructor(private readonly build: ModelBuilders, private readonly detail = 1) {
+    this.object.matrixAutoUpdate = false;
+  }
+
+  /** Builds the ships of a usual match ahead of time, one per step. */
+  *stock(): Steps {
+    for (const team of [0, 1] as const) for (const cls of STOCK) {
+      if (this.ships.size > 0) return; // a match has begun and made its own
+      const v = this.make(cls, team);
+      v.root.visible = false;
+      this.spare.push(v);
+      yield 0.5;
+    }
+    for (const c of CAPITALS) {
+      if (this.capitals.has(c.id)) continue;
+      this.makeCapital(c.id, c.team, CAPITAL_HARDPOINTS.map((h, i) => ({ id: c.id + 1 + i, kind: h.kind, localPos: h.localPos, hp: h.hp, hpMax: h.hp, alive: true })));
+      yield 1;
+    }
+  }
+
+  private scaleDetail(root: THREE.Object3D): void {
+    root.traverse((o) => { if (o instanceof THREE.LOD) for (const l of o.levels) l.distance *= this.detail; });
+  }
 
   private take(s: ShipState): ShipView {
     const i = this.spare.findIndex((v) => v.cls === s.cls && v.team === s.team);
     if (i >= 0) return this.spare.splice(i, 1)[0]!;
-    const view = new ShipView(s.cls, s.team, this.build.ship(s.cls, s.team));
+    return this.make(s.cls, s.team);
+  }
+
+  private make(cls: ShipClassId, team: Team): ShipView {
+    const view = new ShipView(cls, team, this.build.ship(cls, team));
+    this.scaleDetail(view.root);
     shadows(view.root);
     this.object.add(view.root);
     return view;
@@ -100,6 +142,7 @@ export class Fleet {
         v.root.visible = s.alive;
         v.cut();
       }
+      v.root.still = !s.alive;
       v.root.position.set(s.pos[0], s.pos[1], s.pos[2]);
       v.root.quaternion.set(s.rot[0], s.rot[1], s.rot[2], s.rot[3]);
       v.velocity.set(s.vel[0], s.vel[1], s.vel[2]);
@@ -125,20 +168,20 @@ export class Fleet {
 
   private syncCapital(c: CapitalState, dt: number): void {
     let v = this.capitals.get(c.id);
-    // A living ship in the state after a wreck here means a new match: rebuild.
-    if (v && (v.team !== c.team || (c.alive && v.broken))) {
+    const fits = v && v.team === c.team && (v.alive.size > 0 || c.hardpoints.every((h) => v!.model.hardpoints.has(h.id)));
+    if (v && !fits) {
       this.dropCapital(c.id, v);
       v = undefined;
     }
-    if (!v) {
-      v = new CapitalView(c.id, c.team, this.build.capital(c.team, c.hardpoints));
-      shadows(v.root);
-      this.object.add(v.root);
-      this.capitals.set(c.id, v);
-      this.makeHalves(v);
+    v ??= this.makeCapital(c.id, c.team, c.hardpoints);
+    // A living ship in the state after a wreck here means a new match.
+    if (c.alive && v.broken) this.mend(v);
+    const { position, quaternion } = v.root;
+    if (position.x !== c.pos[0] || position.y !== c.pos[1] || position.z !== c.pos[2] || quaternion.x !== c.rot[0] || quaternion.y !== c.rot[1] || quaternion.z !== c.rot[2] || quaternion.w !== c.rot[3]) {
+      position.set(c.pos[0], c.pos[1], c.pos[2]);
+      quaternion.set(c.rot[0], c.rot[1], c.rot[2], c.rot[3]);
+      v.root.updateMatrixWorld(true);
     }
-    v.root.position.set(c.pos[0], c.pos[1], c.pos[2]);
-    v.root.quaternion.set(c.rot[0], c.rot[1], c.rot[2], c.rot[3]);
     v.hullFrac = c.alive ? c.hull / c.hullMax : 0;
     for (const h of c.hardpoints) {
       if (v.alive.get(h.id) === h.alive) continue;
@@ -147,17 +190,27 @@ export class Fleet {
       if (o) o.visible = h.alive;
     }
     v.model.update(dt, { hullFrac: v.hullFrac, shielded: c.shielded && c.alive });
-    if (v.warm > 0) {
-      v.warm--;
-      // Closed up, the two halves look exactly like the whole ship.
-      for (const h of v.halves) {
-        h.root.position.copy(v.root.position);
-        h.root.quaternion.copy(v.root.quaternion);
-      }
-      this.moveHalves(v, 0);
-    } else if (v.broken) this.moveHalves(v, dt);
-    v.root.visible = !v.broken && v.warm === 0;
-    for (const h of v.halves) h.root.visible = !v.root.visible;
+    if (v.broken) this.moveHalves(v, dt);
+    v.root.visible = !v.broken;
+    for (const h of v.halves) h.root.visible = v.broken;
+  }
+
+  private makeCapital(id: number, team: Team, hardpoints: readonly HardpointState[]): CapitalView {
+    const v = new CapitalView(id, team, this.build.capital(team, hardpoints));
+    this.scaleDetail(v.root);
+    shadows(v.root);
+    v.root.visible = false;
+    this.object.add(v.root);
+    this.capitals.set(id, v);
+    this.makeHalves(v);
+    return v;
+  }
+
+  /** Whole again for the next match. */
+  private mend(v: CapitalView): void {
+    v.broken = false;
+    for (const o of v.lost) o.visible = true;
+    v.lost = [];
   }
 
   /** Swap the model for its halves, as damaged as the model is now, and let them drift apart. */
@@ -169,7 +222,15 @@ export class Fleet {
     for (const h of v.halves) {
       h.root.position.copy(v.root.position);
       h.root.quaternion.copy(v.root.quaternion);
-      h.root.traverse((o) => { if (lost.has(o.userData.source as string)) o.visible = false; });
+      // Which way they drift depends on where the ship lies now.
+      const side = h.rate < 0 ? -1 : 1;
+      h.drift.set(side * 0.6, side * -1.6, side * 7.5).applyQuaternion(v.root.quaternion);
+      h.axis.set(1, side * 0.35, 0.25 * side).normalize().applyQuaternion(v.root.quaternion);
+      h.root.traverse((o) => {
+        if (!lost.has(o.userData.source as string)) return;
+        o.visible = false;
+        v.lost.push(o);
+      });
     }
     this.moveHalves(v, 0);
   }
@@ -200,15 +261,13 @@ export class Fleet {
           swapped.set(src, mat);
         }
         m.material = mat;
+        if (m.castShadow) castShadow(m);
       });
-      const root = new THREE.Group();
+      const root = new Still();
+      root.visible = false;
       root.add(copy);
-      root.position.copy(v.root.position);
-      root.quaternion.copy(v.root.quaternion);
       this.object.add(root);
-      const drift = new THREE.Vector3(side * 0.6, side * -1.6, side * 7.5).applyQuaternion(v.root.quaternion);
-      const axis = new THREE.Vector3(1, side * 0.35, 0.25 * side).normalize().applyQuaternion(v.root.quaternion);
-      return { root, plane, drift, axis, rate: side * 0.021 };
+      return { root, plane, drift: new THREE.Vector3(), axis: new THREE.Vector3(), rate: side * 0.021 };
     });
   }
 
@@ -237,6 +296,7 @@ export class Fleet {
 
   private release(v: ShipView): void {
     v.root.visible = false;
+    v.root.still = true;
     v.cut();
     this.spare.push(v);
   }

@@ -3,6 +3,7 @@ import { bakeCube, blit, fullscreenMaterial } from './fullscreen';
 import { CUBE_DIR, NOISE } from './glsl';
 import { SUN_COLOR, SUN_DIR } from './palette';
 import type { Quality } from './quality';
+import { settle } from './still';
 import { rng, WORLD } from './worldMap';
 
 // Everything at infinity: galaxy and dust (baked once), the ringed gas giant and
@@ -220,6 +221,9 @@ void main(){
   outColor = vec4(vCol * exp(-r * 3.4) * step(r, 1.), 0.);
 }`;
 
+/** The shaders createBackdrop bakes with, so they can compile before it runs. */
+export const BACKDROP_BAKES = [SKY_BAKE, GIANT_BAKE];
+
 function ringTexture(): THREE.DataTexture {
   const n = 2048;
   const data = new Uint8Array(n * 4);
@@ -292,13 +296,15 @@ function starPoints(uniforms: Record<string, THREE.IUniform>): THREE.Points {
 
 export interface Backdrop {
   object: THREE.Group;
+  /** The same sky for a second scene. */
+  view(): THREE.Group;
   /** Image-based light: the same sky, prefiltered for reflections. */
   environment: THREE.Texture;
   update(dtSec: number, pixelScale: number): void;
   dispose(): void;
 }
 
-export function createBackdrop(gl: THREE.WebGLRenderer, q: Quality): Backdrop {
+export function createBackdrop(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenerator, q: Quality): Backdrop {
   const sky = new THREE.WebGLCubeRenderTarget(q.skyFace, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter });
   const skyBake = fullscreenMaterial(SKY_BAKE, { uFace: { value: 0 } });
   bakeCube(gl, skyBake, sky);
@@ -339,15 +345,15 @@ export function createBackdrop(gl: THREE.WebGLRenderer, q: Quality): Backdrop {
   const envSurface = surface.clone();
   envScene.add(envSurface);
   material.uniforms.uSunDisc!.value = 0;
-  const pmrem = new THREE.PMREMGenerator(gl);
   const env = pmrem.fromScene(envScene, 0, 0.1, 10);
-  pmrem.dispose();
   material.uniforms.uSunDisc!.value = 90;
 
   const object = new THREE.Group();
   object.add(surface, stars);
+  settle(object);
   return {
     object,
+    view: () => object.clone(),
     environment: env.texture,
     update(dtSec, pixelScale) {
       material.uniforms.uSpin!.value = (material.uniforms.uSpin!.value + dtSec * 0.00006) % 1;

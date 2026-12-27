@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rock } from './asteroids';
 import { FILL_COLOR, FILL_DIR, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
 import type { Quality } from './quality';
+import { settle } from './still';
 import { rng } from './worldMap';
 
 // Wreckage and grit adrift between the ships. Each piece tumbles in place and
@@ -106,6 +107,7 @@ export function createFlotsam(q: Quality): Flotsam {
   layer(chip, Math.floor(q.flotsam * 0.6), 120, 0.16, false);
 
   const wrap = (v: number, box: number): number => ((v % box) + box) % box;
+  settle(object);
   return {
     object,
     update(camera, time) {

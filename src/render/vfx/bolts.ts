@@ -53,8 +53,6 @@ export class Bolts {
   private readonly p = new THREE.Vector3();
   private readonly d = new THREE.Vector3();
   private readonly one = new THREE.Vector3(1, 1, 1);
-  /** Drawn empty for the first frames, so the shader compiles at load. */
-  private warm = 2;
   private readonly forward = new THREE.Vector3(0, 0, -1);
 
   constructor() {
@@ -108,13 +106,13 @@ export class Bolts {
     }
     this.geometry.instanceCount = n;
     this.buffer.clearUpdateRanges();
+    this.object.children[0]!.visible = n > 0;
     if (n > 0) {
       this.buffer.addUpdateRange(0, n * 12);
       this.buffer.needsUpdate = true;
     }
-    if (missiles === 0) this.bodies.setMatrixAt(0, this.m.makeScale(0, 0, 0));
-    this.bodies.count = Math.max(1, missiles);
-    this.bodies.visible = missiles > 0 || this.warm-- > 0;
+    this.bodies.count = missiles;
+    this.bodies.visible = missiles > 0;
     if (missiles > 0) this.bodies.instanceMatrix.needsUpdate = true;
     this.material.uniforms.uPxAngle!.value = pixelAngle;
   }

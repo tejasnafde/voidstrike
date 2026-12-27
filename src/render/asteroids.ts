@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rockMaterial } from './materials';
 import type { Quality } from './quality';
+import { castShadow } from './shadow';
+import { settle } from './still';
 import { rng, WORLD } from './worldMap';
 
 const SHAPES = 4;
@@ -9,6 +11,10 @@ const SHAPES = 4;
 const LODS = [{ detail: 26, from: 0 }, { detail: 9, from: 9 }, { detail: 3, from: 40 }];
 /** Rubble is under 3 m across and there are thousands of pieces: 80 triangles each, not 320. */
 const PEBBLE_DETAIL = 1;
+/** Metres flown before the rubble worth drawing is picked again. */
+const REPICK = 40;
+/** Farthest point of a sculpted rock from its centre, in radii. */
+const REACH = 1.3;
 
 /** Value noise good enough for sculpting at load time. */
 function sculptNoise(seed: number): (x: number, y: number, z: number) => number {
@@ -74,13 +80,25 @@ export function rock(shape: number, detail: number): THREE.BufferGeometry {
 
 interface Rock { pos: THREE.Vector3; radius: number; axis: THREE.Vector3; spin: number; shape: number }
 
+/** Column of space the shadow map covers, along the sun. */
+export interface ShadowBox { center: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3; half: number }
+
 export interface Asteroids {
   object: THREE.Group;
-  update(camera: THREE.Camera, time: number): void;
+  /** pixelAngle: rubble smaller than a pixel is left out. box: null when nothing casts shadows. */
+  update(camera: THREE.PerspectiveCamera, time: number, pixelAngle: number, box: ShadowBox | null): void;
   dispose(): void;
 }
 
-export function createAsteroids(detail: THREE.Texture, q: Quality): Asteroids {
+function casts(a: Rock, box: ShadowBox): boolean {
+  const { center, right, up, half } = box;
+  const reach = half + a.radius * REACH;
+  const x = a.pos.x - center.x; const y = a.pos.y - center.y; const z = a.pos.z - center.z;
+  return Math.abs(x * right.x + y * right.y + z * right.z) < reach && Math.abs(x * up.x + y * up.y + z * up.z) < reach;
+}
+
+/** Sculpting the rocks takes a while, so it pauses after each one. */
+export function* createAsteroids(detail: THREE.Texture, q: Quality): Generator<void, Asteroids> {
   const r = rng(77);
   const object = new THREE.Group();
   const material = rockMaterial(detail);
@@ -93,20 +111,31 @@ export function createAsteroids(detail: THREE.Texture, q: Quality): Asteroids {
   });
   const meshes: THREE.InstancedMesh[][] = [];
   const counts: number[][] = [];
+  /** How many of each mesh's rocks the camera sees; the rest only cast shadows into view. */
+  const seen: number[][] = [];
   for (let s = 0; s < SHAPES; s++) {
-    meshes.push(LODS.map((l) => {
+    const set: THREE.InstancedMesh[] = [];
+    for (const l of LODS) {
       const m = new THREE.InstancedMesh(rock(s, l.detail), material, big.length);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
-      m.castShadow = m.receiveShadow = true;
+      m.receiveShadow = true;
+      castShadow(m);
       object.add(m);
-      return m;
-    }));
-    counts.push(LODS.map(() => 0));
+      set.push(m);
+      yield;
+    }
+    meshes.push(set);
+    counts.push(LODS.map(() => big.length));
+    seen.push(LODS.map(() => big.length));
+    meshes[s]!.forEach((m, l) => {
+      m.onBeforeShadow = () => { m.count = counts[s]![l]!; };
+      m.onBeforeRender = () => { m.count = seen[s]![l]!; };
+    });
   }
 
   // Rubble: too small to hit, static, clustered around the big rocks.
-  const pebbles: THREE.InstancedMesh[] = [];
+  const pebbles: { mesh: THREE.InstancedMesh; all: Float32Array }[] = [];
   const m4 = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
   const scale = new THREE.Vector3();
@@ -121,31 +150,77 @@ export function createAsteroids(detail: THREE.Texture, q: Quality): Asteroids {
       mesh.setMatrixAt(i, m4.compose(pos, quat, scale.setScalar(0.35 + 2.4 * r() ** 4)));
     }
     mesh.computeBoundingSphere();
-    pebbles.push(mesh);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    pebbles.push({ mesh, all: mesh.instanceMatrix.array.slice() as Float32Array });
     object.add(mesh);
   }
+  settle(object);
+
+  /** Keeps the rubble at least about a pixel wide, with some slack for the metres flown until the next pick. */
+  const pickedAt = new THREE.Vector3(Infinity, 0, 0);
+  let pickedAngle = 0;
+  function pickRubble(eye: THREE.Vector3, pixelAngle: number): void {
+    if (eye.distanceToSquared(pickedAt) < REPICK * REPICK && Math.abs(pixelAngle / pickedAngle - 1) < 0.1) return;
+    pickedAt.copy(eye);
+    pickedAngle = pixelAngle;
+    for (const { mesh, all } of pebbles) {
+      const to = mesh.instanceMatrix.array as Float32Array;
+      let n = 0;
+      for (let i = 0; i < per; i++) {
+        const o = i * 16;
+        const far = Math.hypot(all[o + 12]! - eye.x, all[o + 13]! - eye.y, all[o + 14]! - eye.z) - REPICK;
+        const radius = Math.hypot(all[o]!, all[o + 1]!, all[o + 2]!);
+        if (radius * 2 < far * pixelAngle * 0.9) continue;
+        for (let k = 0; k < 16; k++) to[n * 16 + k] = all[o + k]!;
+        n++;
+      }
+      mesh.count = n;
+      mesh.visible = n > 0;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, n * 16);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  const frustum = new THREE.Frustum();
+  const pv = new THREE.Matrix4();
+  const ball = new THREE.Sphere();
 
   return {
     object,
-    update(camera, time) {
+    update(camera, time, pixelAngle, box) {
+      pickRubble(camera.position, pixelAngle);
+      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(pv, camera.coordinateSystem, camera.reversedDepth);
       for (const c of counts) c.fill(0);
-      for (const a of big) {
-        const d = camera.position.distanceTo(a.pos) / a.radius;
-        const lod = d > LODS[2]!.from ? 2 : d > LODS[1]!.from ? 1 : 0;
-        quat.setFromAxisAngle(a.axis, a.spin * time + a.radius);
-        m4.compose(a.pos, quat, scale.setScalar(a.radius));
-        meshes[a.shape]![lod]!.setMatrixAt(counts[a.shape]![lod]!++, m4);
+      // Rocks in view first, then those outside it whose shadow may fall inside.
+      for (let pass = 0; pass < 2; pass++) {
+        for (const a of big) {
+          ball.center.copy(a.pos);
+          ball.radius = a.radius * REACH;
+          const inView = frustum.intersectsSphere(ball);
+          if (pass === 0 ? !inView : inView || !box || !casts(a, box)) continue;
+          const d = camera.position.distanceTo(a.pos) / a.radius;
+          const lod = d > LODS[2]!.from * q.detail ? 2 : d > LODS[1]!.from * q.detail ? 1 : 0;
+          quat.setFromAxisAngle(a.axis, a.spin * time + a.radius);
+          m4.compose(a.pos, quat, scale.setScalar(a.radius));
+          meshes[a.shape]![lod]!.setMatrixAt(counts[a.shape]![lod]!++, m4);
+        }
+        if (pass === 0) for (let s = 0; s < SHAPES; s++) for (let l = 0; l < LODS.length; l++) seen[s]![l] = counts[s]![l]!;
       }
       for (let s = 0; s < SHAPES; s++) for (let l = 0; l < LODS.length; l++) {
         const mesh = meshes[s]![l]!;
         mesh.count = counts[s]![l]!;
         mesh.visible = mesh.count > 0;
+        if (!mesh.visible) continue;
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0, mesh.count * 16);
         mesh.instanceMatrix.needsUpdate = true;
       }
     },
     dispose() {
       for (const set of meshes) for (const m of set) { m.geometry.dispose(); m.dispose(); }
-      for (const p of pebbles) { p.geometry.dispose(); p.dispose(); }
+      for (const { mesh } of pebbles) { mesh.geometry.dispose(); mesh.dispose(); }
       material.dispose();
     },
   };

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blit, fullscreenMaterial } from './fullscreen';
+import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
 import { NOISE } from './glsl';
 import type { Quality } from './quality';
 
@@ -139,6 +139,16 @@ export class Post {
       uHurt: { value: 0 }, uFade: { value: 0 }, uExposure: { value: 1 }, uBloomGain: { value: 0.15 },
       uSunScreen: { value: this.sunScreen }, uShock: { value: this.shocks },
     });
+  }
+
+  /** Compiles its shaders in the background. */
+  async prepare(): Promise<void> {
+    await Promise.all([compileFullscreen(this.gl, [this.down, this.up], this.scene), compileFullscreen(this.gl, [this.comp], null)]);
+  }
+
+  /** Where the scene is drawn before the post passes. */
+  get target(): THREE.WebGLRenderTarget {
+    return this.scene;
   }
 
   /** Size of the internal frame, in pixels. */

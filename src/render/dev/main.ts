@@ -48,6 +48,7 @@ const up = new THREE.Vector3(0, 1, 0);
 const renderer = createRenderer(canvas, {
   models: ready ? { ship: buildShipModel, capital: buildCapitalModel } : placeholderModels(),
   fixedResolution: params.has('fixed'),
+  immediate: true,
   cameraOverride(camera, dt) {
     if (view !== 'photo') return false;
     spotTime += dt;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SUN_COLOR, SUN_DIR } from './palette';
 import type { Quality } from './quality';
+import { settle } from './still';
 import { rng, WORLD } from './worldMap';
 
 // What makes speed visible: motes that wrap around the camera and stretch with
@@ -135,6 +136,7 @@ export function createDust(noise: THREE.Texture, q: Quality): Dust {
   }
 
   const wrap = (v: number, box: number): number => ((v % box) + box) % box;
+  settle(object);
   return {
     object,
     update(camera, velocity, pixelAngle) {
