@@ -240,7 +240,7 @@ function* fillGrains(buffer: AudioBuffer, ticks: readonly Tick[]): Work {
 }
 
 export class Patch {
-  private readonly pending: (Filling & { node: ConvolverNode | AudioBufferSourceNode })[] = [];
+  private readonly pending: (Filling & { use: (buffer: AudioBuffer) => void })[] = [];
 
   constructor(
     readonly ctx: BaseAudioContext,
@@ -251,10 +251,10 @@ export class Patch {
 
   /** Fills what the recipe asked for. The sound is not ready to render before this is done. */
   async finish(): Promise<void> {
-    for (const { node, buffer, work } of this.pending) {
+    for (const { buffer, work, use } of this.pending) {
       await runSliced(work);
       // A node may copy its buffer when it gets it, so it must be full by then.
-      node.buffer = buffer;
+      use(buffer);
     }
   }
 
@@ -291,7 +291,7 @@ export class Patch {
 
   reverb(seconds: number, brightness: number, level: number, to: AudioNode = this.out): AudioNode {
     const c = this.ctx.createConvolver();
-    this.pending.push({ node: c, ...impulseFilling(this.ctx.sampleRate, seconds, brightness) });
+    this.pending.push({ ...impulseFilling(this.ctx.sampleRate, seconds, brightness), use: (b) => { c.buffer = b; } });
     c.connect(this.bus(level, to));
     return c;
   }
@@ -331,14 +331,21 @@ export class Patch {
 
   noise(o: NoiseLayer): void {
     const src = this.ctx.createBufferSource();
-    this.pending.push({ node: src, ...noiseFilling(o.color, this.ctx.sampleRate) });
     src.loop = true;
     src.playbackRate.value = o.rate ?? 1;
     // Amplitude first, filter after: the filter then rings on past the burst like a real body.
     src.connect(this.chain(o));
     const start = this.at + (o.t ?? 0);
-    src.start(start, this.rng() * 3);
-    src.stop(start + endOf(o.env) + 0.02);
+    const offset = this.rng() * 3;
+    this.pending.push({
+      ...noiseFilling(o.color, this.ctx.sampleRate),
+      use(b) {
+        // Chromium forgets the offset of a source that starts before it has its buffer.
+        src.buffer = b;
+        src.start(start, offset);
+        src.stop(start + endOf(o.env) + 0.02);
+      },
+    });
   }
 
   tone(o: ToneLayer): void {
@@ -416,8 +423,8 @@ export class Patch {
       return { from, ring, span, amp, pan, noisy, step: (2 * Math.PI * f) / rate, seed: this.rng.skip(span) };
     });
     const src = this.ctx.createBufferSource();
-    this.pending.push({ node: src, buffer, work: fillGrains(buffer, ticks) });
     src.connect(this.bus(o.gain, o.to ?? this.out));
-    src.start(this.at + (o.t ?? 0));
+    const start = this.at + (o.t ?? 0);
+    this.pending.push({ buffer, work: fillGrains(buffer, ticks), use: (b) => { src.buffer = b; src.start(start); } });
   }
 }
