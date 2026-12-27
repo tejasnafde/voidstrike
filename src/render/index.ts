@@ -144,7 +144,14 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       void work.then(() => { done = true; });
       while (!done && !hurried) yield;
     };
-    yield* until(Promise.all([compileFullscreen(gl, bakes, post.target), post.prepare()]));
+    // One a frame: on a first launch the driver reads each source before it goes to the background.
+    const compiling: Promise<void>[] = [];
+    for (const m of bakes) {
+      compiling.push(compileFullscreen(gl, [m], post.target));
+      if (!hurried) yield;
+    }
+    compiling.push(post.prepare());
+    yield* until(Promise.all(compiling));
     gl.shadowMap.enabled = q.shadowMap > 0;
     const scene = new THREE.Scene();
     scene.matrixAutoUpdate = false;
