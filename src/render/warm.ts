@@ -157,6 +157,9 @@ function sizeOf(g: THREE.BufferGeometry): number {
 
 /** Draws one mesh, wherever it is and even if hidden; null draws the empty scene. */
 function drawOnce(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, m: THREE.Mesh | null, target: THREE.WebGLRenderTarget): void {
+  // A shadow map that is not drawn every frame: once with this mesh alone, and then again for the picture.
+  const redraw = (): void => scene.traverse((o) => { const s = (o as THREE.DirectionalLight).shadow; if (s) s.needsUpdate = true; });
+  redraw();
   const hidden: THREE.Object3D[] = [];
   for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) { hidden.push(p); p.visible = true; }
   const culled = m?.frustumCulled ?? true;
@@ -164,6 +167,7 @@ function drawOnce(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Cam
   m?.layers.enable(LAYER);
   gl.setRenderTarget(target);
   gl.render(scene, camera);
+  redraw();
   gl.setRenderTarget(null);
   m?.layers.disable(LAYER);
   if (m) m.frustumCulled = culled;

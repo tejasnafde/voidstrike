@@ -17,6 +17,8 @@ const HALF_W = 34;
 const HEIGHT = 27;
 const DEPTH = 62;
 const LOUVRES = 5;
+/** Seconds between two drawings of the shadows in a bay at rest. */
+const SHADOW_EVERY = 0.25;
 
 const SHAFT_FRAG = /* glsl */ `
 precision highp float;
@@ -194,6 +196,9 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     key.shadow.mapSize.setScalar(2048);
     const c = key.shadow.camera;
     c.left = c.bottom = -52; c.right = c.top = 52; c.near = 1; c.far = 200;
+    // The bay stands still, so its shadows are redrawn only now and then. See update().
+    key.shadow.autoUpdate = false;
+    key.shadow.needsUpdate = true;
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 2.2;
   }
   scene.add(key, key.target);
@@ -254,6 +259,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   stand.position.y = 4.4;
   bay.add(stand);
   let time = 0;
+  let shadowAge = 0;
   let swap = 1;
   let opened = false;
   const stage = (s: Showcase): ShipModel => {
@@ -292,6 +298,12 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       // A new ship is lowered the last metre onto its cradle.
       const e = 1 - (1 - swap) ** 3;
       stand.position.y = 4.4 + (1 - e) * 1.6;
+      // Every frame while a ship comes down; otherwise for what it moves, and a model that arrives late.
+      shadowAge += dt;
+      if (swap < 1 || shadowAge > SHADOW_EVERY) {
+        key.shadow.needsUpdate = true;
+        shadowAge = 0;
+      }
       const len = SHIP_SIZE[showcase.cls].length;
       const c = TEAM_HDR[showcase.team];
       rim.color.setRGB(c.r, c.g, c.b);
