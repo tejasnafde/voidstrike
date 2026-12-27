@@ -37,9 +37,9 @@ export function createAudio(): GameAudio {
     const add = async (inst: Instrument): Promise<void> => {
       if (!disposed) samples.set(inst, await renderInstrument(inst));
     };
-    // The menu is heard first, so its two leading instruments come before everything else.
-    const [piano, strings, ...others] = RENDER_ORDER;
-    await Promise.all([add(piano), add(strings)]);
+    // The menu is heard first, so its bed comes before everything else.
+    const [pad, drone, ...others] = RENDER_ORDER;
+    await Promise.all([add(pad), add(drone)]);
     const band = async (): Promise<void> => {
       for (const inst of others) await add(inst);
     };
@@ -60,8 +60,8 @@ export function createAudio(): GameAudio {
   /** The music runs on its own timer, so menus need no update() call. */
   function tick(): void {
     if (!ctx || !music) return;
-    // The opening bars need their piano; starting without it would throw the tune away.
-    const ready = samples.has('piano') && samples.has('strings');
+    // The opening chord needs its pad and floor; starting without them would be silence.
+    const ready = samples.has('pad') && samples.has('drone');
     const now = ctx.currentTime;
     sinceUpdate += now - lastTick;
     lastTick = now;

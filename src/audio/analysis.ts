@@ -1,5 +1,21 @@
 // Measurements for the soundboard page and its checks: level, spectrum, spectrogram.
 
+const twiddles = new Map<number, Float64Array>();
+
+/** cos and sin, in turn, for the first half turn of a transform of n points. */
+function twiddle(n: number): Float64Array {
+  let t = twiddles.get(n);
+  if (!t) {
+    t = new Float64Array(n);
+    for (let k = 0; k < n / 2; k++) {
+      t[k * 2] = Math.cos((-2 * Math.PI * k) / n);
+      t[k * 2 + 1] = Math.sin((-2 * Math.PI * k) / n);
+    }
+    twiddles.set(n, t);
+  }
+  return t;
+}
+
 /** In-place radix-2 FFT. Lengths must be a power of two. */
 export function fft(re: Float32Array, im: Float32Array): void {
   const n = re.length;
@@ -12,12 +28,13 @@ export function fft(re: Float32Array, im: Float32Array): void {
       [im[i], im[j]] = [im[j]!, im[i]!];
     }
   }
+  const turn = twiddle(n);
   for (let len = 2; len <= n; len <<= 1) {
-    const step = (-2 * Math.PI) / len;
+    const stride = (n / len) * 2;
     for (let i = 0; i < n; i += len) {
       for (let k = 0; k < len / 2; k++) {
-        const c = Math.cos(step * k);
-        const s = Math.sin(step * k);
+        const c = turn[k * stride]!;
+        const s = turn[k * stride + 1]!;
         const a = i + k;
         const b = a + len / 2;
         const xr = re[b]! * c - im[b]! * s;
@@ -114,4 +131,34 @@ export function measure(buffer: AudioBuffer): Metrics {
     shape: slices.map((s) => db(Math.sqrt((s * 8) / l.length))),
     width: Math.round((100 * lr) / (Math.sqrt(ll * rr) || 1)) / 100,
   };
+}
+
+/** RMS level in dB of each frequency range over the whole buffer, so takes can be compared with each other. */
+export function levels(buffer: AudioBuffer, ranges: readonly (readonly [lo: number, hi: number])[]): number[] {
+  const size = 4096;
+  const frames = spectrogram(buffer, size);
+  // Sum of squares of the window, times the half of the spectrum that is left out.
+  const scale = 2 / (size * size * 0.375 * frames.length);
+  return ranges.map(([lo, hi]) => {
+    let sum = 0;
+    for (const f of frames) {
+      const to = Math.min(f.length - 1, Math.ceil((hi * size) / buffer.sampleRate) - 1);
+      for (let i = Math.ceil((lo * size) / buffer.sampleRate); i <= to; i++) sum += f[i]!;
+    }
+    return db(Math.sqrt(sum * scale));
+  });
+}
+
+/** Deep, middle and bright: the three ranges the soundtrack is balanced in. */
+export const BALANCE = [[20, 120], [120, 2000], [2000, 16000]] as const;
+
+/** Largest step from one sample to the next in [from, to) seconds. A click shows up as one far above its surroundings. */
+export function largestStep(buffer: AudioBuffer, from = 0, to = buffer.duration): number {
+  let most = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const d = buffer.getChannelData(c);
+    const end = Math.min(d.length, Math.floor(to * buffer.sampleRate));
+    for (let i = Math.max(1, Math.floor(from * buffer.sampleRate)); i < end; i++) most = Math.max(most, Math.abs(d[i]! - d[i - 1]!));
+  }
+  return Math.round(most * 1000) / 1000;
 }

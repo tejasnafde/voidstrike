@@ -1,142 +1,317 @@
 // Plays the score: asks score.ts for one bar at a time and starts the notes a
 // little ahead of the clock. Works the same in a live and an offline context.
+//
+// Menu, cruise and combat are one stream of bars. Each note looks at the intensity
+// when it is due, so the layers come and go without touching the clock or the key.
 
-import { INSTRUMENTS, type SampleSet } from './instruments';
-import { BEATS, composeBar, ENDING_BARS, TEMPO, tierOf, type Instrument, type Note, type Theme, type Tier } from './score';
+import { INSTRUMENTS, SWELL_PEAK, type SampleSet } from './instruments';
+import { BEATS, composeBar, ENDING_BARS, presence, TEMPO, tierOf, type Instrument, type Note, type Theme, type Tier } from './score';
+import { hz, impulse } from './synth';
 
-/** Mix: level, place in the stereo field, release time after the note ends. */
-const DESK: Record<Instrument, { gain: number; pan: number; release: number }> = {
-  strings: { gain: 0.5, pan: 0, release: 0.5 },
-  spicc: { gain: 0.6, pan: -0.22, release: 0.25 },
-  brass: { gain: 0.5, pan: 0.16, release: 0.3 },
-  choir: { gain: 0.5, pan: 0, release: 0.8 },
-  piano: { gain: 0.62, pan: -0.06, release: 0.7 },
-  pluck: { gain: 0.34, pan: 0.3, release: 1 },
-  bass: { gain: 0.26, pan: 0, release: 0.12 },
-  taiko: { gain: 0.52, pan: -0.08, release: 1 },
-  tom: { gain: 0.42, pan: 0.32, release: 1 },
-  boom: { gain: 0.42, pan: 0, release: 2 },
-  snare: { gain: 0.42, pan: 0.08, release: 1 },
-  metal: { gain: 0.22, pan: -0.4, release: 1 },
-  shaker: { gain: 0.4, pan: 0.36, release: 0.2 },
-  crash: { gain: 0.3, pan: -0.15, release: 2 },
-  riser: { gain: 0.4, pan: 0, release: 0.4 },
+interface Strip {
+  gain: number;
+  pan: number;
+  /** How much goes to the shared hall and to the echo. */
+  hall: number;
+  echo: number;
+  /** Seconds. Hits have their attack in the sample. */
+  attack?: number;
+  release?: number;
+  /** Low-pass corner in Hz at intensity 0 and 1, and how far a slow sweep moves it, in cents. */
+  tone?: readonly [calm: number, hot: number, sweep: number];
+}
+
+/** The mix. This is the first place to go for "too loud", "too dry" or "too bright". */
+const DESK: Record<Instrument, Strip> = {
+  pad: { gain: 0.36, pan: 0, hall: 0.55, echo: 0, attack: 1.7, release: 2.4, tone: [1800, 4200, 900] },
+  drone: { gain: 0.34, pan: 0, hall: 0, echo: 0, attack: 0.7, release: 0.7 },
+  air: { gain: 0.25, pan: 0, hall: 0.9, echo: 0.3, attack: 2, release: 2.5 },
+  lead: { gain: 0.32, pan: 0.05, hall: 0.7, echo: 0.4, attack: 0.14, release: 1.3 },
+  ping: { gain: 0.16, pan: -0.45, hall: 0.9, echo: 0.9, release: 0.3 },
+  arp: { gain: 0.4, pan: 0.12, hall: 0.22, echo: 0.36, release: 0.25, tone: [900, 11000, 700] },
+  pulse: { gain: 0.86, pan: 0, hall: 0.03, echo: 0, release: 0.08, tone: [700, 5000, 300] },
+  brass: { gain: 0.78, pan: -0.08, hall: 0.45, echo: 0, attack: 0.09, release: 0.7 },
+  kick: { gain: 0.29, pan: 0, hall: 0.05, echo: 0 },
+  boom: { gain: 0.28, pan: 0, hall: 0.25, echo: 0 },
+  tom: { gain: 0.26, pan: 0.14, hall: 0.3, echo: 0 },
+  crack: { gain: 0.36, pan: -0.06, hall: 0.35, echo: 0 },
+  tick: { gain: 0.7, pan: 0.3, hall: 0.1, echo: 0.12 },
+  impact: { gain: 0.28, pan: 0, hall: 0.45, echo: 0 },
+  swell: { gain: 0.34, pan: 0, hall: 0.4, echo: 0 },
 };
 
-/** The menu has no effects over it, so its small band may sit closer. */
-const LEVEL: Record<Theme, number> = { menu: 1.7, battle: 1.1, victory: 1.2, defeat: 1.6 };
+const BEAT = 60 / TEMPO;
+const BAR = BEAT * BEATS;
+const STEP = BEAT / 4;
+/** Seconds between two entrance hits, so a wavering fight does not keep announcing itself. */
+const HIT_REST = 8;
+
+/** One set of channels. A match ending gets a fresh one while the old one fades. */
+interface Deck {
+  faders: readonly GainNode[];
+  channels: Map<Instrument, { input: AudioNode; filter: BiquadFilterNode | null }>;
+  /** Drives the slow sweeps of this deck's filters. */
+  sweep: GainNode;
+}
 
 export class MusicPlayer {
   intensity = 0;
   theme: Theme | null = null;
   bar = 0;
   tier: Tier = 0;
-  private nextBar = 0;
+  /** When the current bar began, and which sixteenth comes next. */
+  private barStart = 0;
+  private step = 0;
+  private notes: Note[] = [];
   private takes = 0;
-  private bus: GainNode | null = null;
-  private desk = new Map<Instrument, AudioNode>();
-  private readonly tone: BiquadFilterNode;
-  private readonly after = new Map<Theme, Theme>([['victory', 'menu'], ['defeat', 'menu']]);
+  private lastHit = -Infinity;
+  private deck: Deck | null = null;
+  private readonly hall: AudioNode;
+  private readonly echo: AudioNode;
+  private readonly lfo: OscillatorNode;
 
-  constructor(private readonly ctx: BaseAudioContext, to: AudioNode, private readonly samples: SampleSet) {
-    this.tone = ctx.createBiquadFilter();
-    this.tone.type = 'lowpass';
-    this.tone.frequency.value = 9000;
-    this.tone.Q.value = 0.5;
-    this.tone.connect(to);
+  constructor(private readonly ctx: BaseAudioContext, private readonly to: AudioNode, private readonly samples: SampleSet) {
+    const hall = ctx.createConvolver();
+    hall.buffer = impulse(ctx.sampleRate, 5.5, 0.32);
+    // Low notes in a long hall only turn to mud.
+    const thin = ctx.createBiquadFilter();
+    thin.type = 'highpass';
+    thin.frequency.value = 170;
+    thin.connect(hall).connect(to);
+    this.hall = thin;
+    this.echo = this.pingPong(to);
+    this.lfo = ctx.createOscillator();
+    this.lfo.frequency.value = 0.043;
+    this.lfo.start();
   }
 
-  /** Crossfades to another theme. Endings lead into the menu theme on their own. */
+  /** Dotted eighths, left then right, darker every time round. */
+  private pingPong(to: AudioNode): AudioNode {
+    const { ctx } = this;
+    const input = ctx.createGain();
+    const back = ctx.createGain();
+    back.gain.value = 0.42;
+    const dark = ctx.createBiquadFilter();
+    dark.type = 'lowpass';
+    dark.frequency.value = 2600;
+    dark.Q.value = -3;
+    const [left, right] = [-0.8, 0.8].map((side) => {
+      const d = ctx.createDelay(1);
+      d.delayTime.value = BEAT * 0.75;
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = side;
+      d.connect(pan).connect(to);
+      pan.connect(this.hall);
+      return d;
+    }) as [DelayNode, DelayNode];
+    input.connect(left).connect(right).connect(dark).connect(back).connect(left);
+    return input;
+  }
+
+  /**
+   * Menu and battle flow into each other at the next bar line. Endings answer at
+   * once, on the nearest eighth, and lead back into the menu on their own.
+   */
   play(theme: Theme | null, at = this.ctx.currentTime, fade = 1.2): void {
     if (theme === this.theme) return;
-    if (this.bus) {
-      const old = this.bus;
-      old.gain.cancelScheduledValues(at);
-      old.gain.setValueAtTime(old.gain.value, at);
-      old.gain.linearRampToValueAtTime(0, at + fade);
-      // Live only: an offline context ends before a timer would matter.
-      setTimeout(() => old.disconnect(), (at - this.ctx.currentTime + fade + 1) * 1000);
-    }
+    const ending = theme === 'victory' || theme === 'defeat';
+    const running = this.theme !== null;
     this.theme = theme;
-    this.bar = 0;
-    this.tier = 0;
-    this.bus = null;
-    this.desk = new Map();
+    if (theme && running && !ending) return;
+    this.retire(at, fade);
     if (!theme) return;
-    this.bus = this.ctx.createGain();
-    this.bus.gain.value = LEVEL[theme];
-    this.bus.connect(this.tone);
-    // Endings answer at once; a calm start waits for the old theme to clear.
-    this.nextBar = at + (theme === 'menu' || theme === 'battle' ? fade * 0.6 : 0.08);
+    let start = at + 0.05;
+    if (running) {
+      const eighth = BEAT / 2;
+      start = this.barStart + Math.ceil((start - this.barStart) / eighth) * eighth;
+    }
+    this.deck = this.open();
+    this.begin(start, 0);
   }
 
-  /** Writes every bar that starts before `until`. */
-  schedule(until: number): void {
-    while (this.theme && this.nextBar < until) {
-      const theme = this.theme;
-      const beat = 60 / TEMPO[theme];
-      const from = this.tier;
-      if (theme === 'battle') this.tier = tierOf(this.intensity, from);
-      // A stalled tab must not play the missed bars on top of each other.
-      const start = Math.max(this.nextBar, this.ctx.currentTime + 0.02);
-      const open = theme === 'battle' ? 4200 * 4 ** this.intensity : 9000;
-      this.tone.frequency.setTargetAtTime(Math.min(16000, open), start, 0.4);
-      for (const n of composeBar(theme, this.bar, { tier: this.tier, from })) this.note(n, start, beat);
-      this.bar++;
-      this.nextBar = start + beat * BEATS;
-      const next = this.after.get(theme);
-      if (next && this.bar >= ENDING_BARS + 1) this.play(next, this.nextBar - 0.5, 0.5);
+  private begin(at: number, bar: number): void {
+    this.barStart = at;
+    this.bar = bar;
+    this.step = 0;
+    this.notes = [];
+  }
+
+  private open(): Deck {
+    const faders = [this.to, this.hall, this.echo].map((to) => {
+      const g = this.ctx.createGain();
+      g.connect(to);
+      return g;
+    });
+    const sweep = this.ctx.createGain();
+    this.lfo.connect(sweep);
+    return { faders, sweep, channels: new Map() };
+  }
+
+  /** Fades the channels. What is already in the hall and the echo rings out by itself. */
+  private retire(at: number, fade: number): void {
+    const old = this.deck;
+    this.deck = null;
+    this.tier = 0;
+    if (!old) return;
+    for (const g of old.faders) {
+      g.gain.setValueAtTime(1, at);
+      g.gain.linearRampToValueAtTime(0, at + fade);
     }
+    // Live only: an offline context ends before a timer would matter.
+    setTimeout(() => {
+      this.lfo.disconnect(old.sweep);
+      for (const g of old.faders) g.disconnect();
+    }, (at - this.ctx.currentTime + fade + 1) * 1000);
+  }
+
+  /** Writes every sixteenth that starts before `until`. */
+  schedule(until: number): void {
+    while (this.theme && this.barStart + this.step * STEP < until) {
+      if (this.step === 0) this.turnPage();
+      if (!this.theme) return;
+      // A stalled tab must not play the missed notes on top of each other: the clock waits instead.
+      const late = this.ctx.currentTime + 0.02 - (this.barStart + this.step * STEP);
+      if (late > 0 && this.ctx.currentTime > 0) this.barStart += late;
+      const heat = this.theme === 'battle' ? this.intensity : 0;
+      const now = this.barStart + this.step * STEP;
+      this.follow(heat, now);
+      for (const n of this.notes) {
+        if (Math.floor(n.at * 4 + 1e-6) !== this.step) continue;
+        const level = presence(n, heat);
+        if (level > 0.02) this.note(n, this.barStart + n.at * BEAT, level, heat);
+      }
+      if (++this.step === BEATS * 4) {
+        this.step = 0;
+        this.bar++;
+        this.barStart += BAR;
+      }
+    }
+  }
+
+  private turnPage(): void {
+    const { theme } = this;
+    if ((theme === 'victory' || theme === 'defeat') && this.bar >= ENDING_BARS[theme]) {
+      this.theme = 'menu';
+      this.bar = 0;
+    }
+    this.notes = composeBar(this.theme!, this.bar);
+  }
+
+  /** Moves the filters with the fight and marks a new combat level with a reverse swell into a hit. */
+  private follow(heat: number, now: number): void {
+    for (const [inst, { filter }] of this.deck!.channels) {
+      const tone = DESK[inst].tone;
+      if (filter && tone) filter.frequency.setTargetAtTime(tone[0] * (tone[1] / tone[0]) ** heat, now, 0.5);
+    }
+    const was = this.tier;
+    this.tier = tierOf(heat, was);
+    if (this.tier <= was || now - this.lastHit < HIT_REST) return;
+    // The next half bar that leaves the swell at least one beat to grow.
+    const half = BAR / 2;
+    const hit = this.barStart + Math.ceil((now + BEAT - this.barStart) / half - 1e-6) * half;
+    this.lastHit = hit;
+    const vel = 0.5 + 0.14 * this.tier;
+    this.strike('swell', now, vel, Math.max(0, SWELL_PEAK - (hit - now)));
+    this.strike('impact', hit, vel);
+    this.strike('boom', hit, vel);
   }
 
   private channel(inst: Instrument): AudioNode {
-    let node = this.desk.get(inst);
-    if (!node) {
-      const pan = this.ctx.createStereoPanner();
-      pan.pan.value = DESK[inst].pan;
-      const g = this.ctx.createGain();
-      g.gain.value = DESK[inst].gain;
-      g.connect(pan).connect(this.bus!);
-      node = g;
-      this.desk.set(inst, node);
+    const deck = this.deck!;
+    let ch = deck.channels.get(inst);
+    if (!ch) {
+      const { ctx } = this;
+      const strip = DESK[inst];
+      const input = ctx.createGain();
+      input.gain.value = strip.gain;
+      let out: AudioNode = input;
+      let filter: BiquadFilterNode | null = null;
+      if (strip.tone) {
+        filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = strip.tone[0];
+        const depth = ctx.createGain();
+        depth.gain.value = strip.tone[2];
+        deck.sweep.connect(depth).connect(filter.detune);
+        out = input.connect(filter);
+      }
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = strip.pan;
+      out.connect(pan);
+      [1, strip.hall, strip.echo].forEach((send, i) => {
+        if (!send) return;
+        const g = ctx.createGain();
+        g.gain.value = send;
+        pan.connect(g).connect(deck.faders[i]!);
+      });
+      ch = { input, filter };
+      deck.channels.set(inst, ch);
     }
-    return node;
+    return ch.input;
   }
 
-  private note(n: Note, bar: number, beat: number): void {
-    const set = this.samples.get(n.inst);
+  /** One unpitched hit, optionally from part of the way in. */
+  private strike(inst: Instrument, at: number, level: number, skip = 0): void {
+    const set = this.samples.get(inst);
     if (!set?.length) return; // Still being rendered: the part joins in when it is ready.
-    const { pitched } = INSTRUMENTS[n.inst];
-    const sample = pitched
-      ? set.reduce((a, b) => (Math.abs(b.root - n.midi) < Math.abs(a.root - n.midi) ? b : a))
-      : set[this.takes++ % set.length]!;
+    const src = this.ctx.createBufferSource();
+    src.buffer = set[this.takes++ % set.length]!.buffer;
+    const amp = this.ctx.createGain();
+    amp.gain.setValueAtTime(skip ? 0 : level, at);
+    if (skip) amp.gain.linearRampToValueAtTime(level, at + 0.15);
+    src.connect(amp).connect(this.channel(inst));
+    src.start(at, skip);
+  }
+
+  private note(n: Note, at: number, present: number, heat: number): void {
+    // Loudness grows faster than velocity, as on a real instrument.
+    const level = n.vel ** 1.5 * present;
+    const voice = INSTRUMENTS[n.inst];
+    if (!voice.pitched) {
+      // A swell is written by its length but must peak where that length ends.
+      const lead = n.inst === 'swell' ? n.beats * BEAT - SWELL_PEAK : 0;
+      this.strike(n.inst, at + Math.max(0, lead), level, Math.max(0, -lead));
+      return;
+    }
+    const set = this.samples.get(n.inst);
+    if (!set?.length) return;
+    const sample = set.reduce((a, b) => (Math.abs(b.root - n.midi) < Math.abs(a.root - n.midi) ? b : a));
+    const { attack = 0, release = 0.2 } = DESK[n.inst];
     const src = this.ctx.createBufferSource();
     src.buffer = sample.buffer;
-    if (pitched) src.playbackRate.value = 2 ** ((n.midi - sample.root) / 12);
-    const at = bar + n.at * beat;
+    const rate = 2 ** ((n.midi - sample.root) / 12);
+    src.playbackRate.value = rate;
+    const length = n.beats * BEAT;
+    const off = at + length;
+    // Five time constants: what is left when the source stops is below hearing.
+    const end = off + release * 1.7;
     const amp = this.ctx.createGain();
-    // Loudness grows faster than velocity, as on a real instrument.
-    const level = n.vel ** 1.5;
-    // Bowed and sung notes swell slowly; a quick melody note skips into the swell so it speaks on time.
-    const skip = (n.inst === 'strings' || n.inst === 'choir') && n.beats < 3 ? 0.24 : 0;
-    amp.gain.setValueAtTime(skip ? 0 : level, at);
-    if (skip) amp.gain.linearRampToValueAtTime(level, at + 0.05);
-    let end = at + (sample.buffer.duration - skip) / src.playbackRate.value;
-    if (pitched) {
-      const off = at + n.beats * beat;
-      if (off < end) {
-        amp.gain.setValueAtTime(level, off);
-        amp.gain.setTargetAtTime(0, off, DESK[n.inst].release / 3);
-        end = Math.min(end, off + DESK[n.inst].release * 1.8);
-      }
-      // Softer notes are also darker.
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = Math.min(15000, 1700 * 2 ** (n.vel * 3.8));
-      src.connect(lp).connect(amp);
-    } else src.connect(amp);
+    const rise = Math.min(n.swell ? length * 0.65 : attack, length * 0.8);
+    if (rise) {
+      amp.gain.setValueAtTime(0, at);
+      amp.gain.linearRampToValueAtTime(level, at + rise);
+    } else amp.gain.setValueAtTime(level, at);
+    if (voice.loop) src.loop = true;
+    const natural = at + sample.buffer.duration / rate;
+    if (voice.loop || off < natural) amp.gain.setTargetAtTime(0, off, release / 3);
+    if (n.inst === 'brass') src.connect(this.horn(n, at, rise, off, heat)).connect(amp);
+    else src.connect(amp);
     amp.connect(this.channel(n.inst));
-    src.start(at, skip);
-    src.stop(end);
+    // Loops start at a different place each time, so repeated notes are not copies.
+    src.start(at, voice.loop ? ((this.takes++ * 0.37) % 1) * sample.buffer.duration : 0);
+    src.stop(voice.loop ? end : Math.min(end, natural));
+  }
+
+  /** The filter that turns a stack of saws into horns: it opens behind the note and closes with it. */
+  private horn(n: Note, at: number, rise: number, off: number, heat: number): AudioNode {
+    const f = hz(n.midi);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.Q.value = 2;
+    const open = Math.min(9000, (500 + f * 4.5) * 2 ** (heat * 1.5) * (0.6 + 0.5 * n.vel));
+    lp.frequency.setValueAtTime(f * 1.1, at);
+    lp.frequency.exponentialRampToValueAtTime(open, at + rise * 1.15);
+    lp.frequency.setTargetAtTime(f * 1.5, Math.max(off - 0.05, at + rise * 1.15), 0.25);
+    return lp;
   }
 }

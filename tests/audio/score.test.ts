@@ -1,14 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { BATTLE_BARS, chord, composeBar, ENDING_BARS, MENU_BARS, nearest, tierOf, voiceLead, type Note, type Theme, type Tier } from '../../src/audio/score';
+import { chord, composeBar, ENDING_BARS, FORM_BARS, HIGH, LOW, MEDIUM, nearest, presence, tierOf, voiceLead, type Note, type Theme, type Tier } from '../../src/audio/score';
 
-const DRUMS = new Set(['taiko', 'tom', 'boom', 'snare', 'metal', 'shaker', 'crash', 'riser']);
-const TIERS: readonly Tier[] = [0, 1, 2, 3];
-const bars = (theme: Theme, count: number, tier: Tier = 0): Note[][] => Array.from({ length: count }, (_, b) => composeBar(theme, b, { tier, from: tier }));
+const DRUMS = new Set(['kick', 'boom', 'tom', 'crack', 'tick', 'impact']);
+const HITS = new Set([...DRUMS, 'swell']);
+const bars = (theme: Theme, count: number): Note[][] => Array.from({ length: count }, (_, b) => composeBar(theme, b));
+const FORM = bars('battle', FORM_BARS).flat();
+/** The notes heard at this intensity, as loud as they are heard. */
+const heard = (heat: number, notes = FORM): Note[] => notes.map((n) => ({ ...n, vel: n.vel * presence(n, heat) })).filter((n) => n.vel > 0.02);
+const sum = (notes: Note[], pick: (n: Note) => boolean): number => notes.filter(pick).reduce((s, n) => s + n.vel, 0);
 
 test('chord names', () => {
   expect(chord('Dm')).toEqual({ bass: 2, tones: [2, 5, 9] });
-  expect(chord('F/C')).toEqual({ bass: 0, tones: [5, 9, 0] });
+  expect(chord('G/D')).toEqual({ bass: 2, tones: [7, 11, 2] });
   expect(chord('Bbmaj7').tones).toEqual([10, 2, 5, 9]);
+  expect(chord('Dsus2').tones).toEqual([2, 4, 9]);
   expect(() => chord('H')).toThrow();
   expect(nearest(0, 62)).toBe(60);
   expect(nearest(9, 62)).toBe(57);
@@ -25,65 +30,80 @@ test('voices move by small steps and cover the chord', () => {
 });
 
 describe('every bar', () => {
-  const all: [string, Note[][]][] = [
-    ['menu', bars('menu', MENU_BARS * 2)],
-    ...TIERS.map((t): [string, Note[][]] => [`battle ${t}`, bars('battle', BATTLE_BARS * 2, t)]),
-    ['victory', bars('victory', ENDING_BARS)],
-    ['defeat', bars('defeat', ENDING_BARS)],
-  ];
-  test.each(all)('%s: notes are playable', (_, list) => {
-    for (const bar of list) {
-      for (const n of bar) {
-        expect(n.at).toBeGreaterThanOrEqual(0);
-        expect(n.at).toBeLessThan(4);
-        expect(n.beats).toBeGreaterThan(0);
-        expect(n.vel).toBeGreaterThan(0);
-        expect(n.vel).toBeLessThanOrEqual(1);
-        if (!DRUMS.has(n.inst)) {
-          expect(n.midi).toBeGreaterThanOrEqual(26);
-          expect(n.midi).toBeLessThanOrEqual(96);
-        }
-      }
+  test.each([
+    ['menu', bars('menu', FORM_BARS * 2)],
+    ['battle', bars('battle', FORM_BARS * 2)],
+    ['victory', bars('victory', ENDING_BARS.victory)],
+    ['defeat', bars('defeat', ENDING_BARS.defeat)],
+  ])('%s: notes are playable', (_, list) => {
+    for (const n of list.flat()) {
+      expect(n.at).toBeGreaterThanOrEqual(0);
+      expect(n.at).toBeLessThan(4);
+      expect(n.beats).toBeGreaterThan(0);
+      expect(n.vel).toBeGreaterThan(0);
+      expect(n.vel).toBeLessThanOrEqual(1);
+      if (HITS.has(n.inst)) continue;
+      expect(n.midi, n.inst).toBeGreaterThanOrEqual(25);
+      expect(n.midi, n.inst).toBeLessThanOrEqual(98);
     }
   });
 
   test('is the same every time it is asked for', () => {
-    expect(composeBar('battle', 13, { tier: 2, from: 2 })).toEqual(composeBar('battle', 13, { tier: 2, from: 2 }));
+    expect(composeBar('battle', 13)).toEqual(composeBar('battle', 13));
   });
 });
 
-describe('the battle score', () => {
-  test('gets busier and louder with every tier', () => {
-    const energy = TIERS.map((t) => bars('battle', 8, t).flat().reduce((sum, n) => sum + n.vel, 0));
-    for (let i = 1; i < 4; i++) expect(energy[i]!).toBeGreaterThan(energy[i - 1]! * 1.15);
-  });
-
-  test('is not a drone: harmony, melody and orchestration change', () => {
-    const list = bars('battle', BATTLE_BARS, 2);
-    const roots = new Set(list.map((b) => b.find((n) => n.inst === 'bass')!.midi % 12));
-    expect(roots.size).toBeGreaterThanOrEqual(6);
-    const tune = new Set(list.flatMap((b) => b.filter((n) => n.inst === 'brass').map((n) => n.midi)));
-    expect(tune.size).toBeGreaterThanOrEqual(10);
-    // The second time round is scored differently.
-    expect(composeBar('battle', BATTLE_BARS, { tier: 2, from: 2 })).not.toEqual(composeBar('battle', 0, { tier: 2, from: 2 }));
-  });
-
-  test('a jump in intensity lands with a hit', () => {
-    const has = (from: Tier): boolean => composeBar('battle', 2, { tier: 2, from }).some((n) => n.inst === 'crash');
-    expect(has(0)).toBe(true);
-    expect(has(2)).toBe(false);
-  });
-
-  test('tiers do not flicker around a threshold', () => {
-    let t: Tier = 0;
-    let changes = 0;
-    for (const v of [0.23, 0.25, 0.22, 0.25, 0.2, 0.26, 0.21]) {
-      const next = tierOf(v, t);
-      if (next !== t) changes++;
-      t = next;
+describe('one piece in three states', () => {
+  test('menu and match share chords, floor and theme bar for bar', () => {
+    for (let b = 0; b < FORM_BARS; b++) {
+      const part = (theme: Theme, inst: string) => composeBar(theme, b).filter((n) => n.inst === inst).map((n) => [n.at, n.beats, n.midi]);
+      for (const inst of ['pad', 'drone']) expect(part('menu', inst)).toEqual(part('battle', inst));
+      const lead = part('battle', 'lead');
+      if (lead.length) expect(part('menu', 'lead')).toEqual(lead);
     }
-    expect(changes).toBe(1);
-    expect(tierOf(1, 0)).toBe(3);
-    expect(tierOf(0, 3)).toBe(0);
   });
+
+  test('the menu is slow and sparse, and has no drums', () => {
+    const menu = bars('menu', FORM_BARS).flat();
+    expect(menu.some((n) => HITS.has(n.inst) || n.inst === 'arp' || n.inst === 'brass')).toBe(false);
+    expect(menu.length / FORM_BARS).toBeLessThan(5);
+  });
+
+  test('cruise has the sequencer in every sixteenth, but no drums, bass pulse or brass', () => {
+    const cruise = heard(0.1);
+    expect(new Set(cruise.map((n) => n.inst))).toEqual(new Set(['pad', 'drone', 'air', 'lead', 'ping', 'arp']));
+    expect(cruise.filter((n) => n.inst === 'arp').length).toBe(FORM_BARS * 16);
+  });
+
+  test('each combat level adds drums and brass', () => {
+    const levels = [0.1, 0.36, 0.6, 0.95].map((heat) => heard(heat));
+    for (const [part, pick] of [['drums', (n: Note) => DRUMS.has(n.inst)], ['brass', (n: Note) => n.inst === 'brass']] as const) {
+      const energy = levels.map((l) => sum(l, pick));
+      expect(energy[0], part).toBe(0);
+      for (let i = 1; i < 4; i++) expect(energy[i]!, `${part} ${i}`).toBeGreaterThan(energy[i - 1]! * 1.25);
+    }
+  });
+
+  test('layers fade, they do not switch: a small change in intensity is a small change in level', () => {
+    const total = (heat: number): number => sum(heard(heat), (n) => DRUMS.has(n.inst) || n.inst === 'brass' || n.inst === 'pulse');
+    const full = total(1);
+    for (let h = 0; h < 1; h += 0.01) expect(Math.abs(total(h + 0.01) - total(h)) / full).toBeLessThan(0.08);
+  });
+});
+
+test('levels do not flicker around a threshold', () => {
+  let t: Tier = 0;
+  let changes = 0;
+  for (const v of [LOW + 0.03, LOW + 0.05, LOW + 0.02, LOW + 0.05, LOW, LOW + 0.06]) {
+    const next = tierOf(v, t);
+    if (next !== t) changes++;
+    t = next;
+  }
+  expect(changes).toBe(1);
+  expect([0.1, 0.36, 0.6, 0.95].map((h) => tierOf(h, 0))).toEqual([0, 1, 2, 3]);
+  // A level lets go a little below where it came in.
+  expect(tierOf(MEDIUM, 3)).toBe(2);
+  expect(tierOf(MEDIUM - 0.06, 3)).toBe(1);
+  expect(tierOf(HIGH - 0.06, 3)).toBe(2);
+  expect(tierOf(0, 3)).toBe(0);
 });
