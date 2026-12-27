@@ -167,7 +167,7 @@ const TIER_NAMES = ['cruise', 'combat low', 'combat medium', 'combat high'];
 
 function status(): string {
   if (!theme || !music?.theme) return 'Music is off';
-  const bar = `bar ${((music.bar - 1 + FORM_BARS) % FORM_BARS) + 1} of ${FORM_BARS}`;
+  const bar = `bar ${(music.bar % FORM_BARS) + 1} of ${FORM_BARS}`;
   if (music.theme === 'victory') return 'Victory, then the menu music';
   if (music.theme === 'defeat') return 'Defeat, then the menu music';
   return music.theme === 'menu' ? `Playing menu, ${bar}` : `Playing ${TIER_NAMES[music.tier]}, ${bar}`;
