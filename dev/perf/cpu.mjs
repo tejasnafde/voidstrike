@@ -4,6 +4,8 @@
 //   SHOTS=<dir>   save menu.png and match.png screenshots
 //   UNCAPPED=1    disable vsync and frame-rate limit
 //   QUALITY=<tier> set voidstrike.settings quality
+//   FPS_CAP=<n>   set voidstrike.settings fpsCap (0, 60, 120, 144, 240)
+//   SIM_HZ=<n>    drive requestAnimationFrame at simulated N Hz via MessageChannel
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { preview } from 'vite';
@@ -14,6 +16,7 @@ const [root, secArg] = process.argv.slice(2);
 if (!root) throw new Error('Usage: node dev/perf/cpu.mjs <distRoot> [matchSeconds]');
 const matchSec = Number(secArg ?? 180);
 const uncapped = process.env.UNCAPPED === '1';
+const simHz = Number(process.env.SIM_HZ ?? 0);
 const shotsDir = process.env.SHOTS ?? '';
 if (shotsDir) mkdirSync(shotsDir, { recursive: true });
 
@@ -158,12 +161,14 @@ try {
   page.on('pageerror', (e) => errors.push(`PAGEERROR: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`CONSOLE: ${m.text()}`));
 
-  await page.addInitScript(() => {
+  await page.addInitScript((hz) => {
     const raf = window.requestAnimationFrame.bind(window);
     window.__frames = [];
     window.__slow = [];
     window.__menuInteractiveAt = 0;
     window.__firstMenuDrawAt = 0;
+    window.__recStart = 0;
+    window.__recEnd = 0;
     let last = 0;
     let recording = false;
     window.__startMatchRec = () => {
@@ -171,12 +176,58 @@ try {
       window.__slow.length = 0;
       recording = true;
       last = performance.now();
+      window.__recStart = last;
     };
     window.__stopMatchRec = () => {
       recording = false;
+      window.__recEnd = performance.now();
+    };
+    const schedule = (fn) => {
+      if (!(hz > 0)) return raf(fn);
+      // Simulated high-refresh rAF pump at exact hz cadence using MessageChannel + setTimeout.
+      const step = 1000 / hz;
+      const mc = (window.__simMc ??= (() => {
+        const ch = new MessageChannel();
+        const queue = [];
+        let nextAt = 0;
+        let armed = false;
+        const pump = () => {
+          armed = false;
+          if (!queue.length) return;
+          const now = performance.now();
+          if (nextAt === 0 || now - nextAt > step * 4) nextAt = now;
+          const wait = nextAt - now;
+          if (wait > 1.5) {
+            armed = true;
+            setTimeout(() => ch.port2.postMessage(null), Math.max(0, wait - 1));
+            return;
+          }
+          if (wait > 0.15) {
+            armed = true;
+            ch.port2.postMessage(null);
+            return;
+          }
+          nextAt += step;
+          const batch = queue.splice(0, queue.length);
+          const ts = performance.now();
+          for (let i = 0; i < batch.length; i++) batch[i](ts);
+        };
+        ch.port1.onmessage = pump;
+        return {
+          push(cb) {
+            queue.push(cb);
+            if (!armed) {
+              armed = true;
+              ch.port2.postMessage(null);
+            }
+          },
+        };
+      })());
+      mc.push(fn);
+      return 0;
     };
     window.requestAnimationFrame = (cb) =>
-      raf((t) => {
+      schedule((t) => {
         const a = performance.now();
         cb(t);
         const cpu = performance.now() - a;
@@ -196,10 +247,13 @@ try {
           }
         }
       });
-  });
+  }, simHz);
 
-  if (process.env.QUALITY) {
-    await page.addInitScript((quality) => localStorage.setItem('voidstrike.settings', JSON.stringify({ quality })), process.env.QUALITY);
+  if (process.env.QUALITY || process.env.FPS_CAP !== undefined) {
+    const patch = {};
+    if (process.env.QUALITY) patch.quality = process.env.QUALITY;
+    if (process.env.FPS_CAP !== undefined) patch.fpsCap = Number(process.env.FPS_CAP);
+    await page.addInitScript((p) => localStorage.setItem('voidstrike.settings', JSON.stringify(p)), patch);
   }
 
   const cdp = await page.context().newCDPSession(page);
@@ -346,11 +400,16 @@ try {
   const frameSummary = await page.evaluate(() => {
     const gaps = window.__frames.map((x) => x[0]).sort((a, b) => a - b);
     const cpus = window.__frames.map((x) => x[1]).sort((a, b) => a - b);
+    const totalCpuMs = window.__frames.reduce((s, x) => s + x[1], 0);
+    const wallSec = Math.max(0.001, ((window.__recEnd || performance.now()) - window.__recStart) / 1000);
     const q = (a, p) => (a.length ? +a[Math.min(a.length - 1, Math.floor(a.length * p))].toFixed(2) : 0);
     const mean = (a) => (a.length ? +(a.reduce((s, v) => s + v, 0) / a.length).toFixed(2) : 0);
     const worst = window.__slow.slice().sort((a, b) => Math.max(b.gap, b.cpu) - Math.max(a.gap, a.cpu)).slice(0, 15);
     return {
       totalFrames: window.__frames.length,
+      wallSec: +wallSec.toFixed(2),
+      achievedFps: +(window.__frames.length / wallSec).toFixed(1),
+      jsMsPerSec: +(totalCpuMs / wallSec).toFixed(1),
       gapMs: { p50: q(gaps, 0.5), p95: q(gaps, 0.95), p99: q(gaps, 0.99), max: q(gaps, 1), mean: mean(gaps) },
       cpuMs: { p50: q(cpus, 0.5), p95: q(cpus, 0.95), p99: q(cpus, 0.99), max: q(cpus, 1), mean: mean(cpus) },
       slowCount: window.__slow.length,

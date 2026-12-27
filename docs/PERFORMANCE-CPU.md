@@ -193,58 +193,78 @@ Note: `three` is tree-shaken by Vite 8 / Rolldown into the deferred `ships` + `r
 
 ## 9. Handoff for Integrator and GPU/Audio Agent
 
-- **No breaking contract changes**: Only an additive `fpsCap: 60 | 120 | 0` field (default `60`) was added to `Settings` in `src/shared/settings.ts`; `src/shared/types.ts` was not modified.
+- **No breaking contract changes**: Additive `fpsCap: 0 | 60 | 120 | 144 | 240` (default `0`, Display) was added to `Settings` in `src/shared/settings.ts`, and optional `readonly menuOpen?: boolean` was added to `GameUI` in `src/shared/types.ts`.
 - **For the GPU/audio agent**:
-  1. `renderer.project(world)` currently allocates a fresh `{ x, y, behind }` object on every call (~15 calls/frame from the HUD). Adding an optional `out` parameter (`project(world: Vec3, out?: { x: number; y: number; behind: boolean })`) would eliminate another ~900 short-lived objects/second.
-  2. The remaining 5 GC pauses > 4 ms over 180 s come from `src/render` / `three.js` / `src/audio` allocations and warm-up objects.
-  3. `src/main.ts` now loads `./render` and `./render/ships` dynamically via `import()`. Keep `createRenderer` and `preloadShipModels` exported from those entry points; no changes needed on the render side.
-  4. **Windows ANGLE D3D11 black-menu and CPU/audio stall** (see Section 10 below): decouple the menu hangar from the match world build in `src/render/index.ts`, avoid launching all heavy bake shaders in one parallel batch on 4-core CPUs, simplify or prevent FXC loop unrolling in `GIANT_BAKE` (`src/render/backdrop.ts`) and `RELIEF`/`BAKE_A` (`src/render/moon.ts`), and consider updating `govern(dt)` if frame-rate caps below 60 fps are ever added so it measures actual frame work instead of inter-frame interval.
+  1. `renderer.project(world)` currently allocates a fresh `{ x, y, behind }` object on every call (~15 calls/frame from the HUD, which becomes ~2,700 objects/s at 180 Hz). Adding an optional `out` parameter (`project(world: Vec3, out?: { x: number; y: number; behind: boolean })`) would eliminate those allocations.
+  2. **High-refresh support in `src/render`**:
+     - `govern(dt)` (`src/render/index.ts:270-292`) uses hardcoded `18.6 ms` / `17.2 ms` thresholds tuned for 60 Hz. Its frame budget should follow the chosen `Settings.fpsCap` (or detected display refresh rate when `fpsCap === 0`) or measure actual frame work cost rather than assuming 16.7 ms.
+     - `warm.ts:32` (`> 16 ms`) and `fullscreen.ts:76` (`LATE_MS = 40`) assume 60 Hz frame intervals.
+     - At 94 to 117 fps, `src/render` + WebGL submission accounts for >80% of main-thread JS CPU (~480 to 900 ms/s); reducing per-frame Three.js matrix/uniform churn or capping shadow-map updates will directly improve 120 to 180 Hz headroom.
+  3. The remaining 5 GC pauses > 4 ms over 180 s come from `src/render` / `three.js` / `src/audio` allocations and warm-up objects.
+  4. `src/main.ts` now loads `./render` and `./render/ships` dynamically via `import()`. Keep `createRenderer`, `preloadShipModels`, and `shipModelTextures` exported from those entry points.
+  5. **Windows ANGLE D3D11 black hangar preview and CPU/audio stall** (see Section 10 below): decouple the menu hangar from the match world build in `src/render/index.ts`, avoid launching all heavy bake shaders in one parallel batch on 4-core CPUs, simplify or prevent FXC loop unrolling in `GIANT_BAKE` (`src/render/backdrop.ts`) and `RELIEF`/`BAKE_A` (`src/render/moon.ts`), and verify `pmrem.fromScene` + `UnsignedInt101111Type` (`R11G11B10F`) + `reversedDepthBuffer` on ANGLE D3D11.
 - **For the integrator**:
-  1. Rebuild desktop packages (`npm run desktop:mac`, `npm run desktop:win`, `npm run desktop:linux`) and run `electron/check.mjs` to verify `app://` `Cache-Control`, `v8CacheOptions: 'bypassHeatCheck'`, and the new `[vs]` telemetry lines in `voidstrike.log`.
+  1. Rebuild desktop packages (`npm run desktop:mac`, `npm run desktop:win`, `npm run desktop:linux`) and run `electron/check.mjs` to verify `app://` `Cache-Control`, `v8CacheOptions: 'bypassHeatCheck'`, `[vs]` startup self-check lines in `voidstrike.log`, and the `F8` diagnostics zip flow.
   2. Wire protocol version `PROTOCOL` in `src/net/protocol.ts` was bumped from `1` to `2` for the compact ship snapshot layout (`SHIP_POINTS`, human full-precision `UNIT` vs bot `UNIT8`, template-elided `hullMax`/`shieldMax`, unlocked/dead elision). Older builds on protocol `1` are refused cleanly in the lobby with a `'different versions'` notice.
 
-## 10. Windows D3D11 Run Analysis and Follow-up Fixes
+## 10. Windows D3D11 Run Analysis and High-Refresh / Diagnostics Updates
 
-The first real Windows test (Dell G3: i5-10300H 4 cores, 8 GB RAM, GTX 1650 Ti, 1920x1080 @ 180 Hz, Electron 45.8.2, ANGLE Direct3D11) on the pre-branch package showed four issues: the menu stayed black for a long time, CPU stayed above 95% for 5 minutes, audio chopped up, and the aim/lead circle showed through the station.
+The first real Windows test (Dell G3: i5-10300H 4 cores, 8 GB RAM, GTX 1650 Ti, 1920x1080 @ 180 Hz, Electron 45.8.2, ANGLE Direct3D11) on the pre-branch package showed: the menu UI loaded, but the entire right-hand 3D ship preview panel stayed black while the match itself rendered (the station appeared); CPU stayed above 95% for 5 minutes (on the menu at 1600x900, rAF fired 160x/s with gpu-process at 127% of a core, renderer at 76%, and `getGamepads` alone at ~1%); audio chopped up; and the aim/lead circle showed through the station.
 
-### Why the Menu Stayed Black and Pegged CPU on Windows ANGLE D3D11
+### Why the Menu Right-Hand 3D Preview Stayed Black While the Match Rendered on ANGLE D3D11
 
-Tracing `renderMenu()` -> `ready(true, false)` -> `assemble(true)` in `src/render/index.ts` shows three compounding causes specific to ANGLE Direct3D11 + 4-core Windows laptops + 180 Hz displays:
+Tracing `renderMenu()` -> `ready(true, false)` -> `assemble(true)` in `src/render/index.ts` shows why the hangar preview could stay black while clicking Launch still rendered the match station:
 
-1. **Nothing draws on the menu canvas until the entire match world and all bake shaders finish compiling (`src/render/index.ts:133-206, 405-406`)**:
-   - `renderMenu()` returns early (`if (!x?.hangar) return;`) until `assemble(true)` completes.
-   - Before `createHangar()` is even reached at line 192, `assemble(true)` compiles ALL procedural bake shaders (`BACKDROP_BAKES`, `MOON_BAKES`, `NOISE_BAKE`) plus `Post` shaders in one `Promise.all` at line 145 (`compileFullscreen(gl, bakes, post.target)` and `post.prepare()`), then bakes the entire sky cubemap, gas giant, plating, 3D noise, moon relief/normals/albedo/shadows, station geometry, asteroids, dust, flotsam, fleet, and effects (lines 151-188), and finally compiles the hangar scene and runs a synchronous 6-face PMREM bake (`hangar.light(sky)` -> `pmrem.fromScene(...)` at `src/render/hangar.ts:235`). None of the moon, station, asteroid, or fleet assets are visible on the title screen.
-2. **ANGLE D3D11 translates GLSL to HLSL and compiles with FXC (`d3dcompiler_47.dll`), which explodes on fixed-count procedural noise loops**:
-   - On macOS Metal, MSL compiles the procedural bake shaders in a fraction of a second. On Windows ANGLE D3D11, FXC aggressively unrolls fixed-count loops and runs heavy register-allocation and optimization passes over the unrolled IR:
-     - `GIANT_BAKE` (`src/render/backdrop.ts:60-79`): a 22-iteration loop containing 6 `gnoise()` evaluations and a nested 2-iteration storm loop per iteration, followed by a 6-octave `fbm()`.
-     - `RELIEF` / `BAKE_A` (`src/render/moon.ts:29-80`): `craters()` is a 3x3x3 = 27-iteration nested loop called 2 to 4 times inside `relief()`, which `BAKE_A` calls 5 times (center + 4 finite-difference neighbours for normals) alongside multiple `fbm()` and `ridged()` octaves.
-   - `compileFullscreen()` submits all of these simultaneously via `gl.compileAsync()` (`KHR_parallel_shader_compile`), spawning parallel FXC compiler threads in Chromium's GPU process. On a 4-core i5-10300H (also running WebAudio offline instrument synthesis at startup), parallel FXC compiles peg all cores at 95-100%, starving the WebAudio render thread (causing audio chop) while leaving `assemble(true)` blocked at line 145 with a black canvas.
-   - First launch pays the full compile cost before ANGLE's D3D11 shader blob cache (`GPUCache`) is populated; if FXC hits long compile stalls or cache misses, subsequent launches can repeat it.
-3. **Uncapped 180 Hz `requestAnimationFrame` multiplied CPU and GPU load**:
-   - Without a frame rate cap, the main loop ran `session.update`, Canvas 2D HUD, Three.js scene updates, `Post` bloom, and `audio.update` 180 times per second on the 180 Hz display, continuously saturating both the 4-core CPU and GTX 1650 Ti even after compilation finished.
+1. **`renderMenu()` draws nothing until `assemble(true)` completes (`src/render/index.ts:133-206, 405-406`), whereas `renderMatch()` skips the hangar (`ready(false, true)`)**:
+   - Before `createHangar()` runs at line 192, `assemble(true)` compiles ALL procedural bake shaders (`BACKDROP_BAKES`, `MOON_BAKES`, `NOISE_BAKE`) plus `Post` shaders in one `Promise.all` at line 145 (`compileFullscreen`), then builds and bakes the entire sky cubemap, gas giant, plating, 3D noise, moon relief/normals/albedo/shadows, station, asteroids, dust, flotsam, fleet, and effects (lines 151-188), and finally runs `createHangar`, `gl.compileAsync(hangar.scene, ...)`, and a synchronous 6-face PMREM bake (`hangar.light(sky)` -> `pmrem.fromScene(...)` at `src/render/hangar.ts:235`).
+   - While `assemble(true)` is still unfinished, `renderMenu()` hits `if (!x?.hangar) return;` every frame so the 3D canvas behind the right-hand menu opening remains pure black, even though the DOM menu UI on the left is already mounted and interactive.
+   - When the player clicks Launch, `renderMatch()` calls `ready(false, true)`, which hurries synchronously (`hurried = true`) and builds the match world with `withHangar = false`, bypassing the hangar scene and its `pmrem.fromScene()` step and immediately drawing the station.
+2. **ANGLE D3D11 FXC (`d3dcompiler_47.dll`) loop unrolling explosion and potential hangar-only D3D11 error**:
+   - On Windows ANGLE Direct3D11, GLSL is translated to HLSL and compiled by FXC, which aggressively unrolls fixed-count loops:
+     - `GIANT_BAKE` (`src/render/backdrop.ts:60-79`): a 22-iteration loop with 6 `gnoise()` calls and a nested 2-iteration storm loop per iteration, plus a 6-octave `fbm()`.
+     - `RELIEF` / `BAKE_A` (`src/render/moon.ts:29-80`): `craters()` is a 3x3x3 = 27-iteration nested loop called 2 to 4 times inside `relief()`, which `BAKE_A` calls 5 times (center + 4 finite-difference neighbours) alongside multiple `fbm()`/`ridged()` octaves.
+   - Submitting all bake shaders simultaneously via `gl.compileAsync()` (`KHR_parallel_shader_compile`) spawns parallel FXC worker threads on a 4-core CPU alongside WebAudio offline instrument synthesis, pegging CPU > 95% and starving real-time audio.
+   - Additionally, hangar-only steps (`pmrem.fromScene` with `reversedDepthBuffer: true`, `SHAFT_FRAG` GLSL3 custom shader, or `HDR` `UnsignedInt101111Type` / `R11G11B10F` render target support) can fail silently on D3D11 because `gl.debug.checkShaderErrors` is disabled in production (`src/render/index.ts:100`). The new desktop diagnostics hook now checks async shader compile/link logs, `gl.getError()` after the first menu render, `EXT_color_buffer_float` / `EXT_color_buffer_half_float` / compressed texture support, and ship model GLTF vs fallback status so the next Windows run will pinpoint the exact failure immediately.
+3. **Uncapped 160-180 Hz menu rendering**:
+   - Running the hangar, Post bloom, and 160-180 Hz `getGamepads()` polling on the title menu saturated GPU and CPU cores continuously when nothing on a menu needs > 60 fps.
 
-### What Was Fixed on the CPU / Shell / HUD Side
+### High-Refresh, Menu, Occlusion, and Diagnostics Changes
 
-1. **Frame rate cap (`src/ui/pacer.ts`, `src/shared/settings.ts`, `src/ui/menus.ts`, `src/main.ts`)**:
-   - Added `fpsCap: 60 | 120 | 0` to `Settings` (default `60`) and wired a `Frame limit` setting (`60 fps`, `120 fps`, `Uncapped`) in Settings.
-   - `createFramePacer()` skips early `requestAnimationFrame` callbacks using a non-drifting fixed cadence with small vsync slack (`min(1.5 ms, step * 0.1)`) and stall re-anchoring, keeping smooth pacing on 60, 120, 144, and 180 Hz displays without `setTimeout`.
-   - True elapsed `dt` between executed frames (clamped at `0.1 s`) is passed to `renderMatch`/`renderMenu` so animations run at normal speed and `govern(dt)` in `src/render/index.ts` stays below its `17.2 ms` steady threshold on 60/120/144/180 Hz displays while still dropping resolution if real frame time exceeds `18.6 ms`. Verified with unit tests in `src/ui/ui.test.ts`.
-2. **Desktop telemetry log (`electron/main.mjs`, `src/main.ts`)**:
-   - `electron/main.mjs` now logs primary display size, refresh rate (`displayFrequency`), and scale factor, captures `console.info` lines starting with `[vs]`, and stops cleanly once `voidstrike.log` reaches 1 MB so startup diagnostics are never lost and the file cannot grow unbounded.
-   - `src/main.ts` adds a desktop-only hook (guarded by `/electron/i.test(navigator.userAgent)`, zero overhead in browser builds) that logs:
-     - `[vs] menu-ready <ms>`, `[vs] first-menu-frame <ms>`, and `[vs] first-match-frame <ms>`
-     - `[vs] shaders stage=... programs=... linked=... cpu=...ms wall=...ms` (via one-time WebGL2 `compileShader`/`linkProgram` instrumentation on the game canvas)
-     - `[vs] gamepad connected index=... mapping=... id=...` for every connected pad
-     - `[vs] webgl context lost` / `[vs] webgl context restored`
-     - Every 10 seconds, one `[vs] stat` line with `screen`, `fps`, `frame` (p50/worst ms), `cpu` (p50/worst ms), `quality`, `scale`, `calls`, `tris`, and `heap` MB, using preallocated `Float32Array` buffers (zero per-frame GC).
-3. **HUD marker and lead circle occlusion (`src/ui/hud/occlusion.ts`, `src/ui/hud/index.ts`, `src/ui/ui.test.ts`)**:
-   - Built a zero-allocation line-of-sight tester (`isOccluded(from, to, skipCapitalId)`) directly against `STATION`, `ASTEROIDS`, `MOON` (`moonSurfaceRadius`), `CAPITALS`, and `CAPITAL_HULL` from `src/shared/map.ts` (zero `src/sim` imports).
-   - **Aim/lead circle**: **hidden** (along with its connecting stalk) when solid map geometry blocks line of sight to the target or the lead point, preventing false shooting cues through the station, moon, or asteroids.
-   - **Target bracket, ship chevrons/dashes, and objective markers**: **dimmed** (0.28 to 0.35 alpha; occluded friendly names hidden) so pilots keep spatial awareness of targets behind cover while clearly seeing there is no clear shot line. Open passages (the hollow station hub bore, ring gaps, and open capital hangar bay) stay clear. Verified with unit tests in `src/ui/ui.test.ts`.
+1. **Frame rate limit setting + 60 fps menu/lobby cap (`src/shared/settings.ts`, `src/ui/pacer.ts`, `src/ui/menus.ts`, `src/main.ts`)**:
+   - Default during a match is **`Display`** (`fpsCap: 0`, follows display refresh rate). Settings provides **Frame rate limit**: `Display`, `60`, `120`, `144`, `240` (persisted in `localStorage`).
+   - Menus and lobby screens are **always capped at 60 fps** (`session === null || ui.menuOpen`), eliminating wasted 160-180 Hz menu GPU/CPU burn.
+   - `createFramePacer()` skips early rAF callbacks on a non-drifting fixed cadence (no `setTimeout`). Verified at 60, 120, 144, 180, and 240 Hz in `src/ui/ui.test.ts`.
+2. **Refresh-independent per-frame CPU work (`src/ui/hud/index.ts`, `src/ui/index.ts`, `src/input/index.ts`)**:
+   - Confirmed `HostCore` and `ClientCore` already step sim/net on fixed 60 Hz ticks (`TICK_DT = 1/60`) with `Smoother` interpolation on intermediate frames.
+   - Offscreen-cached the HUD gauge ring (flanks, hull/shield/speed/boost labels, missiles, evade, hit arcs) and radar composite at **<= 60 Hz** with exact integer device-pixel blitting, fixed ghost bar drain to be `dt`-scaled instead of per-frame, and cached per-target map occlusion results at **<= 60 Hz**. Reticle (`drawSight`), target bracket/lead marker (`drawTarget`), on-screen ship chevrons, objectives, and incoming missile diamonds stay at full display rate.
+   - Throttled in-match `pollMenu()` checks to **<= 60 Hz** and throttled `navigator.getGamepads()` to **at most once per frame** (and **<= 60 Hz when no pad is connected**, waking immediately on `gamepadconnected`), verified by a new unit test in `tests/input/source.test.ts`.
+3. **Main menu helper copy removed (`src/ui/menus.ts`, `src/ui/setup.ts`)**:
+   - Removed all per-item descriptions under the main menu (`Fly solo`, `Host a match`, `Join a match`, `Settings`, `Quit`) while keeping the `Enter Select` hint row (visually verified via `menu.png`). Trimmed explanatory filler from other screens, keeping only text needed to act.
+4. **HUD lead marker and target occlusion (`src/ui/hud/occlusion.ts`, `src/ui/hud/index.ts`, `src/ui/ui.test.ts`)**:
+   - Zero-allocation `isOccluded(from, to, skipCapitalId)` using only `src/shared/map.ts` (`STATION`, `ASTEROIDS`, `MOON`/`moonSurfaceRadius`, `CAPITALS`/`CAPITAL_HULL`; zero `src/sim` imports).
+   - **Hides** the aim/lead circle and stalk when target or lead point is occluded; **dims** occluded target brackets, ship markers, and objective markers (0.28 to 0.35 alpha; occluded friendly names hidden) while keeping the open station hub bore, ring gaps, and capital hangar passage clear (verified via unit tests and `match.png`).
+5. **One-click diagnostics report and desktop logging (`electron/main.mjs`, `electron/diagnostics.mjs`, `electron/preload.cjs`, `vite.config.ts`, `src/main.ts`, `electron/README-*.txt`, `docs/DESKTOP.md`)**:
+   - Triggered via **F8** (all OSes), **Settings -> Diagnostics -> Save report** (desktop only), or **Help -> Save diagnostics report** (macOS). Writes a single `voidstrike-report-<date-time>.zip` to the Desktop and reveals it in the file manager, containing `voidstrike.log`, `voidstrike.prev.log`, sanitized `report.json` (build version/commit, OS/CPU/RAM, all displays, trimmed `getGPUInfo`, `getGPUFeatureStatus`, WebGL renderer/vendor/`MAX_TEXTURE_SIZE`/extensions/float-buffer/compressed-texture flags, shader count/ms/errors, last `gl.getError()`, settings without `playerName`, 60 s frame stats, connected gamepads, last 200 console lines of every level, profile paths and usernames stripped), and `screenshot.png` (`webContents.capturePage`).
+   - Startup self-check logs `[vs] menu first frame ok` (with `glError`, calls, tris) or `[vs] menu first frame fail` (including a 15 s watchdog if the menu never draws), plus ship model GLTF vs fallback counts and `webglcontextlost`/`webglcontextrestored`.
+   - Added `--debug-port=<n>` (`127.0.0.1` only, off by default) and kept `voidstrike.log` strictly under 1 MB. Verified ZIP creation and sanitization in `tests/diagnostics.test.mjs`.
+
+### High-Refresh Measurement (`dev/perf/cpu.mjs`, M1 Air, 1440x900, High Quality, `FPS_CAP=0`)
+
+Headless Chromium on this M1 Air **can exceed 60 Hz** under `UNCAPPED=1` (`--disable-gpu-vsync --disable-frame-rate-limit`), reaching **116.8 fps** (`905.9 ms/s` JS, load `4.57`) before hitting M1 GPU/WebGL throughput limits; it cannot sustain 180 fps rendering at high quality 1440x900 on this laptop. Using `SIM_HZ` pacing (18 s busy bots combat, `Before` = commit `8313c66`, `After` = commit `d19bfc9`):
+
+| Mode | Before (fps / JS ms per sec / GC ms / load) | After (fps / JS ms per sec / GC ms / load) | Notes |
+|---|---|---|---|
+| `UNCAPPED=1` (real Chromium) | not run | 116.8 fps / 905.9 ms/s / 15.3 ms / load 4.57 | Exceeds 60 Hz; M1 GPU caps at ~117 fps |
+| `SIM_HZ=60` | 59.2 fps / 197.4 ms/s / 31.2 ms / load 6.05 | 58.9 fps / 195.5 ms/s / 24.7 ms / load 6.02 | -1.0% JS ms/s, -20.9% GC |
+| `SIM_HZ=120` | 92.4 fps / 505.3 ms/s / 157.5 ms / load 6.09 | 90.7 fps / 484.7 ms/s / 112.6 ms / load 37.14 | -4.1% JS ms/s, -28.5% GC despite 6x load |
+| `SIM_HZ=180` | 93.7 fps / 499.4 ms/s / 121.3 ms / load 36.73 | 93.8 fps / 488.2 ms/s / 43.6 ms / load 51.85 | -2.2% JS ms/s, -64.1% GC; M1 GPU caps ~94 fps |
+
+Takeaway: our CPU-side decoupling cut high-refresh GC time by 28% to 64% and trimmed JS ms/s even under much heavier background load, while >80% of the remaining ~485 to 906 ms/s JS cost above 60 fps sits in `src/render` + WebGL submission.
 
 ### Recommended Follow-ups for the GPU/Audio Pass (`src/render`, `src/audio`)
 
 1. **Draw the hangar (or a lightweight starfield backdrop) before compiling/baking the match world**: move `MOON_BAKES`, `NOISE_BAKE`, `createMoon`, `createStation`, `createAsteroids`, `createDust`, `createFlotsam`, and `Fleet` out of the critical path before the first `renderMenu` frame, or compile only the hangar + sky shaders first and stream the match world during idle menu frames.
-2. **Make `GIANT_BAKE` and `MOON_BAKES` (`RELIEF` / `BAKE_A`) FXC-friendly on D3D11**: prevent FXC loop unrolling explosions (for example, split multi-pass bakes so normal calculation samples the baked relief texture instead of calling `relief()` 5 times per pixel in one shader, reduce/break loop unrolling in `GIANT_BAKE` and `craters()`, or bake heavy procedural noise at lower shader complexity / on a Worker or smaller step count).
-3. **Throttle parallel shader compilation**: avoid submitting every heavy bake shader in a single `Promise.all(compileAsync(...))` burst at launch; compile 1 or 2 programs at a time (or cap concurrency) so a 4-core CPU keeps cores free for WebAudio and UI responsiveness while ANGLE compiles.
-4. **Throttle startup `OfflineAudioContext` synthesis in `src/audio`**: stagger procedural sound buffer rendering across frames/idle slots rather than saturating all cores simultaneously during D3D11 shader compilation.
+2. **Make `GIANT_BAKE` and `MOON_BAKES` (`RELIEF` / `BAKE_A`) FXC-friendly on D3D11**: prevent FXC loop unrolling explosions (split multi-pass bakes so normal calculation samples the baked relief texture instead of calling `relief()` 5 times per pixel in one shader, and reduce/break loop unrolling in `GIANT_BAKE` and `craters()`).
+3. **Throttle parallel shader compilation**: avoid submitting every heavy bake shader in a single `Promise.all(compileAsync(...))` burst at launch; compile 1 or 2 programs at a time so a 4-core CPU keeps cores free for WebAudio and UI responsiveness.
+4. **Update `govern(dt)` for high refresh**: derive the governor's target ms budget from `Settings.fpsCap` (or display refresh rate when `fpsCap === 0`) or actual frame work time instead of fixed `18.6 ms` / `17.2 ms`, and cut per-frame Three.js/WebGL submission cost above 60 fps.
+5. **Throttle startup `OfflineAudioContext` synthesis in `src/audio`**: stagger procedural sound buffer rendering across frames/idle slots rather than saturating all cores simultaneously during D3D11 shader compilation.
