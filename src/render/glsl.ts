@@ -1,6 +1,19 @@
 // Shared GLSL. Hashes are arithmetic (no sin), so every GPU draws the same world.
 
+/**
+ * uZero is never set, so it is 0. A loop that runs to n + uZero is one the compiler cannot
+ * unroll: the same picture from a shader several times shorter, which a driver finishes
+ * much sooner. Not for loops that read textures: Direct3D wants to unroll those.
+ */
+export const ZERO = /* glsl */ `
+#ifndef HAS_ZERO
+#define HAS_ZERO
+uniform highp int uZero;
+#endif
+`;
+
 export const NOISE = /* glsl */ `
+${ZERO}
 float hash13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 vec3 hash33(vec3 p){ p = fract(p * vec3(.1031, .1030, .0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -14,12 +27,12 @@ float gnoise(vec3 p){
 }
 float fbm(vec3 p, int oct){
   float a = .5, s = 0.;
-  for (int i = 0; i < oct; i++) { s += a * gnoise(p); p = p * 2.03 + vec3(17.1, 9.2, 5.7); a *= .5; }
+  for (int i = 0; i < oct + uZero; i++) { s += a * gnoise(p); p = p * 2.03 + vec3(17.1, 9.2, 5.7); a *= .5; }
   return s;
 }
 float ridged(vec3 p, int oct){
   float a = .5, s = 0., w = 1.;
-  for (int i = 0; i < oct; i++) { float n = 1. - abs(gnoise(p)) * 1.6; n *= n; s += a * n * w; w = clamp(n * 1.4, 0., 1.); p = p * 2.07 + vec3(3.1, 11.7, 7.3); a *= .5; }
+  for (int i = 0; i < oct + uZero; i++) { float n = 1. - abs(gnoise(p)) * 1.6; n *= n; s += a * n * w; w = clamp(n * 1.4, 0., 1.); p = p * 2.07 + vec3(3.1, 11.7, 7.3); a *= .5; }
   return s;
 }
 `;

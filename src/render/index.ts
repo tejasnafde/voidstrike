@@ -10,6 +10,7 @@ import { Fleet, type ModelBuilders } from './fleet';
 import { createHangar, type Hangar, type Showcase } from './hangar';
 import { createPlating, type Plating } from './materials';
 import { bakeNoise, NOISE_BAKE } from './noise';
+import { shortenLights } from './lights';
 import { createMoon, MOON_BAKES, type Moon } from './moon';
 import { createFlotsam, type Flotsam } from './flotsam';
 import { FILL_COLOR, FILL_DIR, HAZE_COLOR, HAZE_DENSITY, SUN_COLOR, SUN_DIR, SUN_INTENSITY } from './palette';
@@ -89,6 +90,7 @@ interface World {
 }
 
 export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptions = {}): SceneRenderer {
+  shortenLights();
   const models = options.models ?? REAL_MODELS;
   const gl = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', reversedDepthBuffer: true });
   gl.toneMapping = THREE.NoToneMapping;
