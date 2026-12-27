@@ -2,15 +2,16 @@
 // through window.audioCheck.
 
 import type { ShipClassId, Vec3 } from '../shared/types';
-import { measure, spectrogram, type Metrics } from './analysis';
+import { BALANCE, largestStep, levels, measure, spectrogram, type Metrics } from './analysis';
 import { fillBank, renderSfx } from './bank';
+import { renderMusic, STATES, VOLUMES, type StateId, type Step } from './check';
 import { CueTracker, type Cue } from './cues';
 import { Engine, engineParams, type EngineParams } from './engine';
 import { RENDER_ORDER, renderInstrument, type SampleSet } from './instruments';
 import { IntensityMeter } from './intensity';
 import { Mixer, type Bank } from './mixer';
 import { MusicPlayer } from './player';
-import type { Instrument, Theme } from './score';
+import { FORM_BARS, type Instrument, type Theme } from './score';
 import { SFX, SFX_IDS, type SfxGroup, type SfxId } from './sfx';
 import { Skirmish, SKIRMISH_SECONDS } from './skirmish';
 import type { Listener } from './space';
@@ -30,7 +31,8 @@ const RADAR_REACH = 1500;
 /** Where the next placed sound comes from; null is your own cockpit. */
 let spot: Vec3 | null = null;
 let theme: Theme | null = null;
-let fight: { sim: Skirmish; cues: CueTracker; meter: IntensityMeter } | null = null;
+/** The scripted dogfight. It drives the music, or only plays its effects over the state you picked. */
+let fight: { sim: Skirmish; cues: CueTracker; meter: IntensityMeter; drives: boolean } | null = null;
 const flight: EngineParams = { throttle: 0.5, speed: 0.5, boost: false, strain: 0, damage: 0, running: false, cls: 'fighter' };
 
 const slider = (id: string): number => Number($<HTMLInputElement>(id).value) / 100;
@@ -65,7 +67,30 @@ function setTheme(next: Theme | null): void {
   start();
   theme = next;
   music!.play(next, undefined, 0.8);
-  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-theme]')) b.setAttribute('aria-pressed', String(b.dataset.theme === (next ?? 'none')));
+  mark();
+}
+
+/** Shows which state the music is in: the slider can move it from one combat level to another. */
+function mark(): void {
+  const heat = slider('intensity');
+  let state: string = theme ?? 'stop';
+  if (theme === 'battle') state = heat < LEVELS_FROM.low ? 'cruise' : heat < LEVELS_FROM.medium ? 'low' : heat < LEVELS_FROM.high ? 'medium' : 'high';
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-state]')) b.setAttribute('aria-pressed', String(b.dataset.state === state && state !== 'stop'));
+}
+
+/** Halfway between the intensities the buttons stand for. */
+const LEVELS_FROM = {
+  low: (STATES.cruise.intensity + STATES.low.intensity) / 2,
+  medium: (STATES.low.intensity + STATES.medium.intensity) / 2,
+  high: (STATES.medium.intensity + STATES.high.intensity) / 2,
+};
+
+function pick(state: string): void {
+  if (fight?.drives) endFight();
+  if (state === 'stop') return setTheme(null);
+  const known = STATES[state as StateId] as (typeof STATES)[StateId] | undefined;
+  if (known) $<HTMLInputElement>('intensity').value = String(known.intensity * 100);
+  setTheme(known ? known.theme : (state as Theme));
 }
 
 function drawWave(canvas: HTMLCanvasElement, buffer: AudioBuffer): void {
@@ -138,14 +163,14 @@ function drawRadar(): void {
   $('place').textContent = spot ? `${Math.round(Math.hypot(...spot))} m away` : 'In your cockpit';
 }
 
-const BAR_NAMES = ['Theme', 'Answer', 'Lift', 'Break', 'Lift again'];
-const TIER_NAMES = ['Drift', 'Hunt', 'Fight', 'Climax'];
+const TIER_NAMES = ['cruise', 'combat low', 'combat medium', 'combat high'];
 
 function status(): string {
   if (!theme || !music?.theme) return 'Music is off';
-  if (music.theme !== 'battle') return { menu: 'Menu theme', victory: 'Victory', defeat: 'Defeat' }[music.theme];
-  const bar = Math.max(0, music.bar - 1);
-  return `${TIER_NAMES[music.tier]}, ${BAR_NAMES[Math.floor(bar / 8) % 5]}, bar ${(bar % 8) + 1}`;
+  const bar = `bar ${((music.bar - 1 + FORM_BARS) % FORM_BARS) + 1} of ${FORM_BARS}`;
+  if (music.theme === 'victory') return 'Victory, then the menu music';
+  if (music.theme === 'defeat') return 'Defeat, then the menu music';
+  return music.theme === 'menu' ? `Playing menu, ${bar}` : `Playing ${TIER_NAMES[music.tier]}, ${bar}`;
 }
 
 function drawScope(): void {
@@ -178,11 +203,17 @@ function frame(now: number): void {
       const f = fight.sim.step(dt || 1 / 60);
       const me = f.state.ships[0]!;
       for (const cue of fight.cues.step(f, 0, dt)) mixer.play(cue, { pos: me.pos, rot: me.rot });
-      music.intensity = fight.meter.step(f, 0, dt);
-      $<HTMLInputElement>('intensity').value = String(music.intensity * 100);
       (engine ??= new Engine(ctx, mixer.engine)).set(engineParams(me));
-      $('fight').textContent = `Stop the dogfight (${Math.ceil(SKIRMISH_SECONDS - fight.sim.time)} s)`;
-      if (fight.sim.time >= SKIRMISH_SECONDS) stopFight();
+      const heat = fight.meter.step(f, 0, dt);
+      if (fight.drives) {
+        $<HTMLInputElement>('intensity').value = String(heat * 100);
+        $('fight').textContent = `Stop the dogfight (${Math.ceil(SKIRMISH_SECONDS - fight.sim.time)} s)`;
+      }
+      music.intensity = slider('intensity');
+      if (fight.sim.time >= SKIRMISH_SECONDS) {
+        if (fight.drives) stopFight();
+        else startFight(false);
+      }
     } else {
       music.intensity = slider('intensity');
       if (flight.running || engine) {
@@ -197,26 +228,48 @@ function frame(now: number): void {
     $('voices').textContent = `Sounds playing: ${mixer.voices}`;
   }
   $('now').textContent = status();
+  if (theme === 'battle') mark();
   $('intensity-out').textContent = `${Math.round(Number($<HTMLInputElement>('intensity').value))}%`;
   requestAnimationFrame(frame);
 }
 
-function stopFight(): void {
+function startFight(drives: boolean): void {
+  start();
+  fight = { sim: new Skirmish(), cues: new CueTracker(), meter: new IntensityMeter(), drives };
+  $<HTMLInputElement>('effects').checked = !drives;
+}
+
+function endFight(): void {
   fight = null;
-  $('fight').textContent = 'Play a 60 second dogfight';
+  engine?.stop();
+  engine = null;
+  $<HTMLInputElement>('effects').checked = false;
+  $('fight').textContent = FIGHT_LABEL;
+}
+
+const FIGHT_LABEL = 'Play a 60 second dogfight';
+
+function stopFight(): void {
+  endFight();
   setTheme('victory');
 }
 
 function wire(): void {
   addEventListener('pointerdown', start, { once: true });
-  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-theme]')) {
-    b.addEventListener('click', () => setTheme(b.dataset.theme === 'none' ? null : (b.dataset.theme as Theme)));
-  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-state]')) b.addEventListener('click', () => pick(b.dataset.state!));
+  // Moving the slider is asking for a match: from the menu it starts one.
+  $('intensity').addEventListener('input', () => {
+    if (fight?.drives) endFight();
+    if (theme !== 'battle') setTheme('battle');
+  });
+  $<HTMLInputElement>('effects').addEventListener('change', (e) => {
+    if ((e.target as HTMLInputElement).checked) startFight(false);
+    else endFight();
+  });
   for (const id of ['vol-master', 'vol-sfx', 'vol-music']) $(id).addEventListener('input', volumes);
   $('fight').addEventListener('click', () => {
-    if (fight) return stopFight();
-    start();
-    fight = { sim: new Skirmish(), cues: new CueTracker(), meter: new IntensityMeter() };
+    if (fight?.drives) return stopFight();
+    startFight(true);
     setTheme('battle');
   });
   $('engine').addEventListener('click', () => {
@@ -344,18 +397,11 @@ const audioCheck = {
   instrument(inst: Instrument): Metrics[] {
     return (samples.get(inst) ?? []).map((s) => measure(s.buffer));
   },
-  /** Music alone. intensity is a list of [second, value] steps. */
-  async music(which: Theme, seconds: number, intensity: [number, number][] = [[0, 0]], full = false): Promise<Offline> {
-    const off = new OfflineAudioContext(2, seconds * 48000, 48000);
-    const mix = new Mixer(off, bank);
-    mix.setVolumes(0.894, 1, 0.6);
-    const player = new MusicPlayer(off, mix.music, samples);
-    player.play(which, 0, 0);
-    for (let t = 0; t < seconds; t += 0.1) {
-      player.intensity = intensity.filter(([at]) => at <= t).at(-1)?.[1] ?? 0;
-      player.schedule(t + 0.1);
-    }
-    return report(await off.startRendering(), full);
+  /** Music by state or by a list of steps, alone or under the dogfight's effects. */
+  async music(what: StateId | Step[], seconds: number, effects = false, full = false): Promise<Offline & { balance: number[]; step: number }> {
+    const steps: Step[] = typeof what === 'string' ? [[0, STATES[what].theme, STATES[what].intensity]] : what;
+    const b = await renderMusic({ seconds, steps, samples, bank: effects ? bank : undefined });
+    return { ...report(b, full), balance: levels(b, BALANCE), step: largestStep(b) };
   },
   async engine(steps: [number, Partial<EngineParams>][], seconds: number, full = false): Promise<Offline> {
     const off = new OfflineAudioContext(2, seconds * 48000, 48000);
@@ -369,7 +415,7 @@ const audioCheck = {
   async fight(full = false, parts = { sfx: true, engine: true, music: true }): Promise<Offline & { cues: Record<string, number>; intensity: number[] }> {
     const off = new OfflineAudioContext(2, SKIRMISH_SECONDS * 48000, 48000);
     const mix = new Mixer(off, bank);
-    mix.setVolumes(0.894, 1, 0.6);
+    mix.setVolumes(...VOLUMES);
     const player = new MusicPlayer(off, mix.music, samples);
     if (parts.music) player.play('battle', 0, 0);
     const e = new Engine(off, mix.engine);

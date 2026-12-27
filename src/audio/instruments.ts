@@ -95,7 +95,7 @@ export const INSTRUMENTS: Record<Instrument, Voice> = {
   },
   // Sequencer pluck, rendered bright: the player's filter decides how much is heard.
   arp: {
-    roots: span(44, 84, 5), pitched: true, dur: 0.6, peak: 0.55, low: -4,
+    roots: span(44, 84, 5), pitched: true, dur: 0.6, peak: 0.55, low: -4, high: 5,
     build(p, m) {
       const f = hz(m);
       const env: Env = [[0, 0.001], [0.004, 1], [0.09, 0.5], [0.34, 0.0001]];
@@ -106,7 +106,7 @@ export const INSTRUMENTS: Record<Instrument, Voice> = {
   },
   // Gritty bass: saws and a sub driven hard, cut off short.
   pulse: {
-    roots: span(31, 51, 4), pitched: true, dur: 0.6, peak: 0.6, low: -3, high: 2,
+    roots: span(31, 51, 4), pitched: true, dur: 0.6, peak: 0.6, low: -3, high: 6,
     build(p, m) {
       const f = hz(m);
       const hot = p.drive(4.5);
@@ -117,7 +117,7 @@ export const INSTRUMENTS: Record<Instrument, Voice> = {
   },
   // Horns made of saws. Raw here: the player opens a filter over each note, and that is what makes it speak.
   brass: {
-    roots: span(38, 78, 5), pitched: true, dur: 5, loop: 1.2, peak: 0.5, high: 3,
+    roots: span(38, 78, 5), pitched: true, dur: 5, loop: 1.2, peak: 0.5, high: 6,
     build(p, m) {
       const f = hz(m);
       const horn = p.filter({ type: 'peaking', f: 520, q: 1, gain: 5 }, p.filter({ type: 'peaking', f: 1350, q: 1.3, gain: 3 }));

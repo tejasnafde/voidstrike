@@ -26,6 +26,9 @@
       button[aria-pressed="true"] { background: var(--ink); color: #15181c; border-color: var(--ink); }
       :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
       .row { display: flex; flex-wrap: wrap; gap: 6px; }
+      .states { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      .panel p.check { color: var(--ink); }
+      .panel h2.more { margin-top: 16px; }
       .wide { width: 100%; }
       #fight { background: var(--amber); border-color: var(--amber); color: #1a1300; font-weight: 600; }
       label.slide { display: grid; grid-template-columns: 92px 1fr 42px; gap: 10px; align-items: center; margin-top: 10px; }
@@ -53,22 +56,30 @@
     <main>
       <aside>
         <div class="panel">
-          <h2>Whole mix</h2>
-          <button id="fight" class="wide">Play a 60 second dogfight</button>
-          <p>Approach, brawl, a missile on your tail, then a capital ship goes up. The music follows the fight by itself.</p>
+          <h2>Music</h2>
+          <div class="states">
+            <button data-state="menu">Menu</button>
+            <button data-state="cruise">Cruise</button>
+            <button data-state="low">Combat low</button>
+            <button data-state="medium">Combat medium</button>
+            <button data-state="high">Combat high</button>
+            <button data-state="stop">Stop</button>
+          </div>
+          <label class="slide">Intensity <input id="intensity" type="range" min="0" max="100" value="10" /><output id="intensity-out"></output></label>
+          <label class="slide">Music volume <input id="vol-music" type="range" min="0" max="100" value="60" /></label>
+          <p class="check"><label><input id="effects" type="checkbox" /> Play sound effects on top</label></p>
+          <p id="now"></p>
           <canvas id="scope" width="620" height="144"></canvas>
         </div>
         <div class="panel">
-          <h2>Music</h2>
+          <h2>Whole mix</h2>
+          <button id="fight" class="wide">Play a 60 second dogfight</button>
+          <p>Approach, brawl, a missile on your tail, then a capital ship goes up. The music follows the fight by itself.</p>
+          <h2 class="more">How a match ends</h2>
           <div class="row">
-            <button data-theme="menu">Menu</button>
-            <button data-theme="battle">Battle</button>
-            <button data-theme="victory">Victory</button>
-            <button data-theme="defeat">Defeat</button>
-            <button data-theme="none">Off</button>
+            <button data-state="victory">Victory</button>
+            <button data-state="defeat">Defeat</button>
           </div>
-          <label class="slide">Intensity <input id="intensity" type="range" min="0" max="100" value="15" /><output id="intensity-out"></output></label>
-          <p id="now"></p>
         </div>
         <div class="panel">
           <h2>Engine</h2>
@@ -100,7 +111,6 @@
           <h2>Levels</h2>
           <label class="slide">Master <input id="vol-master" type="range" min="0" max="100" value="80" /></label>
           <label class="slide">Effects <input id="vol-sfx" type="range" min="0" max="100" value="100" /></label>
-          <label class="slide">Music <input id="vol-music" type="range" min="0" max="100" value="60" /></label>
         </div>
       </aside>
       <div id="board"></div>

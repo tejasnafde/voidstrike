@@ -650,5 +650,5 @@ export class Offline {
 
 /** Puts the renderer where src/audio looks for WebAudio. */
 export function installOffline(): void {
-  Object.assign(globalThis, { OfflineAudioContext: Offline, AudioBuffer: Buffer });
+  Object.assign(globalThis, { OfflineAudioContext: Offline, AudioBuffer: Buffer, AudioParam: Param });
 }
