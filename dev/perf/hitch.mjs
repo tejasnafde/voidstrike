@@ -22,11 +22,16 @@ try {
       prev = now;
     });
   });
+  // COLD=1: new variable names each run, so the driver's shader cache cannot help, as on a first launch.
+  if (process.env.COLD) await page.addInitScript((tag) => {
+    const gl = WebGL2RenderingContext.prototype; const source = gl.shaderSource;
+    gl.shaderSource = function (shader, text) { source.call(this, shader, text.replace(/\b(vUv|vViewPosition|vWorldPosition|vNormal|vDir|vCol|outColor|pc_fragColor)\b/g, `$1${tag}`)); };
+  }, 'x' + Date.now().toString(36));
   if (process.env.QUALITY) await page.addInitScript((quality) => localStorage.setItem('voidstrike.settings', JSON.stringify({ quality })), process.env.QUALITY);
   await page.goto('http://127.0.0.1:5397/?perf');
   await page.waitForFunction(() => window.__vs, null, { timeout: 30000 });
   const press = (k) => page.keyboard.press(k, { delay: 90 });
-  await page.waitForFunction(() => performance.getEntriesByName('match ready')[0] || performance.now() > 9000, null, { timeout: 12000 });
+  await page.waitForFunction(() => performance.getEntriesByName('match ready')[0] || performance.now() > (window.__vs.renderer.scene && !performance.getEntriesByType('measure').length ? 9000 : 40000), null, { timeout: 45000 });
   const title = await page.evaluate(() => ({ parts: performance.getEntriesByType('measure').map((m) => `${m.name.replace('build ', '')} ${Math.round(m.duration)}${m.name.startsWith('warm') ? '@' + (m.startTime / 1000).toFixed(1) : ''}`).join(', '), ready: Math.round(performance.getEntriesByName('match ready')[0]?.startTime ?? 0), paint: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0), first: window.__first, h: window.__h.slice() }));
   const show = (list, from) => { for (const x of list.slice(0, 40)) console.log(`+${((x.t - from) / 1000).toFixed(1)}s gap ${x.gap} cpu ${x.cpu} programs +${x.dp} textures +${x.dx} geoms +${x.dg} calls ${x.calls} tris ${x.tris}`); };
   console.log('first drawn menu frame at', title.first, 'ms after navigation; slow frames in the menu:', title.h.length);
@@ -39,7 +44,9 @@ try {
   await press('Enter');
   await page.keyboard.down('KeyW');
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 1000 }); await cdp.send('Profiler.start');
+  // PROFILE=0 leaves the profiler off: switching it on at launch costs time of its own.
+  const profiling = process.env.PROFILE !== '0';
+  if (profiling) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 1000 }); await cdp.send('Profiler.start'); }
   await page.evaluate(() => {
     const r = window.__vs.renderer; const draw = r.renderMatch; const t0 = performance.now(); const done = new Set();
     r.renderMatch = (f, id, dt) => {
@@ -56,7 +63,7 @@ try {
   });
   await page.waitForTimeout(+(process.argv[3] ?? 60) * 1000);
   const h = await page.evaluate(() => window.__h);
-  const { profile } = await cdp.send('Profiler.stop');
+  const { profile } = profiling ? await cdp.send('Profiler.stop') : { profile: { nodes: [], samples: [], timeDeltas: [] } };
   console.log('match start at', start, 'ms; slow frames:', h.length);
   show(h, start);
   // Stretches of 40 ms or more without a pause, and what ran in them.
