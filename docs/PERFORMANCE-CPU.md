@@ -141,7 +141,7 @@ All net tests (`tests/net/codec.test.ts`, `tests/net/lobby.test.ts`, `tests/net/
 
 | Chunk / Metric | Before (load 4.87) | After (load 11.29) | Change |
 |---|---:|---:|---:|
-| Entry `index.js` minified / gzip | 1,025.05 kB / 304.64 kB | 93.29 kB / 34.77 kB | -90.9% / -88.6% |
+| Entry `index.js` minified / gzip | 1,025.05 kB / 304.64 kB | 95.47 kB / 35.40 kB | -90.7% / -88.4% |
 | Deferred chunks (`render`, `match`, `audio`) | bundled in entry | 804.94 kB / 84.66 kB / 58.29 kB | loaded async/on-demand |
 | First Contentful Paint (FCP) | 472 ms | 216 ms | -54.2% |
 | Menu interactive (`#ui .screen.show button.act`) | 342 ms | 145 ms | -57.6% |
