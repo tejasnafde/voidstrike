@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { ASTEROIDS, CAPITALS, MOON, STATION } from '../shared/map';
 import type { Quat, Vec3 } from '../shared/types';
 import { buildFont, outline } from './font/build';
 import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
 import { clock, leadPoint, metres, radarPoint, screenAngle, toLocal } from './hud/math';
+import { isOccluded } from './hud/occlusion';
 import { cleanCode, CODE_CHARS, nameCase, showCode } from './menus';
 import { createFramePacer } from './pacer';
 import { familyFromName } from './labels';
@@ -153,5 +155,58 @@ describe('frame pacer', () => {
       }
       expect(maxAvg, `${hz} Hz`).toBeLessThan(17.2);
     }
+  });
+});
+
+describe('HUD marker occlusion', () => {
+  it('stays clear in open space and through open station gaps and hub bore', () => {
+    // Open space well above the station and away from asteroids.
+    expect(isOccluded([0, 2200, -1000], [0, 2200, 1000])).toBe(false);
+    // Straight through the hollow hub pipe (inner radius 55 m along Z).
+    expect(isOccluded([0, 0, -500], [0, 0, 500])).toBe(false);
+    // Through the gap between ring-broken (290..350 deg) and ring-east (20..95 deg) at 5 deg.
+    const ang = (5 * Math.PI) / 180;
+    const gx = Math.cos(ang) * STATION.ringRadius;
+    const gy = Math.sin(ang) * STATION.ringRadius;
+    expect(isOccluded([gx, gy, -400], [gx, gy, 400])).toBe(false);
+  });
+
+  it('blocks line of sight through the station ring, hub wall, spoke, and module', () => {
+    // Across ring-east (20..95 deg, solid arc at radius 1400).
+    const rad = (50 * Math.PI) / 180;
+    const rx = Math.cos(rad) * STATION.ringRadius;
+    const ry = Math.sin(rad) * STATION.ringRadius;
+    expect(isOccluded([rx, ry, -400], [rx, ry, 400])).toBe(true);
+    // Through the solid hub wall (radius 55..150 m).
+    expect(isOccluded([100, 0, -500], [100, 0, 500])).toBe(true);
+    // Across spoke-ne (57 deg, from 230 to 1325 m, radius 20 m).
+    const sp = (57 * Math.PI) / 180;
+    expect(isOccluded([Math.cos(sp) * 700, Math.sin(sp) * 700, -200], [Math.cos(sp) * 700, Math.sin(sp) * 700, 200])).toBe(true);
+  });
+
+  it('blocks line of sight through asteroids and stays clear beside them', () => {
+    const rock = ASTEROIDS[0]!;
+    const [x, y, z] = rock.pos;
+    const off = rock.radius + 80;
+    expect(isOccluded([x - off, y, z], [x + off, y, z])).toBe(true);
+    expect(isOccluded([x - off, y + rock.radius + 30, z], [x + off, y + rock.radius + 30, z])).toBe(false);
+  });
+
+  it('blocks line of sight through the moon and stays clear above the horizon', () => {
+    // Chord cutting deep into the moon surface below y = -2300.
+    expect(isOccluded([-1500, -2450, 0], [1500, -2450, 0])).toBe(true);
+    // Well above the moon surface near the station.
+    expect(isOccluded([-1500, -1000, 1200], [1500, -1000, 1200])).toBe(false);
+    expect(MOON.radius).toBeGreaterThan(0);
+  });
+
+  it('blocks line of sight through a capital hull unless skipped for its own hardpoints', () => {
+    const cap = CAPITALS[0];
+    const z = cap.pos[2];
+    // Segment cutting straight across the solid aft hull block (local z=+190 -> world x=-190).
+    expect(isOccluded([-190, 0, z - 400], [-190, 0, z + 400])).toBe(true);
+    expect(isOccluded([-190, 0, z - 400], [-190, 0, z + 400], cap.id)).toBe(false);
+    // Straight through the open hangar passage (local z=-40 -> world x=+40).
+    expect(isOccluded([40, 0, z - 400], [40, 0, z + 400])).toBe(false);
   });
 });

@@ -11,6 +11,7 @@ import { h } from '../dom';
 import { labelFor } from '../labels';
 import { FLAGSHIP_BOXES, FLAGSHIP_MARKS } from '../plans';
 import { clamp, clock, dist, leadPointInto, metres, radarPointInto, rotateInto, screenAngle, toLocalInto } from './math';
+import { isOccluded } from './occlusion';
 import { DANGER, INK, Pen, sideOf } from './pen';
 
 const RING = 172;
@@ -897,13 +898,14 @@ export class Hud {
       const p = this.project(s.pos);
       if (p.behind || !this.inView(p.x, p.y)) continue;
       const d = me ? dist(s.pos, me.pos) : 1500;
-      const a = clamp(1.15 - d / 5000, 0.4, 1);
+      const blocked = me !== null && isOccluded(me.pos, s.pos);
+      const a = clamp(1.15 - d / 5000, 0.4, 1) * (blocked ? 0.28 : 1);
       const top = p.y - Math.min(60 * u, this.spread(s.pos, SHIP_STATS[s.cls].radius, me, p.x, p.y)) - 9 * u;
       if (me && s.team === me.team) {
-        // Friends: a flat dash, and a name only when they are close.
+        // Friends: a flat dash, and a name only when they are close and in view.
         pen.seg(p.x - 6 * u, top, p.x + 6 * u, top);
         pen.line(sideOf(s.team), 2.4, a * 0.85);
-        if (d < 700) pen.text(s.name, p.x, top - 7 * u, 13, sideOf(s.team), 'center', 'text', 0.9);
+        if (d < 700 && !blocked) pen.text(s.name, p.x, top - 7 * u, 13, sideOf(s.team), 'center', 'text', 0.9);
       } else {
         const k = (d < 900 ? 7.5 : 6) * u;
         pen.poly3(p.x - k, top - k, p.x, top, p.x + k, top - k);
@@ -928,9 +930,10 @@ export class Hud {
     if (away > 1600) {
       const p = this.project(foe.pos);
       if (!p.behind && this.inView(p.x, p.y, 40 * u)) {
+        const a = isOccluded(me.pos, foe.pos, foe.id) ? 0.35 : 1;
         pen.octagon(p.x, p.y, 7 * u);
-        pen.line(sideOf(foe.team), 2);
-        pen.text(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), 'left', 'text');
+        pen.line(sideOf(foe.team), 2, a);
+        pen.text(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), 'left', 'text', a);
       }
       return;
     }
@@ -944,9 +947,10 @@ export class Hud {
       const p = this.project(pos);
       if (p.behind || !this.inView(p.x, p.y, 20 * u)) continue;
       if (locked && Math.abs(p.x - locked.x) < 200 * u && Math.abs(p.y - locked.y) < 30 * u) continue;
+      const a = isOccluded(me.pos, pos, foe.id) ? 0.35 : 1;
       pen.octagon(p.x, p.y, 7 * u);
-      pen.line(sideOf(foe.team), 2);
-      if (!quiet) pen.text(foe.shielded ? `Generator ${metres(dist(pos, me.pos))}` : POINT_NAMES[g.kind], p.x + 13 * u, p.y + 5 * u, 13, sideOf(foe.team), 'left', 'text');
+      pen.line(sideOf(foe.team), 2, a);
+      if (!quiet) pen.text(foe.shielded ? `Generator ${metres(dist(pos, me.pos))}` : POINT_NAMES[g.kind], p.x + 13 * u, p.y + 5 * u, 13, sideOf(foe.team), 'left', 'text', a);
     }
   }
 
@@ -1010,13 +1014,18 @@ export class Hud {
       return;
     }
 
+    // Dim target bracket when solid map geometry sits between us and the target; hide the lead circle.
+    const skipCap = t.sub === 'Flagship' ? (t.id >= 200 ? 200 : t.id >= 100 ? 100 : -1) : -1;
+    const occluded = isOccluded(me.pos, t.pos, skipCap);
+    const alpha = occluded ? 0.3 : 1;
+
     // Four cut corners. As the lock builds they grow along the sides until the shape closes.
     const r = clamp(this.spread(t.pos, t.radius, me, p.x, p.y) * 1.25, 17 * u, 92 * u);
     const lock = clamp(me.lockProgress, 0, 1);
     const locked = lock >= 1;
     if (locked) {
       pen.octagon(p.x, p.y, r);
-      pen.line(color, 3);
+      pen.line(color, 3, alpha);
     } else {
       const o = this.octBuf;
       writeOctagon(o, p.x, p.y, r);
@@ -1040,7 +1049,7 @@ export class Hud {
         pen.c.lineTo(bx, by);
         pen.c.lineTo(m1x, m1y);
       }
-      pen.line(color, 2.2);
+      pen.line(color, 2.2, alpha);
     }
 
     // Name and state stand on the side the lead marker is not.
@@ -1050,30 +1059,32 @@ export class Hud {
     const s = flip ? -1 : 1;
     const x = p.x + s * (r + 12 * u);
     const align = flip ? 'right' : 'left';
-    pen.text(t.name, x, p.y - 7 * u, 17, color, align);
-    pen.text(locked ? `Locked, ${metres(d)}` : `${t.sub}, ${metres(d)}`, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95);
+    pen.text(t.name, x, p.y - 7 * u, 17, color, align, 'strong', alpha);
+    pen.text(locked ? `Locked, ${metres(d)}` : `${t.sub}, ${metres(d)}`, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95 * alpha);
     const l = 62 * u * s;
     if (t.shield !== null) {
       const sy = p.y + 20 * u;
       pen.seg(x, sy, x + l, sy);
-      pen.line(INK, 1, 0.35);
+      pen.line(INK, 1, 0.35 * alpha);
       if (t.shield > 0.005) {
         pen.seg(x, sy, x + l * clamp(t.shield, 0, 1), sy);
-        pen.line(INK, 2);
+        pen.line(INK, 2, alpha);
       }
     }
     const hy = p.y + (t.shield === null ? 21 : 26) * u;
     pen.seg(x, hy, x + l, hy);
-    pen.line(INK, 1, 0.35);
+    pen.line(INK, 1, 0.35 * alpha);
     if (t.hull > 0.005) {
       pen.seg(x, hy, x + l * clamp(t.hull, 0, 1), hy);
-      pen.line(INK, 3.6);
+      pen.line(INK, 3.6, alpha);
     }
 
+    if (occluded) return;
     if (t.vel === STILL && d < LASER.range) return;
     const far = d > LASER.range;
     if (d > LASER.range * 1.3) return;
     if (q.behind) return;
+    if (isOccluded(me.pos, this.vLead, skipCap)) return;
     const on = Math.hypot(q.x - sight[0], q.y - sight[1]) < 15 * u;
     const lr = 7 * u;
     const gap = Math.hypot(q.x - p.x, q.y - p.y);
