@@ -74,6 +74,12 @@ try {
         .join('|'),
     );
   const press = (key) => page.keyboard.press(key, { delay: 90 });
+  // Through Electron's own input path: Playwright's keys go past the shell's key hook.
+  const pressReal = (keyCode, modifiers = []) =>
+    app.evaluate(({ BrowserWindow }, key) => {
+      const target = BrowserWindow.getAllWindows()[0].webContents;
+      for (const type of ['keyDown', 'keyUp']) target.sendInputEvent({ type, ...key });
+    }, { keyCode, modifiers });
   const wait = (ms) => page.waitForTimeout(ms);
   await wait(3000);
   report('menu renders', (await heading()).includes('Voidstrike'), await heading());
@@ -147,7 +153,7 @@ try {
   await wait(500);
   const locked = await page.evaluate(() => document.pointerLockElement?.id ?? null);
   report('pointer lock on click', locked === 'game', String(locked));
-  await press('Escape');
+  await pressReal('Escape');
   await wait(700);
   const paused = await page.evaluate(() => [...document.querySelectorAll('#ui *')].some((e) => e.children.length === 0 && e.textContent.trim() === 'Resume' && e.checkVisibility({ visibilityProperty: true })));
   report('Esc opens the pause menu', paused);
@@ -160,11 +166,11 @@ try {
   await press('F3');
 
   const full = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
-  await press('F11');
+  await pressReal('F11');
   await wait(2500);
   const entered = await full();
   report('F11 enters full screen', entered);
-  await press('Alt+Enter');
+  await pressReal('Enter', ['alt']);
   await wait(2500);
   report('Alt+Enter leaves full screen', entered && !(await full()));
 
