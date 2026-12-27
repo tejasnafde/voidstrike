@@ -19,13 +19,14 @@ test('the moon shader uses the same numbers as the sim height function', () => {
 test('an instance pool uploads only what was written, across the wrap', () => {
   const pool = new InstancePool(QUAD, 4, 8, { a: 4, b: 4 });
   const buffer = (pool.geometry.getAttribute('a') as THREE.InterleavedBufferAttribute).data;
-  pool.flush();
-  expect(buffer.updateRanges).toEqual([{ start: 0, count: 32 }]);
-  for (let i = 0; i < 3; i++) pool.next();
-  pool.flush();
+  pool.flush(0);
+  expect(buffer.updateRanges).toEqual([{ start: 0, count: 8 }]);
+  for (let i = 0; i < 3; i++) pool.next(0, 1);
+  pool.flush(0);
   expect(buffer.updateRanges).toEqual([{ start: 0, count: 24 }]);
-  expect([pool.next(), pool.next()]).toEqual([24, 0]);
-  pool.flush();
+  // The first is still alive, then it is not.
+  expect([pool.next(0.5, 9), pool.next(2, 9)]).toEqual([24, 0]);
+  pool.flush(2);
   expect(buffer.updateRanges).toEqual([{ start: 24, count: 8 }, { start: 0, count: 8 }]);
 });
 
