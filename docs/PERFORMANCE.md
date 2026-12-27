@@ -10,9 +10,58 @@ At high quality, 1440x900, on the M1 Air:
 | Draw calls | 200 | 45 to 220 |
 | Longest frame in a match | 50 ms | under 34 ms |
 | JS heap | 220 MB | 180 to 216 MB |
-| Longest frame at the menu, shaders cached | 50 ms | 35 to 43 ms, with sound 117 ms |
+| Longest frame at the menu, shaders cached | 50 ms | 45 to 48 ms with sound |
 | Models on disk | 14 MB | 12.7 MB |
 | Model textures on the GPU | 60 MB | 27 MB on a Mac |
+
+## Third pass: first launch, sound, draw calls
+Measured on 2026-12-28 on the same M1 Air. "Before" is commit `8c0a52c`, "after" is commit `85029b1`
+(programs: a build a few commits earlier). Old and new took turns; the 1-minute load is in brackets.
+The commits after it (health checks, plain menu, merged carrier parts) are **not measured yet**.
+
+**Longest frame at the menu** (`hitch.mjs`, `PROFILE=0`, 1280x720):
+
+| | Before | After |
+|---|---|---|
+| Sound on, shaders cached | 150, 134, 301, 150 ms (3.9, 3.7, 4.3, 5.5) | 45, 47, 48 ms (3.5, 4.7, 4.9) |
+| The same, frames over 50 ms | 2, 2, 39, 4 | none |
+| First launch (`COLD=1 NOAUDIO=1`) | 313, 323, 322 ms (4.7, 3.9, 4.5) | 96, 101, 90 ms (4.0, 5.0, 3.6) |
+| The same, frames over 50 ms | 17, 16, 16 | 6, 7, 6 |
+| Ready for a match, cached / first launch | 6.0 s / 10.1 to 10.5 s | 4.8 to 5.0 s / 8.1 to 9.0 s |
+| First paint, first launch | 408 to 496 ms | 224 to 284 ms |
+
+The sound row was 117 ms in the second pass; the same code took 134 to 301 ms here.
+
+**The sounds are the same.** `sounds.mjs` compares all 143 buffers of the two builds. The
+largest difference is -115 dB; two runs of the old build differ by -114 dB. Only the timing of
+the work changed.
+
+**Shader programs** (`programs.mjs`):
+
+| | Linked | First used in mid-draw | Alive | Lit |
+|---|---|---|---|---|
+| High and medium, before / after | 57 / 47 | 11 / 3 | 49 / 37 | 14 / 10 |
+| Low, before / after | 44 / 38 | 3 / 2 | 36 / 28 | 14 / 10 |
+
+**Frame time did not improve on this Mac** (`views.mjs`, 1440x900, median ms, load 3.2 to 5.9):
+
+| View | High, before | High, after | Medium, before | Medium, after | Low, before | Low, after |
+|---|---|---|---|---|---|---|
+| carrier | 7.8, 7.5 | 7.7, 7.8 | 6.0, 6.0 | 6.6, 6.3 | 3.4, 3.4 | 3.6, 3.7 |
+| arena | 6.8, 6.8 | 7.8, 7.4 | 5.8, 5.5 | 6.7, 6.2 | 3.2, 3.2 | 3.7, 3.5 |
+| rocks | 6.7, 6.8 | 6.8, 6.6 | 5.0, 5.1 | 5.3, 5.0 | 2.8, 2.6 | 2.7, 2.7 |
+| moon | 7.1, 7.1 | 7.3, 7.2 | 5.6, 5.4 | 5.6, 5.8 | 3.0, 3.0 | 3.0 |
+
+The arena view is slower in every pair, by 0.3 to 1.0 ms. The cause is not known yet.
+
+**WebGL calls a frame, before** (`calls.mjs`, load 3.9). On Windows each call goes through
+Direct3D, so the number of calls times the frame rate is what loads the processor there:
+
+| | Draws | All calls | Render targets bound | Programs alive |
+|---|---|---|---|---|
+| Menu | 27 | 318 | 19 | 49 |
+| Match, carrier view | 166 | 1,021 | 19 | 49 |
+| Match, arena | 166 | 1,103 | 19 | 49 |
 
 ## Second pass: menu, low tier, size
 Measured on 2026-12-27 on the same M1 Air. "Before" is commit `d4df9e9`. Load is the 1-minute
@@ -114,11 +163,9 @@ triangle cuts stay because they clearly remove work, which should matter more on
 Low is no faster than before on this Mac, though it draws 19 to 58% fewer triangles.
 
 ## What is left
-- **First launch.** The driver finishes a shader at its first draw and blocks for 100 to 300 ms
-  per lit shader (`pipelines.mjs`). WebGL cannot split that. Only fewer lit shaders would help.
-- **Sound at the menu.** `src/audio` builds its recipes on the main thread (`grains` in
-  `sfx.ts`, run by `renderJobs` in `render.ts`), up to about 100 ms at a time. Spreading
-  each `job.build` over several tasks would bring the menu under 50 ms with sound too.
+- **First launch.** The driver finishes a shader at its first draw and blocks for up to 100 ms
+  per lit shader here. There is no room to spare under 100 ms, and Direct3D compiles slower.
+- **Arena frame time**, see the third pass.
 - **Picture quality.** ETC1S makes painted edges slightly blocky within about 11 m of a ship.
 - **Not tested:** an integrated Intel GPU, Windows, the desktop app and `file://`, and
   changing quality in the middle of a match.
@@ -137,6 +184,20 @@ Low is no faster than before on this Mac, though it draws 19 to 58% fewer triang
   wait for a GPU fence (`gpuBehind`), at most 50 ms, so work does not pile up behind a frame.
 - **Packed models.** `assets/blender/pack.mjs`, run by `run.sh`, writes meshopt geometry and KTX2
   pictures. Workers decode both. If a file or a decoder fails to load, the code-built ship stays.
+- **Merged parts.** `mergeParts` (`ships/gltf/parts.ts`) makes one mesh per material out of a
+  carrier's hardpoints. The nodes stay, so hiding one still hides its part: `sync()` rewrites
+  the index. The part's role travels in the `aPart` attribute.
+- **Lights.** The menu bay and a match both hold two directional lights, `POINT_LIGHTS` (4) point
+  lights and a fog, so they share their lit shaders. Change one and you must change the other.
+  `shortenLights()` turns three's written-out light code into one loop, which compiles faster.
+  The `+ uZero` in loop bounds stops the compiler from writing the loop out again.
+- **Sounds in slices.** `src/audio/slices.ts` spreads the building of sounds over many tasks. Set a
+  source's `buffer` before `start()`: Chromium loses the offset otherwise.
+- **Pace.** The governor aims at the fastest pace the display has shown, or at the frame limit
+  if that is lower (`pace.ts`).
+- **When the menu fails.** If the bay is not ready after 6 s the menu shows the ship with one
+  simple material (`plain.ts`). `health.ts` reads each stage of the picture back once and logs a
+  black, broken or incomplete one as a `[vs]` line. `diagnostics()` returns all of it.
 - **A new effect or mesh** in the match scene is picked up by itself, also when hidden.
   Do not create materials, textures or lights during a match: the number of lights is
   part of every shader, so one more light recompiles them all.
@@ -165,6 +226,11 @@ node dev/perf/views.mjs /tmp/vs-perf/dist      # frame cost from four fixed view
 node dev/perf/perf.mjs /tmp/vs-perf/dist       # frame times without the frame cap, CPU profile, heap
 node dev/perf/tris.mjs /tmp/vs-perf/dist       # heaviest meshes
 node dev/perf/pipelines.mjs /tmp/vs-perf/dist  # what each shader costs at its first draw
+node dev/perf/programs.mjs /tmp/vs-perf/dist   # how many shader programs, and which link in mid-draw
+node dev/perf/costs.mjs /tmp/vs-perf/dist      # what each part of a match costs, on and off in turns
+node dev/perf/calls.mjs /tmp/vs-perf/dist      # WebGL calls a frame; LIST=1 names every draw
+node dev/perf/broken.mjs /tmp/vs-perf/dist /tmp/vs-perf/shots  # fakes driver faults (CASE=slow, black, lost...)
+node dev/perf/sounds.mjs <old tree> <new tree>  # compares every sound, sample by sample
 ```
 
 `views.mjs` pins the resolution (`GOVERN=1` lets the governor run) and takes `SHOTS=<prefix>`
