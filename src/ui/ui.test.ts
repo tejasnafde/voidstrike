@@ -5,6 +5,7 @@ import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
 import { clock, leadPoint, metres, radarPoint, screenAngle, toLocal } from './hud/math';
 import { cleanCode, CODE_CHARS, nameCase, showCode } from './menus';
+import { createFramePacer } from './pacer';
 import { familyFromName } from './labels';
 
 const near = (a: readonly number[], b: readonly number[]): void => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 5));
@@ -94,5 +95,63 @@ describe('typeface', () => {
     const v = new DataView(buildFont(FONT_STYLES[0]!).buffer);
     expect(v.getUint32(0)).toBe(0x00010000);
     expect(v.getUint16(4)).toBe(11);
+  });
+});
+
+describe('frame pacer', () => {
+  const simulate = (hz: number, cap: 60 | 120 | 0, seconds = 2, jitterMs = 0): number => {
+    const pacer = createFramePacer(cap);
+    const step = 1000 / hz;
+    let ran = 0;
+    const total = Math.round(hz * seconds);
+    for (let i = 0; i < total; i++) {
+      const j = jitterMs ? ((i % 3) - 1) * jitterMs : 0;
+      if (pacer.shouldRun(1000 + i * step + j)) ran++;
+    }
+    return ran / seconds;
+  };
+
+  it('holds 60 fps without drift on 60, 120, 144, and 180 Hz displays', () => {
+    expect(simulate(60, 60, 2, 0.5)).toBeCloseTo(60, 0);
+    expect(simulate(120, 60, 2, 0.2)).toBeCloseTo(60, 0);
+    expect(simulate(144, 60, 2, 0)).toBeCloseTo(60, 0);
+    expect(simulate(180, 60, 2, 0.2)).toBeCloseTo(60, 0);
+  });
+
+  it('holds 120 fps on 120, 144, and 180 Hz displays and passes all frames when uncapped', () => {
+    expect(simulate(120, 120, 2, 0.4)).toBeCloseTo(120, 0);
+    expect(simulate(144, 120, 2, 0)).toBeCloseTo(120, 0);
+    expect(simulate(180, 120, 2, 0.1)).toBeCloseTo(120, 0);
+    expect(simulate(180, 0, 2, 0)).toBeCloseTo(180, 0);
+  });
+
+  it('re-anchors after a long stall without bursting back-to-back frames', () => {
+    const pacer = createFramePacer(60);
+    expect(pacer.shouldRun(1000)).toBe(true);
+    // 250 ms stall
+    expect(pacer.shouldRun(1250)).toBe(true);
+    // Next 180 Hz callback 5.56 ms later must still be skipped
+    expect(pacer.shouldRun(1255.56)).toBe(false);
+    expect(pacer.shouldRun(1261.11)).toBe(false);
+    expect(pacer.shouldRun(1266.67)).toBe(true);
+  });
+
+  it('keeps governor EMA below 17.2 ms on 60/120/144/180 Hz under a 60 fps cap', () => {
+    for (const hz of [60, 120, 144, 180]) {
+      const pacer = createFramePacer(60);
+      const step = 1000 / hz;
+      let last = 1000;
+      let avg = 16;
+      let maxAvg = 0;
+      for (let i = 1; i <= hz * 3; i++) {
+        const now = 1000 + i * step;
+        if (!pacer.shouldRun(now)) continue;
+        const dt = Math.min((now - last) / 1000, 0.1);
+        last = now;
+        avg += (Math.min(dt, 0.06) * 1000 - avg) * 0.05;
+        if (i > hz / 2) maxAvg = Math.max(maxAvg, avg);
+      }
+      expect(maxAvg, `${hz} Hz`).toBeLessThan(17.2);
+    }
   });
 });

@@ -559,6 +559,7 @@ export class Menus {
         if (rumble) this.deps.input.rumble(0.4, 0.6, 160);
       }, () => 'Controllers only.'),
       choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality }), () => 'Lower this first if the game stutters.'),
+      choice('Frame limit', [{ value: 60, label: '60 fps' }, { value: 120, label: '120 fps' }, { value: 0, label: 'Uncapped' }] as const, () => g().fpsCap, (fpsCap) => save({ fpsCap }), () => '60 fps keeps laptops cool and quiet.'),
     ];
     const list = h('ol');
     const title = h('h2');

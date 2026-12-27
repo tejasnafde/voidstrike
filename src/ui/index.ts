@@ -7,6 +7,8 @@ import { Hud, type MatchRules } from './hud';
 import { Menus } from './menus';
 import { installStyle } from './style';
 
+export { createFramePacer, type FpsCap, type FramePacer } from './pacer';
+
 /** The result stays over the last seconds of the fight before the end screen covers it. */
 const VERDICT_SEC = 3;
 

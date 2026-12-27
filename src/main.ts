@@ -1,6 +1,7 @@
 import { createInput, rumbleFor } from './input';
+import { getSettings, onSettingsChange } from './shared/settings';
 import type { FrameResult, GameAudio, GameRenderer, GameSession, MatchConfig, NetApi, SimEvent, Vec3 } from './shared/types';
-import { createUI } from './ui';
+import { createFramePacer, createUI } from './ui';
 
 // Integration only: build each module, run the frame loop. No game logic here.
 // The menu and input mount immediately so the title screen is interactive before
@@ -199,8 +200,13 @@ const prefetchNet = (): void => {
 if (typeof requestIdleCallback === 'function') requestIdleCallback(prefetchNet, { timeout: 1500 });
 else setTimeout(prefetchNet, 400);
 
+const pacer = createFramePacer(getSettings().fpsCap);
+onSettingsChange((s) => pacer.setCap(s.fpsCap));
+
 let last = performance.now();
 function frame(now: number): void {
+  requestAnimationFrame(frame);
+  if (!pacer.shouldRun(now)) return;
   const dt = Math.min(Math.max(0, (now - last) / 1000), 0.1);
   last = now;
   const hidden = document.hidden;
@@ -224,6 +230,5 @@ function frame(now: number): void {
     renderer?.renderMenu(ui.showcase, dt);
     ui.update(null, null, dt);
   }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
