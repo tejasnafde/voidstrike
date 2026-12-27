@@ -12,6 +12,9 @@ files:
 extraResources:
   - from: ../THIRD-PARTY.md
     to: THIRD-PARTY.md
+  # The minified game drops three's notice, which its licence wants kept.
+  - from: ../node_modules/three/LICENSE
+    to: LICENSE-three.txt
 electronLanguages: [en, en-US]
 artifactName: Voidstrike-${version}-${os}-${arch}.${ext}
 publish: null
