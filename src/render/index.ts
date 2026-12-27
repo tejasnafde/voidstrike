@@ -19,7 +19,7 @@ import { QUALITY, type Quality } from './quality';
 import { buildCapitalModel, buildShipModel, shipModelsSettled, shipModelTextures } from './ships';
 import { createStation, type Station } from './station';
 import { Effects } from './vfx/effects';
-import { advance, type Steps, uploadTextures, warmScene } from './warm';
+import { advance, type Steps, uploadTextures, warmScene, warmFilter } from './warm';
 
 export type { ModelBuilders } from './fleet';
 
@@ -150,6 +150,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     scene.matrixAutoUpdate = false;
     scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
     scene.fog.color.copy(HAZE_COLOR);
+    yield* warmFilter(gl, pmrem, () => hurried);
     const backdrop = yield* createBackdrop(gl, pmrem, q, () => hurried);
     scene.environment = backdrop.environment;
     scene.environmentIntensity = 0.85;
@@ -201,6 +202,11 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       yield* until(Promise.all(compiled));
       timed('hangar light', () => hangar.light(sky));
       if (hurried) hangar.open();
+      yield;
+      // The first picture of the bay would otherwise wait for all its shaders at once.
+      const first = warmScene(gl, hangar.scene, [hangar.scene], () => post.target);
+      while (!hurried && !advance(gl, first)) yield;
+      if (!hurried) yield* post.warm();
     }
     pmrem.dispose();
     made.warm = warmUp(made);

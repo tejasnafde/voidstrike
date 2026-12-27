@@ -149,6 +149,31 @@ export class Post {
     await Promise.all([compileFullscreen(this.gl, [this.down, this.up], this.scene), compileFullscreen(this.gl, [this.comp], null)]);
   }
 
+  /** Draws each pass once, one a step: drivers finish a shader only then. The canvas gets one black pixel. */
+  *warm(): Generator<void, void> {
+    const { gl, levels, ups } = this;
+    const last = levels.length - 1;
+    gl.setRenderTarget(this.scene);
+    gl.clear();
+    this.down.uniforms.uTex!.value = this.scene.texture;
+    blit(gl, this.down, levels[last]!);
+    yield;
+    if (ups.length) {
+      this.up.uniforms.uTex!.value = this.up.uniforms.uBase!.value = levels[last]!.texture;
+      blit(gl, this.up, ups[0]!);
+      yield;
+    }
+    const c = this.comp.uniforms;
+    c.uScene!.value = this.scene.texture;
+    c.uBloom!.value = c.uGlare!.value = levels[last]!.texture;
+    gl.setRenderTarget(null);
+    gl.setScissor(0, 0, 1, 1);
+    gl.setScissorTest(true);
+    blit(gl, this.comp, null);
+    gl.setScissorTest(false);
+    yield;
+  }
+
   /** Where the scene is drawn before the post passes. */
   get target(): THREE.WebGLRenderTarget {
     return this.scene;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { gpuBehind, markGpu } from './fullscreen';
+import { compileFullscreen, gpuBehind, markGpu } from './fullscreen';
 
 // Everything a match draws is made ready while the menu shows, a little each frame.
 // A shader compiles in the background first; then each mesh is drawn once, off screen
@@ -35,6 +35,28 @@ export function advance(gl: THREE.WebGLRenderer, steps: Steps): boolean {
   }
   markGpu(gl);
   return false;
+}
+
+/**
+ * Compiles the reflection filter in the background, then runs it once on nothing: three makes
+ * its shaders inside the first real use, which would wait for both. Reads three's private
+ * fields; if they are ever renamed, the filter compiles late again and nothing else changes.
+ */
+export function* warmFilter(gl: THREE.WebGLRenderer, pmrem: THREE.PMREMGenerator, hurried: () => boolean): Generator<void, void> {
+  const faces = (pmrem as unknown as { _cubeMapGenerator?: { render: (target: THREE.WebGLCubeRenderTarget, lod: number, material: THREE.Material) => void } })._cubeMapGenerator;
+  const small = (): THREE.WebGLRenderTarget => pmrem.fromScene(new THREE.Scene(), 0, 0.1, 10, { size: 16 });
+  if (!faces?.render || hurried()) return;
+  const { render } = faces;
+  const found = new Set<THREE.Material>();
+  let target: THREE.WebGLRenderTarget;
+  faces.render = (_target, _lod, material) => { found.add(material); };
+  try { target = small(); } finally { faces.render = render; }
+  let compiled = false;
+  void compileFullscreen(gl, [...found] as THREE.ShaderMaterial[], target).then(() => { compiled = true; });
+  while (!compiled && !hurried()) yield;
+  target.dispose();
+  small().dispose();
+  yield;
 }
 
 /** Uploads textures one by one, then lets go of their copies in main memory. */

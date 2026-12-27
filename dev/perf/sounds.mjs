@@ -20,8 +20,8 @@ try {
   browser = await chromium.launch({ executablePath: exe, args: ['--mute-audio'] });
   const page = await browser.newPage();
   page.on('pageerror', (e) => console.log('PAGE ERROR', e.message));
-  await page.route('**/blank', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
-  await page.goto('http://127.0.0.1:5396/blank');
+  // A page really served from this machine: the browser keeps made-up ones away from local ports.
+  await page.goto('http://127.0.0.1:5396/src/audio/bank.ts');
   const rows = await page.evaluate(async () => {
     const load = (port) => Promise.all(['bank', 'sfx', 'instruments', 'synth'].map((m) => import(`http://127.0.0.1:${port}/src/audio/${m}.ts`)));
     const [old, now] = [await load(5395), await load(5396)];
