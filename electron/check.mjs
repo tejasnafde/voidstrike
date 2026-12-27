@@ -39,7 +39,8 @@ try {
     // Listens in on whatever the game sends to the speakers.
     const connect = AudioNode.prototype.connect;
     AudioNode.prototype.connect = function (target, ...rest) {
-      if (target instanceof AudioDestinationNode && !window.__tap) {
+      // The game also renders its samples offline; those never reach a speaker.
+      if (target instanceof AudioDestinationNode && target.context instanceof AudioContext && !window.__tap) {
         window.__tap = new AnalyserNode(target.context, { fftSize: 32768 });
         connect.call(this, window.__tap);
       }
@@ -56,6 +57,8 @@ try {
       window.__sound = { state: window.__tap?.context.state ?? 'none', gesture: navigator.userActivation.hasBeenActive, peak: Number(peak.toFixed(3)) };
     }, 12000);
   });
+  // Let the first load finish, or the reload would cut its requests off.
+  await new Promise((resolve) => setTimeout(resolve, 12_000));
   await page.reload();
   await new Promise((resolve) => setTimeout(resolve, 13_000));
   const sound = await page.evaluate(() => window.__sound);
@@ -134,6 +137,7 @@ try {
   // Pointer lock and full screen need the real focus: taken only for these few seconds.
   await app.evaluate(({ app: a, BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows()[0];
+    a.setActivationPolicy?.('regular'); // macOS gives full screen to regular apps only.
     w.setFocusable(true);
     a.focus({ steal: true });
     w.focus();
@@ -158,10 +162,11 @@ try {
   const full = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
   await press('F11');
   await wait(2500);
-  report('F11 enters full screen', await full());
+  const entered = await full();
+  report('F11 enters full screen', entered);
   await press('Alt+Enter');
   await wait(2500);
-  report('Alt+Enter leaves full screen', !(await full()));
+  report('Alt+Enter leaves full screen', entered && !(await full()));
 
   report('no console errors, warnings or failed requests', bad.length === 0, bad.slice(0, 8).join(' ; '));
   const outside = [...served.keys()].filter((u) => !/^(app|blob|data):/.test(u));
