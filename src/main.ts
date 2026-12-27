@@ -46,6 +46,7 @@ window.addEventListener('resize', resize);
 resize();
 // Browsers start sound only after a gesture. The desktop shell lifts that rule,
 // so a player with only a controller hears the menu too.
+if (/electron/i.test(navigator.userAgent)) audio.unlock();
 for (const type of ['pointerdown', 'keydown'] as const) window.addEventListener(type, () => audio.unlock(), { once: true });
 window.addEventListener('gamepadconnected', () => audio.unlock());
 

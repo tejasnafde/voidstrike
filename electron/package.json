@@ -1,0 +1,20 @@
+{
+  "name": "voidstrike-desktop",
+  "productName": "Voidstrike",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Voidstrike, a 5v5 space fighter game",
+  "author": "Voidstrike",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "mac": "electron-builder --mac --publish never",
+    "win": "electron-builder --win --x64 --publish never",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.66.1"
+  }
+}

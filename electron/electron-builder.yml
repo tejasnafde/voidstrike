@@ -1,0 +1,42 @@
+appId: dev.tn07.voidstrike
+productName: Voidstrike
+directories:
+  output: ../release
+  buildResources: build
+files:
+  - main.mjs
+  - preload.cjs
+  - from: ../dist
+    to: dist
+    filter: ['**/*', '!**/*.map']
+extraFiles:
+  - from: ../THIRD-PARTY.md
+    to: THIRD-PARTY.md
+electronLanguages: [en, en-US]
+artifactName: Voidstrike-${version}-${os}-${arch}.${ext}
+publish: null
+
+# Unsigned for now. macOS on Apple silicon refuses code with no signature at
+# all, so the app gets an ad-hoc one ('-'), which names nobody.
+mac:
+  target: [{ target: zip, arch: arm64 }]
+  category: public.app-category.action-games
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+win:
+  # The zip runs from any folder. A single portable .exe would unpack itself to
+  # a temporary folder at every start.
+  target:
+    - { target: zip, arch: x64 }
+    - { target: nsis, arch: x64 }
+  extraFiles:
+    - from: README.txt
+      to: README.txt
+nsis:
+  artifactName: Voidstrike-${version}-win-${arch}-setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
