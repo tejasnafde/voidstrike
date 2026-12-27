@@ -14,7 +14,8 @@
     "desktop:install": "npm --prefix electron ci",
     "desktop:dev": "vite build && npm --prefix electron start",
     "desktop:mac": "vite build && npm --prefix electron run mac",
-    "desktop:win": "vite build && npm --prefix electron run win"
+    "desktop:win": "vite build && npm --prefix electron run win",
+    "desktop:linux": "vite build && npm --prefix electron run linux"
   },
   "dependencies": {
     "three": "^0.188.0"

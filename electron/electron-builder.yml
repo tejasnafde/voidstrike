@@ -43,3 +43,13 @@ nsis:
   perMachine: false
   allowElevation: false
   allowToChangeInstallationDirectory: true
+
+linux:
+  executableName: voidstrike
+  category: Game
+  target:
+    - { target: AppImage, arch: [x64] }
+    - { target: tar.gz, arch: [x64] }
+  extraFiles:
+    - from: README-linux.txt
+      to: README.txt

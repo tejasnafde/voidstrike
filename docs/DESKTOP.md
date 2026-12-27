@@ -11,17 +11,20 @@ npm run desktop:install     # once: Electron and the packager, about 400 MB
 npm run desktop:dev         # build the game and open it in the shell
 npm run desktop:mac         # macOS, Apple silicon and Intel
 npm run desktop:win         # Windows x64, also works from macOS
+npm run desktop:linux       # Linux x64 (AppImage and tar.gz), also builds from macOS
 ```
 Packages land in `release/`, which git ignores:
 
 | File | What it is |
 |---|---|
-| `Voidstrike-<version>-win-x64.zip` | Unpack and run. The one to send to a tester |
-| `Voidstrike-<version>-win-x64-setup.exe` | Installer for one user, no admin rights |
+| `Voidstrike-<version>-win-x64.zip` | Unpack and run. The one to send to a Windows tester |
+| `Voidstrike-<version>-win-x64-setup.exe` | Windows installer for one user, no admin rights |
 | `Voidstrike-<version>-mac-arm64.zip` | `Voidstrike.app` for Apple silicon |
 | `Voidstrike-<version>-mac-x64.zip` | `Voidstrike.app` for Intel Macs |
+| `Voidstrike-<version>-linux-x64.AppImage` | Single-file Linux x64 app (needs FUSE 2) |
+| `Voidstrike-<version>-linux-x64.tar.gz` | Unpacked Linux x64 archive (fallback without FUSE) |
 
-`.github/workflows/desktop.yml` builds both on their own systems. It runs only
+`.github/workflows/desktop.yml` builds Windows, macOS, and Linux on their own systems. It runs only
 by hand (workflow_dispatch) or for a `v*` tag, and keeps the files as artifacts.
 
 ## Check a package
@@ -43,13 +46,36 @@ place of the `.glb` models. It also takes screenshots: look at them.
   when the window is covered. On a laptop with two GPUs it asks for the fast one;
   if F3 still names the slow one, set it in Windows under Settings, System,
   Display, Graphics.
-- **Log:** `voidstrike.log` in `%APPDATA%\Voidstrike` or
-  `~/Library/Application Support/Voidstrike`: system, GPU, page errors, crashes.
-  It starts fresh at each launch.
+- **Log:** `voidstrike.log` in `%APPDATA%\Voidstrike` (Windows),
+  `~/Library/Application Support/Voidstrike` (macOS), or
+  `~/.config/Voidstrike` (Linux): system, GPU, session type (Linux), page
+  errors, crashes. It starts fresh at each launch.
+
+## Linux (Ubuntu) notes
+- **Two targets:** `AppImage` is the single-file download; `tar.gz` is the
+  unpacked fallback for systems without FUSE. Both target `x64`.
+- **FUSE on Ubuntu 22.04+:** Ubuntu 22.04 and later omit FUSE 2 by default.
+  AppImage testers need `sudo apt install libfuse2t64` (Ubuntu 24.04+) or
+  `sudo apt install libfuse2` (Ubuntu 22.04), or they can unpack the `tar.gz`.
+- **Ubuntu 24.04 Chromium sandbox (AppArmor):** Ubuntu 24.04 restricts
+  unprivileged user namespaces by default (`apparmor_restrict_unprivileged_userns=1`),
+  which can stop Chromium's sandbox from starting in an AppImage or unpacked
+  `tar.gz`. The shell keeps the OS sandbox enabled by default and does not
+  silently pass `--no-sandbox`. Testers can either keep the sandbox enabled in
+  the `tar.gz` build (`sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox`)
+  or opt in to `./Voidstrike-*-linux-x64.AppImage --no-sandbox` (logged to
+  `voidstrike.log`).
+- **Display backend:** The shell keeps Electron's default X11/XWayland backend
+  rather than forcing native Wayland, because `requestPointerLock` is more
+  reliable under XWayland on Ubuntu GNOME.
+- **Not launched on Linux yet:** The Linux packages have only been cross-built
+  from macOS and inspected for contents; they have not been executed on an
+  Ubuntu machine.
 
 ## For the tester
-Send the zip with its notes: `electron/README-windows.txt` (also inside the
-Windows zip) or `electron/README-mac.txt`. In short:
+Send the package with its notes: `electron/README-windows.txt` (also inside the
+Windows zip), `electron/README-mac.txt`, or `electron/README-linux.txt` (also
+inside the Linux tar.gz). In short:
 
 - **Windows, SmartScreen:** "Windows protected your PC" with an unknown publisher
   appears because the build is unsigned. Click "More info", then "Run anyway".
@@ -57,6 +83,10 @@ Windows zip) or `electron/README-mac.txt`. In short:
   macOS 15, start it once, then System Settings, Privacy & Security, "Open Anyway".
 - **macOS says the app is damaged:** a zip sent over chat carries a quarantine
   mark. Run `xattr -dr com.apple.quarantine <path to Voidstrike.app>`.
+- **Linux (Ubuntu):** `chmod +x Voidstrike-*-linux-x64.AppImage` and run it
+  (Ubuntu 22.04+ needs `libfuse2` / `libfuse2t64`), or unpack the `.tar.gz` and
+  run `./voidstrike`. On Ubuntu 24.04 AppArmor may require configuring
+  `chrome-sandbox` (`tar.gz`) or passing `--no-sandbox`; see `electron/README-linux.txt`.
 - **A match:** "Fly solo", "Launch", then click once to give the game the mouse.
 
 | Action | Keyboard and mouse | Xbox (PlayStation) |

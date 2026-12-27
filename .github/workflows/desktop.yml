@@ -16,6 +16,7 @@ jobs:
         include:
           - { os: windows-latest, script: 'desktop:win', name: windows }
           - { os: macos-15, script: 'desktop:mac', name: macos }
+          - { os: ubuntu-latest, script: 'desktop:linux', name: linux }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -40,4 +41,6 @@ jobs:
           path: |
             release/*.zip
             release/*.exe
+            release/*.AppImage
+            release/*.tar.gz
           if-no-files-found: error

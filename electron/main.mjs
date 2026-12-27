@@ -101,6 +101,12 @@ function openLog() {
   }
   log(`Voidstrike ${app.getVersion()}, Electron ${process.versions.electron}, ${os.version()} ${os.release()} ${process.arch}`);
   log(`${os.cpus()[0]?.model}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM`);
+  if (process.platform === 'linux') {
+    log(`Linux session=${process.env.XDG_SESSION_TYPE ?? 'unknown'} display=${process.env.DISPLAY ?? 'none'} wayland=${process.env.WAYLAND_DISPLAY ?? 'none'}`);
+  }
+  if (app.commandLine.hasSwitch('no-sandbox')) {
+    log('OS sandbox disabled via --no-sandbox flag');
+  }
 }
 function log(line) {
   if (!logFile) return;
