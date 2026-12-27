@@ -4,10 +4,13 @@ import type { HardpointState, ShipClassId, Team } from '../../shared/types';
 import { fighter } from './fighters';
 import { capital, equipment, mount } from './capitals';
 import { finish, plumes } from './finish';
+import { buildCapitalModelGltf, buildShipModelGltf, hasCapitalModel, hasShipModel, whenShipModelsLoad } from './gltf';
+export { preloadShipModels } from './gltf';
 export { previewMounts } from './capitals';
 
-// Models are built in code (no asset files), face -Z, sit at the origin, and
-// are in metres. Each call returns a fresh object the caller may add to a scene.
+// Models face -Z, sit at the origin, and are in metres. Each call returns a fresh
+// object the caller may add to a scene. The Blender models (./gltf) are used once
+// preloadShipModels() has them; until then, or if a file is missing, code-built ones.
 
 export interface ShipModel {
   root: THREE.Object3D;
@@ -29,6 +32,36 @@ export interface CapitalModel {
 }
 
 export function buildShipModel(cls: ShipClassId, team: Team): ShipModel {
+  if (hasShipModel(cls, team)) return buildShipModelGltf(cls, team);
+  const early = codeShip(cls, team);
+  const { root, engines, muzzles } = early;
+  let shown: ShipModel = early;
+  // A ship made too early changes in place, so whoever holds it need not know.
+  const cancel = whenShipModelsLoad(() => {
+    if (!hasShipModel(cls, team)) return;
+    const next = buildShipModelGltf(cls, team);
+    root.clear();
+    root.levels.length = 0;
+    root.add(next.root);
+    // Callers may have counted the engines already: the list may grow but not shrink.
+    const count = Math.max(engines.length, next.engines.length);
+    for (let i = 0; i < count; i++) engines[i] = next.engines[Math.min(i, next.engines.length - 1)]!.clone();
+    shown.dispose();
+    shown = next;
+  });
+  return {
+    root,
+    engines,
+    muzzles,
+    update: (dt, s) => shown.update(dt, s),
+    dispose() {
+      cancel();
+      shown.dispose();
+    },
+  };
+}
+
+function codeShip(cls: ShipClassId, team: Team): ShipModel & { root: THREE.LOD } {
   const skin = finish(team, false, cls);
   const root = new THREE.LOD();
   const near = fighter(cls, team, false);
@@ -71,6 +104,8 @@ export function buildShipModel(cls: ShipClassId, team: Team): ShipModel {
 }
 
 export function buildCapitalModel(team: Team, hardpoints: readonly HardpointState[]): CapitalModel {
+  // Chosen once: the fleet copies a capital ship as soon as it has it, so no change in place.
+  if (hasCapitalModel(team)) return buildCapitalModelGltf(team, hardpoints);
   const skin = finish(team, true);
   const root = new THREE.Mesh(capital(team).geometry(), skin.material);
   const gear = equipment(skin.material);

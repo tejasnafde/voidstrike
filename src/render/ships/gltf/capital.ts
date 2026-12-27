@@ -1,0 +1,202 @@
+import * as THREE from 'three';
+import { CAPITAL_HARDPOINTS, HANGAR } from '../../../shared/map';
+import type { HardpointState, Team } from '../../../shared/types';
+import type { CapitalModel } from '../index';
+import { buildFx, type LampSpec, type ShipFx } from './fx';
+import { DAMAGE, grainTexture, NOISE, pickHits } from './hull';
+
+// A capital ship: one hull mesh, one node per hardpoint, effects. The hull shader
+// adds what tiling sheets cannot hold: hangar light, burner light, battle damage.
+
+const LOD_DISTANCE = 3200;
+const LAMPS_PER_MESH = 12;
+/** Burner face of the main engines in the hardpoint's own space; see nozzle() in vslib/capital.py. */
+const BURNER = { z: -13.4, radius: 20.6, lip: 28 };
+const HANGAR_LIGHT = [new THREE.Color(1.0, 0.86, 0.66), new THREE.Color(1.0, 0.5, 0.26)] as const;
+
+type Role = 'hull' | 'engine' | 'shieldgen' | 'mount';
+
+/** Full-health hardpoints as the sim makes them, for the gallery. */
+export function gallerySpecs(team: Team = 0): HardpointState[] {
+  return CAPITAL_HARDPOINTS.map((h, i) => ({ id: (team + 1) * 100 + 1 + i, kind: h.kind, localPos: h.localPos, hp: h.hp, hpMax: h.hp, alive: true }));
+}
+
+interface Uniforms {
+  uTime: { value: number };
+  uDamage: { value: number };
+  uPower: { value: number };
+  uShield: { value: number };
+}
+
+function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[]): THREE.MeshStandardMaterial {
+  const m = source.clone();
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, shared, {
+      uGrain: { value: grainTexture() },
+      uHits: { value: hits },
+      uScale: { value: 14 },
+      uTint: { value: tint },
+      uLight: { value: light },
+      uRole: { value: ['mount', 'hull', 'engine', 'shieldgen'].indexOf(role) },
+      uBay: { value: new THREE.Vector3(...HANGAR.half) },
+      uBayAt: { value: new THREE.Vector3(...HANGAR.center) },
+      uBurner: { value: new THREE.Vector2(BURNER.z, BURNER.radius) },
+    });
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vHull;
+uniform float uTime, uDamage, uPower, uShield;
+uniform int uRole;
+uniform vec3 uTint, uLight, uBay, uBayAt;
+uniform vec2 uBurner;
+uniform sampler2D uGrain;
+${NOISE}
+${DAMAGE}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  // Two scales of grain, faded with distance by the mip chain.
+  float g = texture2D(uGrain, vMapUv * 23.0).z - 0.5 + (texture2D(uGrain, vMapUv * 2.7).z - 0.5) * 0.8;
+  diffuseColor.rgb *= 1.0 + g * 0.2;
+  // Broad fading, so the tiling sheet never reads as a repeat from far away.
+  diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vHull * vec3(0.021, 0.034, 0.013) + 3.0);
+  if (uRole == 1) diffuseColor.rgb = battleDamage(diffuseColor.rgb);
+}`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+{
+  // Rooms go dark, a few at a time, as the ship is shot up.
+  float room = vh(floor(vHull / vec3(5.0, 4.0, 7.0)) + 0.5);
+  totalEmissiveRadiance *= 1.9 * step(uDamage * 0.75, room) * (1.0 - gScorch) * (1.0 - gHole);
+  if (uRole == 1) {
+    vec3 q = vHull - uBayAt;
+    vec3 out3 = max(abs(q) - uBay - vec3(0.4), 0.0);
+    float inside = exp(-dot(out3, vec3(0.05, 1.4, 1.4)));
+    vec3 n = normalize(cross(dFdx(vHull), dFdy(vHull)));
+    float facing = 0.5 + 0.5 * n.y;
+    float bars = 0.75 + 0.25 * cos(q.x * 0.2856);
+    totalEmissiveRadiance += diffuseColor.rgb * uLight * inside * (0.45 + 0.95 * facing) * bars * (1.0 - uDamage * 0.5);
+  } else if (uRole == 2) {
+    float d = max(vHull.z - uBurner.x, 0.0) / uBurner.y;
+    float r = length(vHull.xy) / uBurner.y;
+    float open = smoothstep(1.32, 1.2, r) * step(uBurner.x - 0.5, vHull.z);
+    totalEmissiveRadiance += (diffuseColor.rgb * 2.0 + 0.04) * mix(uTint, vec3(1.0), 0.2 * exp(-d * 2.0)) * open * exp(-d * 1.3) * uPower * 2.6;
+  } else if (uRole == 3) {
+    float core = smoothstep(10.5, 9.0, length(vHull.xz)) * smoothstep(-8.0, -6.0, vHull.y) * smoothstep(14.5, 13.0, vHull.y);
+    totalEmissiveRadiance = totalEmissiveRadiance * 0.4 + uTint * core * uShield * (1.1 + 0.35 * sin(vHull.y * 1.4 - uTime * 5.0));
+  }
+  totalEmissiveRadiance += gGlow;
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'voidstrike-capital';
+  return m;
+}
+
+export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.Color, hardpoints: readonly HardpointState[]): CapitalModel {
+  const scene = template.clone(true);
+  scene.updateMatrixWorld(true);
+  const ship = scene.children[0] ?? scene;
+  const shared: Uniforms = { uTime: { value: 0 }, uDamage: { value: 0 }, uPower: { value: 0.5 }, uShield: { value: 1 } };
+  const skin = ship.children.find((c) => c.name === 'lod1');
+  let sample: THREE.Mesh | null = null;
+  skin?.traverse((c) => { if (!sample && c instanceof THREE.Mesh) sample = c; });
+  const hits = sample ? pickHits(sample, 28, 8, team + 3) : [];
+  while (hits.length < 8) hits.push(new THREE.Vector4());
+  const materials = new Map<string, THREE.MeshStandardMaterial>();
+  const paint = (o: THREE.Object3D, role: Role): void =>
+    o.traverse((c) => {
+      if (!(c instanceof THREE.Mesh)) return;
+      const source = c.material as THREE.MeshStandardMaterial;
+      const key = `${role}:${source.name}`;
+      let m = materials.get(key);
+      if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team], hits)));
+      c.material = m;
+      c.castShadow = c.receiveShadow = true;
+    });
+
+  const root = new THREE.Group();
+  const lod = new THREE.LOD();
+  root.name = ship.name;
+  root.add(lod);
+  const mounts: THREE.Object3D[] = [];
+  const spins: { node: THREE.Object3D; rate: number }[] = [];
+  const lamps: LampSpec[] = [];
+  const effects: ShipFx[] = [];
+  for (const o of [...ship.children]) {
+    const u = o.userData as Record<string, unknown>;
+    if (o.name.startsWith('light')) lamps.push({ pos: o.position.clone(), color: new THREE.Color(String(u.color)), blink: Number(u.blink), phase: Number(u.phase), size: Number(u.size) * 0.5 });
+    else if (u.hardpoint !== undefined) {
+      const kind = String(u.kind);
+      paint(o, kind === 'engine' || kind === 'shieldgen' ? kind : 'mount');
+      if (kind === 'engine') {
+        const fx = buildFx([{ pos: new THREE.Vector3(0, 0, BURNER.z), radius: BURNER.radius, depth: BURNER.lip, stretch: 3.4 }], [], [], tint);
+        effects.push(fx);
+        o.add(fx.mesh);
+      }
+      mounts.push(o);
+      root.add(o);
+    } else if (u.spin !== undefined) {
+      paint(o, 'mount');
+      spins.push({ node: o, rate: Number(u.spin) });
+      root.add(o);
+    } else if (o.name === 'body' || o.name === 'lod1') {
+      paint(o, 'hull');
+      lod.addLevel(o, o.name === 'body' ? 0 : LOD_DISTANCE);
+    }
+  }
+  for (let i = 0; i < lamps.length; i += LAMPS_PER_MESH) {
+    const fx = buildFx([], lamps.slice(i, i + LAMPS_PER_MESH), [], tint);
+    effects.push(fx);
+    root.add(fx.mesh);
+  }
+
+  // Match by place, not by name: ids are the sim's to choose.
+  const objects = new Map<number, THREE.Object3D>();
+  for (const h of hardpoints) {
+    const at = new THREE.Vector3(...h.localPos);
+    const o = mounts.find((m) => m.position.distanceTo(at) < 1);
+    if (!o) {
+      console.warn(`Capital ship has no mount for hardpoint ${h.id} (${h.kind})`);
+      continue;
+    }
+    o.visible = h.alive;
+    objects.set(h.id, o);
+  }
+
+  let time = 0;
+  let shield = 1;
+  return {
+    root,
+    hardpoints: objects,
+    update(dt, s) {
+      time += dt;
+      shield += ((s.shielded ? 1 : 0) - shield) * (1 - Math.exp(-3 * dt));
+      const damage = THREE.MathUtils.clamp(1 - s.hullFrac, 0, 1);
+      // The gallery passes its throttle through the same call.
+      const throttle = 'throttle' in s ? Number(s.throttle) : 0.5;
+      const boost = 'boosting' in s && s.boosting ? 1 : 0;
+      const power = Math.max(boost, 0.25 + 0.6 * throttle);
+      shared.uTime.value = time;
+      shared.uDamage.value = damage;
+      shared.uPower.value = power;
+      shared.uShield.value = shield;
+      for (const p of spins) p.node.rotation.y = time * p.rate;
+      for (const fx of effects) fx.update(time, power, boost, damage);
+    },
+    dispose() {
+      for (const fx of effects) fx.dispose();
+      for (const m of materials.values()) m.dispose();
+    },
+  };
+}

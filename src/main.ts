@@ -2,6 +2,7 @@ import { createAudio } from './audio';
 import { createInput, rumbleFor } from './input';
 import { net } from './net';
 import { createRenderer } from './render';
+import { preloadShipModels } from './render/ships';
 import type { FrameResult, GameSession } from './shared/types';
 import { createUI } from './ui';
 
@@ -9,7 +10,11 @@ import { createUI } from './ui';
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 
+// Not awaited: the title shows at once and ships change over when their files arrive.
+void preloadShipModels();
 const renderer = createRenderer(canvas);
+// Profiling hook: open the game with ?perf to reach the renderer from the console.
+if (new URLSearchParams(location.search).has('perf')) (window as unknown as { __vs?: unknown }).__vs = { renderer };
 const input = createInput(canvas);
 const audio = createAudio();
 let session: GameSession | null = null;

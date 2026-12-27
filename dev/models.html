@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Voidstrike models</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #07090c; overflow: hidden; }
+  canvas { display: block; }
+  #ui { position: fixed; left: 20px; top: 18px; width: 214px; font: 12px/1.5 ui-monospace, Menlo, monospace; color: #a9adb0; }
+  #ui select, #ui input { width: 100%; box-sizing: border-box; }
+  #ui select { background: #14181c; color: #dcdcd6; border: 1px solid #30363b; padding: 5px; font: inherit; margin-bottom: 10px; }
+  #ui label { display: grid; grid-template-columns: 1fr auto; margin-top: 7px; }
+  #ui input[type='range'] { grid-column: 1 / 3; accent-color: #b98a35; }
+  #ui input[type='checkbox'] { width: auto; }
+  #info { margin-top: 12px; color: #6f767b; white-space: pre; }
+</style>
+</head>
+<body>
+<div id="ui">
+  <select id="pick"></select>
+  <label>Throttle <output></output><input id="throttle" type="range" min="0" max="1" step="0.01" value="0.6" /></label>
+  <label>Hull damage <output></output><input id="damage" type="range" min="0" max="1" step="0.01" value="0" /></label>
+  <label>Boost <input id="boost" type="checkbox" /></label>
+  <label>Turntable <input id="spin" type="checkbox" checked /></label>
+  <div id="info"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import * as models from '../src/render/ships/gltf/index.ts';
+
+// Query options for screenshots: ship, az, el, dist (degrees, metres), at=x,y,z,
+// tex, throttle, boost, damage, fov, solid=1 (black silhouette), shot=1 (no UI, still).
+const q = new URLSearchParams(location.search);
+const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
+const shot = q.has('shot');
+const $ = (id) => document.getElementById(id);
+if (shot) $('ui').style.display = 'none';
+
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(shot ? 1 : Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.append(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(num('fov', 32), innerWidth / innerHeight, 0.05, 20000);
+
+// Studio in space: a dark surround, one broad warm source, a cool strip behind,
+// a dim planet glow from below. Rendered once into a PMREM.
+function environment() {
+  const s = new THREE.Scene();
+  const panel = (color, k, w, h, pos) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), side: THREE.DoubleSide }));
+    m.position.set(...pos);
+    m.lookAt(0, 0, 0);
+    s.add(m);
+  };
+  s.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: `varying vec3 d; void main(){ vec3 n = normalize(d);
+      vec3 c = mix(vec3(.020,.026,.038), vec3(.05,.058,.075), smoothstep(-.4,.9,n.y));
+      c += vec3(.10,.125,.16) * smoothstep(-.2,-1.,n.y);
+      c += vec3(.05,.06,.08) * smoothstep(.12,.0,abs(n.y+.05));
+      gl_FragColor = vec4(c,1.); }`,
+  })));
+  panel('#ffe9cc', 9, 46, 30, [46, 52, -36]);
+  panel('#fff2e0', 2.2, 90, 14, [-20, 80, 10]);
+  panel('#a8c2e2', 5, 16, 70, [-70, 14, 48]);
+  panel('#6f9bd0', 1.6, 80, 10, [0, -30, 80]);
+  const pm = new THREE.PMREMGenerator(renderer);
+  const t = pm.fromScene(s, 0.02).texture;
+  pm.dispose();
+  return t;
+}
+scene.environment = environment();
+scene.environmentIntensity = 0.85;
+
+const key = new THREE.DirectionalLight('#ffeeda', 4.6);
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+key.shadow.bias = -0.0003;
+key.shadow.normalBias = 0.02;
+const rim = new THREE.DirectionalLight('#a9c4e4', 2.0);
+scene.add(key, key.target, rim);
+
+// Star field and a soft nebula bank, dim enough to stay behind the ship.
+{
+  const n = 2600, p = new Float32Array(n * 3), c = new Float32Array(n * 3);
+  let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < n; i++) {
+    const v = new THREE.Vector3(r() - .5, r() - .5, r() - .5).normalize().multiplyScalar(9000);
+    v.toArray(p, i * 3);
+    const b = .15 + .85 * r() ** 6; const w = r();
+    c.set([b * (.8 + .2 * w), b * .9, b * (1.05 - .2 * w)], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  if (!q.has('solid')) scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true })));
+  scene.background = new THREE.Color(q.has('solid') ? '#c9ccd0' : '#05070a');
+}
+
+const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, target);
+composer.setPixelRatio(renderer.getPixelRatio());
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.35, 2.4));
+composer.addPass(new OutputPass());
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = !shot;
+
+await models.preloadShipModels();
+const list = [];
+for (const team of [0, 1]) {
+  for (const cls of ['interceptor', 'fighter', 'bomber']) if (models.hasShipModel(cls, team)) list.push([`${models.FACTION[team]}-${cls}`, () => models.buildShipModelGltf(cls, team)]);
+  if (models.hasCapitalModel?.(team)) list.push([`${models.FACTION[team]}-capital`, () => models.buildCapitalModelGltf(team, models.gallerySpecs?.(team) ?? [])]);
+}
+for (const [n] of list) $('pick').add(new Option(n, n));
+
+let model = null, holder = new THREE.Group();
+scene.add(holder);
+// tex=1024: redraw every map at that size, to compare texture sizes in one light.
+const shrunk = new Map();
+function shrink(root, size) {
+  root.traverse((o) => {
+    if (!o.isMesh || !o.material.map) return;
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap']) {
+      const t = o.material[k];
+      if (!t?.image || t.image.width <= size || t.userData.small) continue;
+      if (!shrunk.has(t)) {
+        const c = Object.assign(document.createElement('canvas'), { width: size, height: size });
+        const g = c.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(t.image, 0, 0, size, size);
+        const n = t.clone();
+        n.source = new THREE.CanvasTexture(c).source;
+        n.userData.small = true;
+        n.needsUpdate = true;
+        shrunk.set(t, n);
+      }
+      o.material[k] = shrunk.get(t);
+    }
+  });
+}
+function show(name) {
+  model?.dispose();
+  holder.clear();
+  const entry = list.find((e) => e[0] === name) ?? list[0];
+  $('pick').value = entry[0];
+  model = entry[1]();
+  holder.add(model.root);
+  if (q.has('tex')) shrink(model.root, num('tex', 1024));
+  const box = new THREE.Box3().setFromObject(model.root.children[0]);
+  const size = box.getSize(new THREE.Vector3());
+  const R = size.length() / 2;
+  controls.target.set(...(q.get('at')?.split(',').map(Number) ?? [0, 0, 0]));
+  const d = num('dist', R * 2.55), az = THREE.MathUtils.degToRad(num('az', 215)), el = THREE.MathUtils.degToRad(num('el', 18));
+  // az 0 looks at the tail, 180 at the nose.
+  camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(d).add(controls.target);
+  camera.near = d / 400; camera.far = Math.max(20000, d * 4); camera.updateProjectionMatrix();
+  key.position.set(0.62, 0.75, -0.55).multiplyScalar(R * 3);
+  rim.position.set(-0.75, 0.2, 0.65).multiplyScalar(R * 3);
+  Object.assign(key.shadow.camera, { left: -R * 1.05, right: R * 1.05, top: R * 1.05, bottom: -R * 1.05, near: R, far: R * 5 });
+  key.shadow.camera.updateProjectionMatrix();
+  controls.update();
+  if (q.has('solid')) {
+    scene.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    model.root.getObjectByName('fx').visible = false;
+  }
+}
+for (const k of ['throttle', 'damage']) if (q.has(k)) $(k).value = q.get(k);
+$('boost').checked = num('boost', 0) > 0;
+if (shot) $('spin').checked = false;
+$('pick').onchange = () => show($('pick').value);
+show(q.get('ship') ?? list[0][0]);
+window.__models = { scene, camera, renderer, get model() { return model; } };
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+
+function step(dt) {
+  const s = { throttle: +$('throttle').value, boosting: $('boost').checked, hullFrac: 1 - +$('damage').value, shielded: +$('damage').value === 0 };
+  model.update(dt, s);
+  for (const k of ['throttle', 'damage']) $(k).previousElementSibling.value = (+$(k).value).toFixed(2);
+  if ($('spin').checked) holder.rotation.y += dt * 0.25;
+}
+let last = performance.now(), frames = 0;
+function frame(now) {
+  if (shot) { if (frames === 0) for (let i = 0; i < 60; i++) step(1 / 30); }
+  else step(Math.min(0.05, (now - last) / 1000));
+  last = now;
+  controls.update();
+  composer.render();
+  renderer.info.autoReset = false; renderer.info.reset();
+  if (frames % 30 === 0 || shot) {
+    // Count the model alone: no shadow pass, no post.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null);
+    const i = renderer.info.render;
+    window.__stats = { calls: i.calls - 1, triangles: i.triangles };
+    $('info').textContent = `draw calls ${i.calls - 1}\ntriangles  ${i.triangles}`;
+    renderer.shadowMap.autoUpdate = true;
+  }
+  frames++;
+  if (shot && frames > 3) { window.__ready = true; return; }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
