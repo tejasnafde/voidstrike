@@ -76,5 +76,6 @@ try {
   };
   profile.samples.forEach((id, k) => { const d = profile.timeDeltas[k + 1] ?? 0; t += profile.timeDeltas[k]; const f = nodes.get(id).callFrame.functionName; if (f === '(idle)' || f === '(program)') end(); else { if (!run.length) from = t; run.push([id, d]); } });
   end();
+  console.log('governor:', await page.evaluate(() => performance.getEntriesByType('mark').filter((m) => /governor|ready/.test(m.name)).map((m) => `${m.name} @${(m.startTime / 1000).toFixed(1)}s`).join(', ')));
 } finally { await browser?.close(); await new Promise((r) => server.httpServer.close(r)); }
 process.exit(0);

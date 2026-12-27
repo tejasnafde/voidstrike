@@ -256,7 +256,8 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
 
   /** Hold the frame rate by trading resolution: quick to drop, slow to climb back. */
   function govern(dt: number): void {
-    if (options.fixedResolution || !world || dt <= 0) return;
+    // Loading stalls say nothing about how the match will run.
+    if (options.fixedResolution || !world || world.warm || dt <= 0) return;
     // A single stall counts for little, but a machine that is always this slow must still be helped.
     average += (Math.min(dt, 0.06) * 1000 - average) * 0.05;
     steady += dt;
@@ -266,12 +267,14 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       governor = Math.max(world.q.minScale, governor - 0.12);
       // Climbed too soon last time: wait longer before the next try, so the picture does not pump.
       climbAfter = steady < 12 ? Math.min(200, climbAfter * 2) : 25;
+      performance.mark(`governor ${governor.toFixed(2)} at ${average.toFixed(1)} ms`);
       slow = smooth = 0;
       average = 16;
       size(world);
     } else if (smooth > climbAfter && governor < 1) {
       governor = Math.min(1, governor + 0.12);
       smooth = steady = 0;
+      performance.mark(`governor ${governor.toFixed(2)} at ${average.toFixed(1)} ms`);
       size(world);
     }
   }

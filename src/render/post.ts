@@ -111,6 +111,9 @@ void main(){
   outColor = vec4(col, 1.);
 }`;
 
+/** Packed HDR colour, 4 bytes a pixel instead of 8. Nothing reads the frame's alpha, and the grain hides its steps. */
+const HDR = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } as const;
+
 export interface FrameLook {
   time: number;
   /** 0..1 speed smear at the frame edges. */
@@ -158,13 +161,13 @@ export class Post {
     if (this.scene && this.scene.width === w && this.scene.height === h) return;
     this.free();
     const depth = new THREE.DepthTexture(w, h, THREE.FloatType);
-    this.scene = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: this.q.msaa, depthTexture: depth, resolveDepthBuffer: false });
+    this.scene = new THREE.WebGLRenderTarget(w, h, { ...HDR, samples: this.q.msaa, depthTexture: depth, resolveDepthBuffer: false });
     let lw = w;
     let lh = h;
     for (let i = 0; i < this.q.bloomLevels; i++) {
       lw = Math.max(2, lw >> 1);
       lh = Math.max(2, lh >> 1);
-      const opts = { type: THREE.HalfFloatType, depthBuffer: false } as const;
+      const opts = { ...HDR, depthBuffer: false } as const;
       this.levels.push(new THREE.WebGLRenderTarget(lw, lh, opts));
       if (i < this.q.bloomLevels - 1) this.ups.push(new THREE.WebGLRenderTarget(lw, lh, opts));
     }
