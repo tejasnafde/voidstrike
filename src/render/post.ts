@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
 import { NOISE } from './glsl';
+import { targetWorks } from './health';
 import type { Quality } from './quality';
 
 // HDR scene -> bloom pyramid -> one composite pass (bloom, flare veil, shock
@@ -112,7 +113,8 @@ void main(){
 }`;
 
 /** Packed HDR colour, 4 bytes a pixel instead of 8. Nothing reads the frame's alpha, and the grain hides its steps. */
-const HDR = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } as const;
+let HDR: Pick<THREE.RenderTargetOptions, 'type' | 'format'> = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat };
+let tried = false;
 
 export interface FrameLook {
   time: number;
@@ -187,6 +189,14 @@ export class Post {
     this.free();
     const depth = new THREE.DepthTexture(w, h, THREE.FloatType);
     this.scene = new THREE.WebGLRenderTarget(w, h, { ...HDR, samples: this.q.msaa, depthTexture: depth, resolveDepthBuffer: false });
+    if (!tried) {
+      tried = true;
+      if (!targetWorks(this.gl, this.scene)) {
+        HDR = { type: THREE.HalfFloatType, format: THREE.RGBAFormat };
+        this.setSize(0, 0);
+        return this.setSize(width, height);
+      }
+    }
     let lw = w;
     let lh = h;
     for (let i = 0; i < this.q.bloomLevels; i++) {
