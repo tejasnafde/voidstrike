@@ -6,6 +6,7 @@ import { Builder, hullMaterial, type Plating } from './materials';
 import { SUN_COLOR, SUN_DIR, SUN_INTENSITY, TEAM_HDR } from './palette';
 import type { Quality } from './quality';
 import type { ShipModel } from './ships';
+import { castShadow } from './shadow';
 import { PREMULTIPLIED } from './vfx/pool';
 import { rng, WORLD } from './worldMap';
 
@@ -169,7 +170,10 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   const wallMat = hullMaterial(plating, { fine: false, metalness: 0.3, bump: 0.7 });
   wallMat.map = plating.map.clone(); wallMat.map.repeat.setScalar(3.2);
   wallMat.bumpMap = plating.bump.clone(); wallMat.bumpMap.repeat.setScalar(3.2);
-  wallMat.roughnessMap = null; wallMat.roughness = 0.62;
+  // Plain white, not none: then the walls share the deck's shader.
+  const even = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  even.needsUpdate = true;
+  wallMat.roughnessMap = even; wallMat.roughness = 0.62;
   const deckMat = hullMaterial(plating, { fine: false, metalness: 0.55, roughness: 0.42, bump: 0.25 });
   deckMat.map = wallMat.map; deckMat.bumpMap = wallMat.bumpMap;
   deckMat.roughnessMap = plating.rough.clone(); deckMat.roughnessMap.repeat.setScalar(1.3); deckMat.roughness = 0.62;
@@ -177,7 +181,8 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   const geometries = [b.build(), deck.build(), l.build()];
   const walls = new THREE.Mesh(geometries[0], wallMat);
   const deckMesh = new THREE.Mesh(geometries[1], deckMat);
-  walls.castShadow = walls.receiveShadow = deckMesh.receiveShadow = true;
+  castShadow(walls);
+  walls.receiveShadow = deckMesh.receiveShadow = true;
   bay.add(walls, deckMesh, new THREE.Mesh(geometries[2], lampMat));
 
   // Light: the real sun through the louvres, plus what the deck and lamps throw back.
@@ -192,6 +197,9 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 2.2;
   }
   scene.add(key, key.target);
+  // A dark light and an empty fog, so the bay asks for the same shaders as a match. See POINT_LIGHTS.
+  scene.add(new THREE.DirectionalLight(0xffffff, 0));
+  scene.fog = new THREE.FogExp2(0, 0);
   const lampLight = (x: number, y: number, z: number, i: number, c: number): void => {
     const p = new THREE.PointLight(c, i, 90, 2);
     p.position.set(x, y, z).applyQuaternion(bay.quaternion);
@@ -253,7 +261,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     let m = models.get(name);
     if (!m) {
       m = build.ship(s.cls, s.team);
-      m.root.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh && !(x.material as THREE.Material).transparent) x.castShadow = x.receiveShadow = true; });
+      m.root.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh && !(x.material as THREE.Material).transparent) { castShadow(x); x.receiveShadow = true; } });
       m.root.visible = false;
       stand.add(m.root);
       models.set(name, m);
@@ -303,7 +311,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       for (const g of geometries) g.dispose();
       for (const m of models.values()) m.dispose();
       shaftGeo.dispose(); shaftMat.dispose(); probe?.dispose();
-      wallMat.map?.dispose(); wallMat.bumpMap?.dispose(); deckMat.roughnessMap?.dispose();
+      wallMat.map?.dispose(); wallMat.bumpMap?.dispose(); deckMat.roughnessMap?.dispose(); even.dispose();
       wallMat.dispose(); deckMat.dispose(); lampMat.dispose(); key.dispose();
     },
   };

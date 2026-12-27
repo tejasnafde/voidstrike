@@ -11,6 +11,7 @@ try {
   page.on('pageerror', (e) => console.log('PAGE ERROR', e.message.slice(0, 300)));
   if (process.env.QUALITY) await page.addInitScript((quality) => localStorage.setItem('voidstrike.settings', JSON.stringify({ quality })), process.env.QUALITY);
   await page.addInitScript(() => {
+    Error.stackTraceLimit = 60;
     const P = WebGL2RenderingContext.prototype; const link = P.linkProgram; window.__links = [];
     P.linkProgram = function (p) { const s = new Error().stack; const l = { t: Math.round(performance.now()), background: /compileAsync/.test(s) }; p.__link = l; window.__links.push(l); queueMicrotask(() => { l.key = window.__vs?.renderer.gl.info.programs.find((x) => x.program === p)?.cacheKey; }); return link.call(this, p); };
   });

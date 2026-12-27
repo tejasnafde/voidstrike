@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ProjectileState, SimEvent, Team, WorldState } from '../../shared/types';
 import { SHIP_SIZE, BREAK_Z, type CapitalView, type Fleet, type ShipView } from '../fleet';
 import { TEAM_HDR } from '../palette';
+import { POINT_LIGHTS } from '../lights';
 import type { Quality } from '../quality';
 import { settle } from '../still';
 import { WORLD } from '../worldMap';
@@ -62,9 +63,10 @@ export class Effects {
     this.debris = new Debris(700);
     this.object.add(this.debris.mesh, this.ribbons.mesh, this.shields.mesh, this.particles.mesh, this.bolts.object);
     settle(this.object);
-    for (let i = 0; i < q.lights; i++) {
+    for (let i = 0; i < POINT_LIGHTS; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 1500, 2);
-      this.lights.push({ light, peak: 0, born: 0, life: 1 });
+      // The rest stay dark: they only make up the number.
+      if (i < q.lights) this.lights.push({ light, peak: 0, born: 0, life: 1 });
       this.object.add(light);
     }
   }
