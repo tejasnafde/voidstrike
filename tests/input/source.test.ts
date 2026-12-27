@@ -279,3 +279,38 @@ test('rumble follows what happens to the local ship', () => {
   expect(rumbleFor(frame(hit(3, true), boom), 3)).toMatchObject({ weak: 1, strong: 1 });
   expect(rumbleFor(frame(boom), null)).toBe(null);
 });
+
+test('gamepad polling stays at <= 60 Hz when idle and at most once per frame when connected', () => {
+  let time = 10;
+  let calls = 0;
+  const pads: (ReturnType<typeof fakePad> | null)[] = [];
+  const doc = Object.assign(new EventTarget(), { pointerLockElement: null as unknown, exitPointerLock: vi.fn() });
+  const win = new EventTarget();
+  const target = Object.assign(new EventTarget(), { requestPointerLock: vi.fn() });
+  const input = createInput(target as unknown as HTMLElement, {
+    window: win,
+    document: doc,
+    getGamepads: () => {
+      calls++;
+      return pads;
+    },
+    now: () => time,
+  } as unknown as InputEnv);
+
+  // 1 second of 180 Hz frames with no pad connected -> <= 61 getGamepads() calls.
+  for (let i = 0; i < 180; i++) {
+    time += 1 / 180;
+    input.poll(1 / 180);
+  }
+  expect(calls).toBeLessThanOrEqual(61);
+
+  // Connecting a pad wakes immediately; calling poll() and pollMenu() at the same timestamp polls once.
+  calls = 0;
+  pads.push(fakePad());
+  win.dispatchEvent(new Event('gamepadconnected'));
+  time += 1 / 180;
+  input.poll(1 / 180);
+  input.pollMenu();
+  expect(calls).toBe(1);
+  input.dispose();
+});

@@ -354,13 +354,18 @@ const prefetchNet = (): void => {
 if (typeof requestIdleCallback === 'function') requestIdleCallback(prefetchNet, { timeout: 1500 });
 else setTimeout(prefetchNet, 400);
 
-const pacer = createFramePacer(getSettings().fpsCap);
-onSettingsChange((s) => pacer.setCap(s.fpsCap));
+// Menus and lobby always cap at 60 fps; active matches follow Settings.fpsCap (default 0 = Display).
+let matchFpsCap = getSettings().fpsCap;
+const pacer = createFramePacer(60);
+onSettingsChange((s) => {
+  matchFpsCap = s.fpsCap;
+});
 
 let last = performance.now();
 let prevRun = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  pacer.setCap(session === null || ui.menuOpen ? 60 : matchFpsCap);
   if (!pacer.shouldRun(now)) return;
   const tStart = desktopLog ? performance.now() : 0;
   const gapMs = prevRun ? now - prevRun : 0;

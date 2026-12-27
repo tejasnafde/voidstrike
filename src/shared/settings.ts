@@ -11,8 +11,8 @@ export interface Settings {
   sensitivity: number;
   rumble: boolean;
   quality: 'low' | 'medium' | 'high';
-  /** Frame rate limit in fps; 0 means uncapped. */
-  fpsCap: 60 | 120 | 0;
+  /** Frame rate limit in fps during a match; 0 means follow the display refresh rate. */
+  fpsCap: 0 | 60 | 120 | 144 | 240;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sensitivity: 1,
   rumble: true,
   quality: 'high',
-  fpsCap: 60,
+  fpsCap: 0,
 };
 
 const KEY = 'voidstrike.settings';

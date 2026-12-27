@@ -145,9 +145,20 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
   const padEntries: { index: number; active: boolean }[] = [];
   const connectedPads: Gamepad[] = [];
   const padStates = new Map<number, PadState>();
+  let lastPadPoll = -Infinity;
+  // When no pad is connected, poll navigator.getGamepads at most 60 Hz (waking immediately on connect).
+  const NO_PAD_POLL_DT = 1 / 60 - 1e-4;
+  listen(env.window, 'gamepadconnected', () => { lastPadPoll = -Infinity; });
+  listen(env.window, 'gamepaddisconnected', () => { lastPadPoll = -Infinity; });
 
   // The standard buttons rise into latches here, so poll and pollMenu both see every press.
-  function readPads(): void {
+  function readPads(now: number): void {
+    if (pad !== null) {
+      if (now === lastPadPoll) return;
+    } else if (now - lastPadPoll < NO_PAD_POLL_DT) {
+      return;
+    }
+    lastPadPoll = now;
     const raw = env.getGamepads();
     connectedPads.length = 0;
     for (let i = 0; i < raw.length; i++) {
@@ -292,8 +303,9 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     },
 
     poll(dtSec) {
-      lastPoll = env.now();
-      readPads();
+      const now = env.now();
+      lastPoll = now;
+      readPads(now);
       mouseTravel = Math.max(0, mouseTravel - 60 * dtSec);
       const { sensitivity, invertY } = getSettings();
       const cmd: InputCmd = {
@@ -360,7 +372,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       if (!inFlight) {
         // No poll() for a while: the game is in menus, so give the mouse back.
         releasePointer();
-        readPads();
+        readPads(now);
         mouseTravel = Math.max(0, mouseTravel - 60 * dt);
       }
       if (dt > 0.5) {

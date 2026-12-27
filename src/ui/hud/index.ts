@@ -131,8 +131,25 @@ export class Hud {
   private topCapSig = 0;
   private readonly radarCanvas: HTMLCanvasElement;
   private readonly radarPen: Pen;
+  private readonly radarFullCanvas: HTMLCanvasElement;
+  private readonly radarFullPen: Pen;
   private radarSize = 0;
   private radarReady = false;
+  private radarFullReady = false;
+  private radarAcc = 1;
+
+  // Offscreen cache for the gauge ring (hull/shield/speed/boost/missiles/text/hit arcs), updated at <= 60 Hz.
+  private readonly ringCanvas: HTMLCanvasElement;
+  private readonly ringPen: Pen;
+  private ringW = 0;
+  private ringH = 0;
+  private ringReady = false;
+  private ringAcc = 1;
+
+  // 60 Hz cache for line-of-sight occlusion queries so high-refresh frames do not repeat map raycasts.
+  private readonly occCache = new Map<number, boolean>();
+  private occTick = -1;
+  private occAcc = 1;
 
   // Scratch buffers reused every frame to keep GC quiet.
   private readonly vNose: Vec3 = [0, 0, 0];
@@ -178,6 +195,10 @@ export class Hud {
     this.topPen = new Pen(this.topCanvas.getContext('2d')!);
     this.radarCanvas = document.createElement('canvas');
     this.radarPen = new Pen(this.radarCanvas.getContext('2d')!);
+    this.radarFullCanvas = document.createElement('canvas');
+    this.radarFullPen = new Pen(this.radarFullCanvas.getContext('2d')!);
+    this.ringCanvas = document.createElement('canvas');
+    this.ringPen = new Pen(this.ringCanvas.getContext('2d')!);
     window.addEventListener('resize', () => this.resize(), { signal: this.off.signal });
     this.resize();
   }
@@ -186,7 +207,9 @@ export class Hud {
   onFontsReady(): void {
     this.pen.clearWidths();
     this.topPen.clearWidths();
+    this.ringPen.clearWidths();
     this.topValid = false;
+    this.ringReady = false;
   }
 
   private resize(): void {
@@ -215,16 +238,36 @@ export class Hud {
     this.topPen.c.lineCap = 'butt';
     this.topValid = false;
 
-    // Static radar background cache (outer/inner octagons + 4 compass ticks), sized in exact device pixels.
+    // Static radar background cache + 60 Hz composite cache (exact device pixels).
     const radarPx = Math.max(1, Math.round(Math.ceil(76 * u) * 2 * dpr));
     this.radarCanvas.width = radarPx;
     this.radarCanvas.height = radarPx;
+    this.radarFullCanvas.width = radarPx;
+    this.radarFullCanvas.height = radarPx;
     this.radarSize = radarPx / dpr;
     this.radarPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.radarPen.resetState(u);
     this.radarPen.c.lineJoin = 'miter';
     this.radarPen.c.lineCap = 'butt';
+    this.radarFullPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.radarFullPen.resetState(u);
+    this.radarFullPen.c.lineJoin = 'miter';
+    this.radarFullPen.c.lineCap = 'butt';
     this.radarReady = false;
+    this.radarFullReady = false;
+
+    // 60 Hz gauge ring cache (flanks, hull/shield/speed/boost labels, missiles, evade, hit arcs).
+    const ringPxW = Math.max(1, Math.round(Math.ceil(580 * u) * dpr));
+    const ringPxH = Math.max(1, Math.round(Math.ceil(472 * u) * dpr));
+    this.ringCanvas.width = ringPxW;
+    this.ringCanvas.height = ringPxH;
+    this.ringW = ringPxW / dpr;
+    this.ringH = ringPxH / dpr;
+    this.ringPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.ringPen.resetState(u);
+    this.ringPen.c.lineJoin = 'miter';
+    this.ringPen.c.lineCap = 'butt';
+    this.ringReady = false;
 
     this.sightY = this.hgt / 2;
     this.dirty = false;
@@ -240,6 +283,10 @@ export class Hud {
     this.ghost.hull = 1;
     this.ghost.shield = 1;
     this.topValid = false;
+    this.radarFullReady = false;
+    this.ringReady = false;
+    this.occCache.clear();
+    this.occTick = -1;
     this.clear();
   }
 
@@ -351,6 +398,14 @@ export class Hud {
     this.time += dt;
     this.hitMark += dt;
     this.killMark += dt;
+    this.radarAcc += dt;
+    this.ringAcc += dt;
+    this.occAcc += dt;
+    if (state.tick !== this.occTick || this.occAcc >= 1 / 60) {
+      this.occCache.clear();
+      this.occTick = state.tick;
+      this.occAcc = 0;
+    }
 
     // Compact feed and hits in place (zero array allocations).
     let keepFeed = 0;
@@ -407,7 +462,7 @@ export class Hud {
         this.drawObjectives(state, me, rules, target);
       }
       if (target) this.drawTarget(me, target, session, this.sightPt);
-      this.drawRing(state, me, cx, this.sightY);
+      this.drawRing(state, me, cx, this.sightY, dt);
       this.drawSight(me, this.sightPt);
       if (state.phase === 'battle') this.drawRadar(state, me, cx, this.hgt - 92 * u, target);
       const mp = me.pos;
@@ -627,8 +682,7 @@ export class Hud {
 
   // ------------------------------------------------------- the ring and sight
 
-  private drawGauge(pts: Float64Array, v: number, wide: number, color: string, alpha = 1, was = v): void {
-    const { pen } = this;
+  private drawGauge(pen: Pen, pts: Float64Array, v: number, wide: number, color: string, alpha = 1, was = v): void {
     pen.partFlat(pts, 4, 0, 1);
     pen.line(INK, 1, 0.34);
     if (was > v + 0.004) {
@@ -641,91 +695,111 @@ export class Hud {
     }
   }
 
-  private drawRing(state: WorldState, me: ShipState, x: number, y: number): void {
+  private drawRing(state: WorldState, me: ShipState, x: number, y: number, dt: number): void {
     const { pen } = this;
     const { u } = pen;
     const st = SHIP_STATS[me.cls];
     const r = RING * u;
     const hull = clamp(me.hull / me.hullMax, 0, 1);
     const shield = clamp(me.shield / me.shieldMax, 0, 1);
-    this.ghost.hull = Math.max(hull, this.ghost.hull - 0.006);
-    this.ghost.shield = Math.max(shield, this.ghost.shield - 0.01);
-    const low = hull < 0.3;
-    const pulse = low ? 0.65 + 0.35 * Math.sin(this.time * 9) : 1;
+    // Scale damage ghost drain by dt so drain speed is identical at 60 Hz and 180 Hz.
+    this.ghost.hull = Math.max(hull, this.ghost.hull - 0.36 * dt);
+    this.ghost.shield = Math.max(shield, this.ghost.shield - 0.6 * dt);
 
-    writeFlank(this.leftFlank, x, y, r, -1);
-    writeFlank(this.leftOutFlank, x, y, r + 10 * u, -1);
-    writeFlank(this.rightFlank, x, y, r, 1);
-    writeFlank(this.rightOutFlank, x, y, r + 10 * u, 1);
+    if (!this.ringReady || this.ringAcc >= 1 / 60) {
+      this.ringReady = true;
+      this.ringAcc = 0;
+      const rp = this.ringPen;
+      const rx = this.ringW / 2;
+      const ry = this.ringH / 2;
+      rp.c.clearRect(0, 0, this.ringW + 1, this.ringH + 1);
 
-    this.drawGauge(this.leftFlank, hull, 5.5, low ? DANGER : INK, pulse, this.ghost.hull);
-    this.drawGauge(this.leftOutFlank, shield, 2.6, INK, 0.95, this.ghost.shield);
+      const low = hull < 0.3;
+      const pulse = low ? 0.65 + 0.35 * Math.sin(this.time * 9) : 1;
 
-    const vx = me.vel[0];
-    const vy = me.vel[1];
-    const vz = me.vel[2];
-    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
-    const top = st.boostSpeed;
-    this.drawGauge(this.rightOutFlank, clamp(speed / top, 0, 1), 2.6, INK, 0.95);
-    const dry = !!me.boostLock || me.energy < 0.04;
-    this.drawGauge(this.rightFlank, me.energy, 5.5, dry ? DANGER : INK, me.boosting ? 1 : 0.8);
-    // The notch is the speed the throttle asks for.
-    const want = (st.minSpeed + (st.maxSpeed - st.minSpeed) * me.throttle) / top;
-    this.notch(this.rightOutFlank, want, 1);
+      writeFlank(this.leftFlank, rx, ry, r, -1);
+      writeFlank(this.leftOutFlank, rx, ry, r + 10 * u, -1);
+      writeFlank(this.rightFlank, rx, ry, r, 1);
+      writeFlank(this.rightOutFlank, rx, ry, r + 10 * u, 1);
 
-    const pad = 11 * u;
-    const hullInt = Math.ceil(me.hull);
-    if (hullInt !== this.lastHull) {
-      this.lastHull = hullInt;
-      this.lastHullStr = String(hullInt);
-    }
-    const shieldInt = Math.ceil(me.shield);
-    if (shieldInt !== this.lastShield) {
-      this.lastShield = shieldInt;
-      this.lastShieldStr = String(shieldInt);
-    }
-    const speedInt = Math.round(speed);
-    if (speedInt !== this.lastSpeed) {
-      this.lastSpeed = speedInt;
-      this.lastSpeedStr = String(speedInt);
-    }
+      this.drawGauge(rp, this.leftFlank, hull, 5.5, low ? DANGER : INK, pulse, this.ghost.hull);
+      this.drawGauge(rp, this.leftOutFlank, shield, 2.6, INK, 0.95, this.ghost.shield);
 
-    const footX = this.leftOutFlank[0]!;
-    const footY = this.leftOutFlank[1]!;
-    const headX = this.leftOutFlank[6]!;
-    const headY = this.leftOutFlank[7]!;
-    pen.text(this.lastHullStr, footX - pad, footY + 17 * u, 21, low ? DANGER : INK, 'right');
-    pen.text('Hull', footX - pad - pen.width(this.lastHullStr, 21) - 7 * u, footY + 17 * u, 14, INK, 'right', 'text', 0.8);
-    pen.text(this.lastShieldStr, headX - pad, headY - 6 * u, 21, shield <= 0 ? DANGER : INK, 'right');
-    pen.text('Shield', headX - pad - pen.width(this.lastShieldStr, 21) - 7 * u, headY - 6 * u, 14, INK, 'right', 'text', 0.8);
+      const vx = me.vel[0];
+      const vy = me.vel[1];
+      const vz = me.vel[2];
+      const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+      const top = st.boostSpeed;
+      this.drawGauge(rp, this.rightOutFlank, clamp(speed / top, 0, 1), 2.6, INK, 0.95);
+      const dry = !!me.boostLock || me.energy < 0.04;
+      this.drawGauge(rp, this.rightFlank, me.energy, 5.5, dry ? DANGER : INK, me.boosting ? 1 : 0.8);
+      // The notch is the speed the throttle asks for.
+      const want = (st.minSpeed + (st.maxSpeed - st.minSpeed) * me.throttle) / top;
+      this.notch(rp, this.rightOutFlank, rx, want, 1);
 
-    const rfX = this.rightOutFlank[0]!;
-    const rfY = this.rightOutFlank[1]!;
-    const rhX = this.rightOutFlank[6]!;
-    const rhY = this.rightOutFlank[7]!;
-    pen.text(this.lastSpeedStr, rhX + pad, rhY - 6 * u, 21);
-    const sw = pen.width(this.lastSpeedStr, 21);
-    pen.text('m/s', rhX + pad + sw + 7 * u, rhY - 6 * u, 14, INK, 'left', 'text', 0.8);
-    pen.text(dry ? 'Boost empty' : 'Boost', rfX + pad, rfY + 17 * u, 14, dry ? DANGER : INK, 'left', dry ? 'strong' : 'text', dry ? 1 : 0.8);
-
-    this.drawMissiles(me, x, y + r);
-
-    // Danger: hits and homing missiles, on a wider ring, at the side they come from.
-    for (let i = 0; i < this.hits.length; i++) {
-      const hit = this.hits[i]!;
-      const a = 1 - hit.age / HIT_LIFE;
-      const rr = r + 36 * u;
-      const span = 0.13 + 0.12 * hit.weight;
-      pen.c.beginPath();
-      for (let j = 0; j < HIT_K.length; j++) {
-        const ang = hit.angle + HIT_K[j]! * span;
-        const hx = x + Math.cos(ang) * rr;
-        const hy = y + Math.sin(ang) * rr;
-        if (j === 0) pen.c.moveTo(hx, hy);
-        else pen.c.lineTo(hx, hy);
+      const pad = 11 * u;
+      const hullInt = Math.ceil(me.hull);
+      if (hullInt !== this.lastHull) {
+        this.lastHull = hullInt;
+        this.lastHullStr = String(hullInt);
       }
-      pen.line(DANGER, 3 + 7 * hit.weight, a);
+      const shieldInt = Math.ceil(me.shield);
+      if (shieldInt !== this.lastShield) {
+        this.lastShield = shieldInt;
+        this.lastShieldStr = String(shieldInt);
+      }
+      const speedInt = Math.round(speed);
+      if (speedInt !== this.lastSpeed) {
+        this.lastSpeed = speedInt;
+        this.lastSpeedStr = String(speedInt);
+      }
+
+      const footX = this.leftOutFlank[0]!;
+      const footY = this.leftOutFlank[1]!;
+      const headX = this.leftOutFlank[6]!;
+      const headY = this.leftOutFlank[7]!;
+      rp.text(this.lastHullStr, footX - pad, footY + 17 * u, 21, low ? DANGER : INK, 'right');
+      rp.text('Hull', footX - pad - rp.width(this.lastHullStr, 21) - 7 * u, footY + 17 * u, 14, INK, 'right', 'text', 0.8);
+      rp.text(this.lastShieldStr, headX - pad, headY - 6 * u, 21, shield <= 0 ? DANGER : INK, 'right');
+      rp.text('Shield', headX - pad - rp.width(this.lastShieldStr, 21) - 7 * u, headY - 6 * u, 14, INK, 'right', 'text', 0.8);
+
+      const rfX = this.rightOutFlank[0]!;
+      const rfY = this.rightOutFlank[1]!;
+      const rhX = this.rightOutFlank[6]!;
+      const rhY = this.rightOutFlank[7]!;
+      rp.text(this.lastSpeedStr, rhX + pad, rhY - 6 * u, 21);
+      const sw = rp.width(this.lastSpeedStr, 21);
+      rp.text('m/s', rhX + pad + sw + 7 * u, rhY - 6 * u, 14, INK, 'left', 'text', 0.8);
+      rp.text(dry ? 'Boost empty' : 'Boost', rfX + pad, rfY + 17 * u, 14, dry ? DANGER : INK, 'left', dry ? 'strong' : 'text', dry ? 1 : 0.8);
+
+      this.drawMissiles(rp, me, rx, ry + r);
+
+      // Danger: hits on a wider ring, at the side they come from.
+      for (let i = 0; i < this.hits.length; i++) {
+        const hit = this.hits[i]!;
+        const a = 1 - hit.age / HIT_LIFE;
+        const rr = r + 36 * u;
+        const span = 0.13 + 0.12 * hit.weight;
+        rp.c.beginPath();
+        for (let j = 0; j < HIT_K.length; j++) {
+          const ang = hit.angle + HIT_K[j]! * span;
+          const hx = rx + Math.cos(ang) * rr;
+          const hy = ry + Math.sin(ang) * rr;
+          if (j === 0) rp.c.moveTo(hx, hy);
+          else rp.c.lineTo(hx, hy);
+        }
+        rp.line(DANGER, 3 + 7 * hit.weight, a);
+      }
     }
+
+    const g = pen.c;
+    const ix = Math.round(x * this.dpr - this.ringCanvas.width / 2);
+    const iy = Math.round(y * this.dpr - this.ringCanvas.height / 2);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.drawImage(this.ringCanvas, ix, iy);
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+    // Homing missile warnings stay at display rate so world-space diamonds track cleanly.
     let nearest = Infinity;
     for (let i = 0; i < state.projectiles.length; i++) {
       const p = state.projectiles[i]!;
@@ -746,8 +820,7 @@ export class Hud {
     }
   }
 
-  private notch(pts: Float64Array, v: number, alpha: number): void {
-    const { pen } = this;
+  private notch(pen: Pen, pts: Float64Array, centerX: number, v: number, alpha: number): void {
     const at = clamp(v, 0.004, 0.996);
     const l0 = Math.hypot(pts[2]! - pts[0]!, pts[3]! - pts[1]!);
     const l1 = Math.hypot(pts[4]! - pts[2]!, pts[5]! - pts[3]!);
@@ -773,7 +846,7 @@ export class Hud {
     const dy = (y1 - y0) / l;
     const px = x0 + dx * left;
     const py = y0 + dy * left;
-    const out = Math.sign(pts[2]! - this.w / 2);
+    const out = Math.sign(pts[2]! - centerX);
     const nx = Math.abs(dy) * out;
     const ny = -Math.sign(dy || 1) * dx * out;
     const k = 9 * pen.u;
@@ -782,8 +855,7 @@ export class Hud {
   }
 
   /** Leaning strokes, one per missile; the next one fills as it is restocked. Chevrons: evade is ready. */
-  private drawMissiles(me: ShipState, x: number, y: number): void {
-    const { pen } = this;
+  private drawMissiles(pen: Pen, me: ShipState, x: number, y: number): void {
     const { u } = pen;
     const st = SHIP_STATS[me.cls];
     const step = 13 * u;
@@ -889,6 +961,14 @@ export class Hud {
     return Math.hypot(q.x - x, q.y - y);
   }
 
+  private occluded(key: number, from: Vec3, to: Vec3, skipCap = -1): boolean {
+    const cached = this.occCache.get(key);
+    if (cached !== undefined) return cached;
+    const hit = isOccluded(from, to, skipCap);
+    this.occCache.set(key, hit);
+    return hit;
+  }
+
   private drawShips(state: WorldState, me: ShipState | null, target: Target | null): void {
     const { pen } = this;
     const { u } = pen;
@@ -898,7 +978,7 @@ export class Hud {
       const p = this.project(s.pos);
       if (p.behind || !this.inView(p.x, p.y)) continue;
       const d = me ? dist(s.pos, me.pos) : 1500;
-      const blocked = me !== null && isOccluded(me.pos, s.pos);
+      const blocked = me !== null && this.occluded(s.id, me.pos, s.pos);
       const a = clamp(1.15 - d / 5000, 0.4, 1) * (blocked ? 0.28 : 1);
       const top = p.y - Math.min(60 * u, this.spread(s.pos, SHIP_STATS[s.cls].radius, me, p.x, p.y)) - 9 * u;
       if (me && s.team === me.team) {
@@ -930,7 +1010,7 @@ export class Hud {
     if (away > 1600) {
       const p = this.project(foe.pos);
       if (!p.behind && this.inView(p.x, p.y, 40 * u)) {
-        const a = isOccluded(me.pos, foe.pos, foe.id) ? 0.35 : 1;
+        const a = this.occluded(foe.id, me.pos, foe.pos, foe.id) ? 0.35 : 1;
         pen.octagon(p.x, p.y, 7 * u);
         pen.line(sideOf(foe.team), 2, a);
         pen.text(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), 'left', 'text', a);
@@ -947,7 +1027,7 @@ export class Hud {
       const p = this.project(pos);
       if (p.behind || !this.inView(p.x, p.y, 20 * u)) continue;
       if (locked && Math.abs(p.x - locked.x) < 200 * u && Math.abs(p.y - locked.y) < 30 * u) continue;
-      const a = isOccluded(me.pos, pos, foe.id) ? 0.35 : 1;
+      const a = this.occluded(g.id, me.pos, pos, foe.id) ? 0.35 : 1;
       pen.octagon(p.x, p.y, 7 * u);
       pen.line(sideOf(foe.team), 2, a);
       if (!quiet) pen.text(foe.shielded ? `Generator ${metres(dist(pos, me.pos))}` : POINT_NAMES[g.kind], p.x + 13 * u, p.y + 5 * u, 13, sideOf(foe.team), 'left', 'text', a);
@@ -1016,7 +1096,7 @@ export class Hud {
 
     // Dim target bracket when solid map geometry sits between us and the target; hide the lead circle.
     const skipCap = t.sub === 'Flagship' ? (t.id >= 200 ? 200 : t.id >= 100 ? 100 : -1) : -1;
-    const occluded = isOccluded(me.pos, t.pos, skipCap);
+    const occluded = this.occluded(t.id, me.pos, t.pos, skipCap);
     const alpha = occluded ? 0.3 : 1;
 
     // Four cut corners. As the lock builds they grow along the sides until the shape closes.
@@ -1084,7 +1164,7 @@ export class Hud {
     const far = d > LASER.range;
     if (d > LASER.range * 1.3) return;
     if (q.behind) return;
-    if (isOccluded(me.pos, this.vLead, skipCap)) return;
+    if (this.occluded(-10000 - t.id, me.pos, this.vLead, skipCap)) return;
     const on = Math.hypot(q.x - sight[0], q.y - sight[1]) < 15 * u;
     const lr = 7 * u;
     const gap = Math.hypot(q.x - p.x, q.y - p.y);
@@ -1156,55 +1236,63 @@ export class Hud {
       }
       rp.line(INK, 1.2, 0.6);
     }
-    const rPx = this.radarCanvas.width;
+    if (!this.radarFullReady || this.radarAcc >= 1 / 60) {
+      this.radarFullReady = true;
+      this.radarAcc = 0;
+      const fp = this.radarFullPen;
+      const fg = fp.c;
+      const mid = this.radarSize / 2;
+      fg.setTransform(1, 0, 0, 1, 0, 0);
+      fg.clearRect(0, 0, this.radarFullCanvas.width, this.radarFullCanvas.height);
+      fg.drawImage(this.radarCanvas, 0, 0);
+      fg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+
+      const rr = r * 0.94;
+      for (let i = 0; i < state.capitals.length; i++) {
+        const c = state.capitals[i]!;
+        if (!c.alive) continue;
+        toLocalInto(me.pos, me.rot, c.pos, this.vLocal);
+        radarPointInto(this.vLocal, this.radarOut);
+        const px = mid + this.radarOut[0] * rr;
+        const py = mid + this.radarOut[1] * rr;
+        fp.seg(px - 7 * u, py, px + 7 * u, py);
+        fp.line(sideOf(c.team), 4, 0.95);
+      }
+      for (let i = 0; i < state.ships.length; i++) {
+        const s = state.ships[i]!;
+        if (!s.alive || s === me) continue;
+        toLocalInto(me.pos, me.rot, s.pos, this.vLocal);
+        radarPointInto(this.vLocal, this.radarOut);
+        const px = mid + this.radarOut[0] * rr;
+        const py = mid + this.radarOut[1] * rr;
+        const lx = this.vLocal[0];
+        const ly = this.vLocal[1];
+        const lz = this.vLocal[2];
+        const d = Math.sqrt(lx * lx + ly * ly + lz * lz);
+        const near = clamp(1 - d / RADAR_RANGE, 0, 1);
+        const k = (1.6 + near * 1.8) * u;
+        fp.fillRect(px - k, py - k, k * 2, k * 2, sideOf(s.team), 0.5 + near * 0.5);
+        if (s.id === target?.id) {
+          fp.octagon(px, py, 7 * u);
+          fp.line(INK, 1.4);
+        }
+      }
+      for (let i = 0; i < state.projectiles.length; i++) {
+        const p = state.projectiles[i]!;
+        if (p.kind !== 'missile' || p.targetId !== me.id) continue;
+        toLocalInto(me.pos, me.rot, p.pos, this.vLocal);
+        radarPointInto(this.vLocal, this.radarOut);
+        fp.diamond(mid + this.radarOut[0] * rr, mid + this.radarOut[1] * rr, 5 * u);
+        fp.fill(DANGER);
+      }
+    }
+    const rPx = this.radarFullCanvas.width;
     const ix = Math.round(x * this.dpr - rPx / 2);
     const iy = Math.round(y * this.dpr - rPx / 2);
     const g = pen.c;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.radarCanvas, ix, iy);
+    g.drawImage(this.radarFullCanvas, ix, iy);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    // Align blips to the snapped center of the cached radar frame.
-    const rx = (ix + rPx / 2) / this.dpr;
-    const ry = (iy + rPx / 2) / this.dpr;
-
-    const rr = r * 0.94;
-    for (let i = 0; i < state.capitals.length; i++) {
-      const c = state.capitals[i]!;
-      if (!c.alive) continue;
-      toLocalInto(me.pos, me.rot, c.pos, this.vLocal);
-      radarPointInto(this.vLocal, this.radarOut);
-      const px = rx + this.radarOut[0] * rr;
-      const py = ry + this.radarOut[1] * rr;
-      pen.seg(px - 7 * u, py, px + 7 * u, py);
-      pen.line(sideOf(c.team), 4, 0.95);
-    }
-    for (let i = 0; i < state.ships.length; i++) {
-      const s = state.ships[i]!;
-      if (!s.alive || s === me) continue;
-      toLocalInto(me.pos, me.rot, s.pos, this.vLocal);
-      radarPointInto(this.vLocal, this.radarOut);
-      const px = rx + this.radarOut[0] * rr;
-      const py = ry + this.radarOut[1] * rr;
-      const lx = this.vLocal[0];
-      const ly = this.vLocal[1];
-      const lz = this.vLocal[2];
-      const d = Math.sqrt(lx * lx + ly * ly + lz * lz);
-      const near = clamp(1 - d / RADAR_RANGE, 0, 1);
-      const k = (1.6 + near * 1.8) * u;
-      pen.fillRect(px - k, py - k, k * 2, k * 2, sideOf(s.team), 0.5 + near * 0.5);
-      if (s.id === target?.id) {
-        pen.octagon(px, py, 7 * u);
-        pen.line(INK, 1.4);
-      }
-    }
-    for (let i = 0; i < state.projectiles.length; i++) {
-      const p = state.projectiles[i]!;
-      if (p.kind !== 'missile' || p.targetId !== me.id) continue;
-      toLocalInto(me.pos, me.rot, p.pos, this.vLocal);
-      radarPointInto(this.vLocal, this.radarOut);
-      pen.diamond(rx + this.radarOut[0] * rr, ry + this.radarOut[1] * rr, 5 * u);
-      pen.fill(DANGER);
-    }
   }
 
   // ---------------------------------------------------------- larger messages

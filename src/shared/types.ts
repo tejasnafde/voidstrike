@@ -373,6 +373,8 @@ export interface GameUI {
   readonly showcase: { cls: ShipClassId; team: Team };
   /** True while the pause menu is open in an offline match: main.ts should not advance the session. */
   readonly paused?: boolean;
+  /** True while any menu or lobby screen covers the viewport (main.ts caps menus to 60 fps). */
+  readonly menuOpen?: boolean;
   /** frame is null while in menus. Call once per rendered frame. */
   update(frame: FrameResult | null, session: GameSession | null, dtSec: number): void;
   dispose(): void;

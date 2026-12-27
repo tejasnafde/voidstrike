@@ -34,6 +34,9 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
   let verdict = 0;
   let boardAge = 1;
   let boardShown = false;
+  let menuCheckAcc = 1;
+  const MENU_CHECK_STEP = 1 / 60;
+  const EMPTY_NAV: MenuNav = { up: false, down: false, left: false, right: false, accept: false, back: false, pause: false, scoreboard: false };
 
   const menus = new Menus(el, deps, {
     resume: () => menus.open(null),
@@ -116,9 +119,26 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     get paused() {
       return playing?.role === 'offline' && last?.state.phase !== 'ended' && menus.current !== null;
     },
+    get menuOpen() {
+      return menus.current !== null;
+    },
     update(frame, session, dt) {
+      if (frame && session) {
+        // While flying in a match at high refresh (120-240 Hz), poll menu/pause/scoreboard input at <= 60 Hz.
+        let nav = EMPTY_NAV;
+        if (menus.current !== null) {
+          nav = deps.input.pollMenu();
+          menuCheckAcc = 0;
+        } else {
+          menuCheckAcc += dt;
+          if (menuCheckAcc >= MENU_CHECK_STEP) {
+            nav = deps.input.pollMenu();
+            menuCheckAcc = 0;
+          }
+        }
+        return inMatch(frame, session, dt, nav);
+      }
       const nav = deps.input.pollMenu();
-      if (frame && session) return inMatch(frame, session, dt, nav);
       if (boardShown) {
         boardShown = false;
         held.classList.remove('show');

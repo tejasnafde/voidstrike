@@ -101,7 +101,7 @@ describe('typeface', () => {
 });
 
 describe('frame pacer', () => {
-  const simulate = (hz: number, cap: 60 | 120 | 0, seconds = 2, jitterMs = 0): number => {
+  const simulate = (hz: number, cap: 0 | 60 | 120 | 144 | 240, seconds = 2, jitterMs = 0): number => {
     const pacer = createFramePacer(cap);
     const step = 1000 / hz;
     let ran = 0;
@@ -113,18 +113,16 @@ describe('frame pacer', () => {
     return ran / seconds;
   };
 
-  it('holds 60 fps without drift on 60, 120, 144, and 180 Hz displays', () => {
+  it('defaults to Display (no cap) and holds 60/120/144/240 without drift', () => {
+    expect(simulate(180, 0, 2, 0)).toBeCloseTo(180, 0);
     expect(simulate(60, 60, 2, 0.5)).toBeCloseTo(60, 0);
     expect(simulate(120, 60, 2, 0.2)).toBeCloseTo(60, 0);
     expect(simulate(144, 60, 2, 0)).toBeCloseTo(60, 0);
     expect(simulate(180, 60, 2, 0.2)).toBeCloseTo(60, 0);
-  });
-
-  it('holds 120 fps on 120, 144, and 180 Hz displays and passes all frames when uncapped', () => {
     expect(simulate(120, 120, 2, 0.4)).toBeCloseTo(120, 0);
-    expect(simulate(144, 120, 2, 0)).toBeCloseTo(120, 0);
     expect(simulate(180, 120, 2, 0.1)).toBeCloseTo(120, 0);
-    expect(simulate(180, 0, 2, 0)).toBeCloseTo(180, 0);
+    expect(simulate(180, 144, 2, 0)).toBeCloseTo(144, 0);
+    expect(simulate(240, 240, 2, 0.1)).toBeCloseTo(240, 0);
   });
 
   it('re-anchors after a long stall without bursting back-to-back frames', () => {
