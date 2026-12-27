@@ -1,0 +1,192 @@
+# CPU, Memory, Netcode, Bundle, and Desktop Shell Performance
+
+This document records the CPU-side optimization pass on Voidstrike (everything in a frame outside WebGL rendering and WebAudio synthesis), measured on 2026-12-27 on the shared 8 GB M1 MacBook Air (macOS, Chromium `/Applications/Chromium.app`, 1440x900, high quality, vsync on).
+
+## 1. Baseline vs After Summary
+
+All browser probes were run with [dev/perf/cpu.mjs](../dev/perf/cpu.mjs) (CDP `Performance`, `Profiler`, and `Tracing` on `v8.gc`) on production builds served locally, and sim/net micro-benchmarks with [dev/perf/sim-net-bench.mjs](../dev/perf/sim-net-bench.mjs).
+
+### Main-Thread Frame Budget (5v5 bots match, 60 fps vsync)
+
+| Metric | Before (load 5.62 / 4.50) | After (load 4.28) | Change |
+|---|---:|---:|---:|
+| Frame JS CPU p50 (180 s match) | 2.80 ms (3.20 ms in 45 s run) | 1.80 ms | -36% (-44%) |
+| Frame JS CPU p95 (180 s match) | 5.80 ms | 3.60 ms | -38% |
+| Frame JS CPU p99 (180 s match) | 9.70 ms | 5.00 ms | -48% |
+| Frame JS CPU mean (180 s match) | 3.23 ms | 1.93 ms | -40% |
+| Frame JS CPU max (180 s match) | 114.1 ms | 50.6 ms | -56% |
+| Slow frames (> 34 ms gap or > 20 ms CPU, 180 s) | 498 | 227 | -54% |
+| Very slow frames (> 50 ms, 180 s) | 115 | 22 | -81% |
+
+### Per-Frame Main-Thread CPU Split (CDP CPU Profile, sourcemapped)
+
+Measured over a busy combat window (250 us sampling interval; `Before` from the 45 s baseline run at load 4.50 with 611 frames, `After` from the 180 s run at load 4.28 with 1,211 frames).
+
+| Subsystem | Before (ms/frame) | After (ms/frame) | Change |
+|---|---:|---:|---:|
+| `render` (Three.js + WebGL, owned by GPU pass) | 1.586 | 1.524 | -3.9% |
+| `ui` (HUD + menus) | 0.539 | 0.296 | -45.1% |
+| `audio` (owned by GPU/audio pass) | 0.209 | 0.163 | -22.0% |
+| `sim` (60 Hz world) | 0.175 | 0.119 | -32.0% |
+| `net` (HostCore / Smoother / InputLatch) | 0.062 | 0.060 | -3.2% |
+| `input` (keyboard / mouse / gamepad / rumble) | 0.037 | 0.042 | ~flat |
+| `gc` (sampled inside active window) | 0.031 | 0.016 | -48.4% |
+| `other` (rAF glue / browser) | 0.093 | 0.072 | -22.6% |
+| `idle` (headroom inside 16.7 ms frame) | 13.746 (83.4%) | 14.739 (86.5%) | +1.0 ms/frame |
+
+### Heap Growth and V8 GC Pauses (180 s bots match)
+
+| Metric | Before (load 5.62) | After (load 4.28) | Change |
+|---|---:|---:|---:|
+| `V8.GC_SCAVENGER` total pause time | 375.99 ms (126 runs, mean 2.98 ms) | 90.32 ms (163 runs, mean 0.55 ms) | -76.0% total, 5.4x shorter per run |
+| `V8.GC_SCAVENGER` max pause | 35.43 ms | 9.36 ms | -73.6% |
+| `V8.GC_MARK_COMPACTOR` major GCs | 4 runs, 90.47 ms total, max 48.65 ms | 1 run, 25.33 ms total, max 25.33 ms | -75% count, -72% time, -48% max |
+| `V8.GC_MC_INCREMENTAL` steps | 110 runs, 49.48 ms total, max 15.75 ms | 7 runs, 3.73 ms total, max 3.12 ms | -93.6% count, -92.5% time |
+| Top-level GC pauses > 4 ms (180 s) | 145 (all GC events; 11 Scavenges > 4 ms in 45 s alone) | 5 (3 Scavenges + 1 MajorGC pair) | major drop |
+| CDP `JSHeapUsedSize` delta (0 s to 180 s) | 18.85 -> 25.11 MB (+6.26 MB, peak 43.82 MB) | 22.35 -> 24.01 MB (+1.66 MB; 105 s to 180 s: 20.82 -> 24.01 MB) | flat steady-state heap |
+| Node offline `HostCore` + `Sim` heap delta (3,600 frames) | 25.65 MB | 8.34 MB | -67.5% |
+
+Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Scavenges of 5.8 to 9.4 ms and one MajorGC at 105 s) are driven by remaining allocations outside our folders (primarily `src/render`, `three.js`, and `src/audio`, plus `renderer.project()` allocating a new `{ x, y, behind }` object roughly 15 times per frame) and V8 promoting startup warm-up objects. See Section 7 for handoff items for the GPU/audio pass.
+
+### Disagreements and Notes vs `docs/PERFORMANCE.md`
+
+1. **JS heap numbers**: `docs/PERFORMANCE.md` reports 180 to 216 MB (`performance.memory.usedJSHeapSize`, which includes renderer buffers and startup warm-up objects). Our baseline `performance.memory.usedJSHeapSize` matched that range (165 to 208 MB during combat, 240.6 MB right after warm-up). CDP `Performance.getMetrics` `JSHeapUsedSize` reports the main isolate live JS heap after compaction (18.8 to 49.4 MB), which is why both are tracked separately.
+2. **Longest frame and slow frames**: `docs/PERFORMANCE.md` reported zero frames over 34 ms in a 52 s match at load 3.4. On this shared 8 GB Mac at load 4.3 to 5.6 over a 180 s match, external OS scheduling and background agents still caused isolated 100 to 313 ms `gap` frames with only 3 to 8 ms of JS `cpu` time (matching the caveat in `PERFORMANCE.md` about OS pauses). Looking at JS `cpu` time directly isolates our code from OS scheduling jitter: max JS `cpu` fell from 114.1 ms to 50.6 ms and p99 JS `cpu` fell from 9.7 ms to 5.0 ms.
+3. **First paint and `match ready` under load**: `PERFORMANCE.md` reported 240 ms FCP and 5.3 s `match ready` at load 2 to 3.4. On our baseline minified build at load 4.87, FCP was 472 ms and `match ready` was 11.3 s; after bundle splitting, FCP dropped to 216 ms and `match ready` to 7.3 s even at load 11.29.
+
+## 2. Goal 2: HUD and Menus (`src/ui`)
+
+### What Changed
+- **`src/ui/hud/pen.ts`**: Removed unconditional `c.measureText(s).width` inside `pen.text()` (previously called ~30 times/frame even though only one caller used the width). Cached formatted `c.font` strings, Canvas 2D state (`font`, `textAlign`, `strokeStyle`, `fillStyle`, `lineWidth`, `globalAlpha`), and a bounded `measureText` width cache cleared on resize and custom font load. Added zero-allocation path primitives (`seg`, `addSeg`, `poly3`, `diamond`, `octagon`, `partFlat`).
+- **`src/ui/hud/math.ts`**: Added zero-allocation `*Into` helpers (`rotateInto`, `toLocalInto`, `radarPointInto`, `leadPointInto`) while keeping existing exports unchanged for `src/ui/ui.test.ts`.
+- **`src/ui/hud/index.ts`**:
+  - Added offscreen `<canvas>` caching for the top match/flagship bar (redrawn only when clock second, score, phase, team, or capital/hardpoint state changes, compared via primitive fields with zero allocations) and for the static radar frame (redrawn only on resize).
+  - Replaced per-frame array/object/closure allocations with reusable scratch `Vec3`s, `Float64Array` flank/octagon buffers, in-place compaction of `feed` and `hits`, cached numeric strings (`clock`, `score`, `hull`, `shield`, `speed`, `ping`), and batched identical strokes (sight arms, hit/kill flash ticks, missile pips, evade chevrons, radar ticks, lock brackets).
+  - Tracked a `dirty` flag so `clear()` is a no-op while menus cover the HUD.
+- **`src/ui/index.ts`, `src/ui/menus.ts`, `src/ui/style.ts`**:
+  - Guarded `held.classList.toggle('show', board)` behind a `boardShown` flag so the scoreboard DOM node is never touched on steady flight or menu frames.
+  - Added `contain: strict` on `#vs canvas.hud` and `contain: layout style` on `#vs .screen`.
+  - Hid `#vs.closed .plate` with `visibility: hidden` after its 0.42 s slide-out transition finishes (`transition: transform .42s var(--go), visibility 0s linear .42s`), removing the 200 rem clipped menu plate from compositor coverage over the WebGL canvas during matches without changing the transition.
+  - Hoisted direction array out of `Menus.update`.
+
+### Measurement
+- `ui` CPU time per frame: **0.539 ms -> 0.296 ms (-45.1%)**. `measureText` dropped completely out of the top-20 self-time functions.
+- DOM `RecalcStyleCount` delta over 180 s match: **26 -> 18** (0 during steady-state combat); `LayoutCount` delta: **1** (0 during combat).
+- Visual verification: before and after screenshots of the title menu and active combat HUD were inspected side-by-side and are visually identical.
+
+## 3. Goal 3: Allocations and Garbage (`src/sim`, `src/net`, `src/input`, `src/ui`, `src/main.ts`)
+
+### What Changed
+- **`src/sim/index.ts`, `src/sim/bots.ts`, `src/sim/combat.ts`**:
+  - Preallocated two ping-pong `InputCmd` slots per ship plus a reusable `stepCmds` array so `sim.step()` allocates zero command objects per tick while `stepFlight`/`stepWeapons` still see the prior tick's `lastInput` untouched.
+  - Hoisted scratch vectors (`colN`, `colBack`, `ZERO_VEC`, `launchAxis`, `breakOutVec`, `aimErr`) and `PROBE_RINGS` out of hot per-tick loops.
+  - Replaced `state.capitals.map(...)`, `ROUTES.forEach(...)`, `COVER.forEach(...)`, `state.capitals.find(...)`, and per-call closures with simple `for` loops in identical evaluation order.
+- **`src/net/view.ts`**:
+  - Pooled `Smoother` ship/projectile capture slots (`shipPrev`, `shotPrev` with free list) and pooled output `WorldState`/`ShipState`/`ProjectileState` structures written in place by `world()`, eliminating hundreds of object and tuple allocations per rendered frame.
+  - Replaced `InputLatch.tapped` object reallocation per tick with four primitive fields.
+- **`src/input/index.ts`, `src/input/mapping.ts`, `src/input/pads.ts`, `src/input/rumble.ts`**:
+  - Fast-pathed `readPads()` when no gamepads are connected (zero `filter`, `Map`, `map`, or `IDLE_PAD` clone allocations per frame).
+  - Eliminated per-frame closures and temporary stick tuples in `poll()`, `pollMenu()`, `padActive()`, and `rumbleFor()`.
+
+### Determinism Verification
+- Added `fixed-seed 3600-tick bots match (fleet / dogfight) stays bit-identical to baseline hash` to [tests/sim/match.test.ts](../tests/sim/match.test.ts), hashing both the final `WorldState` snapshot and every `SimEvent` emitted across all 3,600 ticks against SHA-256 digests recorded from unmodified code:
+  - `fleet` state: `ef2ddea19a3d62779e2b21d5e908524fb707a9497a8c7c66aff5e169832133e4`
+  - `fleet` events: `d01c6887d01f030d2ecc665eecf997ffa077e9fac1c3f5c4ba4d2b3e0a46c7c1`
+  - `dogfight` state: `44e2e8b1fc7edfa62ec6e75bc743b376fb19eb2f36729fa1656bfa2b41f33bd4`
+  - `dogfight` events: `0235bcf39ec05439265bf73c421f7bc12bff7c86e7aa72f5ef3264d0a68b3c68`
+- Both hash tests pass, and `sim` CPU in combat dropped from **0.175 ms -> 0.119 ms/frame (-32.0%)**.
+- Node micro-benchmark (`sim-net-bench.mjs`, 3,600 ticks/frames):
+  - `SIM dogfight` heap delta: **12.89 MB -> 6.29 MB (-51.2%)**
+  - `SIM fleet` heap delta: **14.95 MB -> 11.59 MB (-22.5%)**
+  - `HOST_OFFLINE` (sim + smoother) heap delta: **25.65 MB -> 8.34 MB (-67.5%)**
+
+## 4. Goal 4: Main Loop and Netcode (`src/main.ts`, `src/net`)
+
+### What Changed
+- **`src/main.ts`**:
+  - Capped frame `dt` to `4 / 60` s (66.7 ms, max 4 sim ticks per frame) so a long stall cannot trigger a sim catch-up spiral.
+  - Reused a single `pausedFrame` object and `EMPTY_EVENTS` array instead of allocating `{ state, events: [] }` every paused frame.
+  - Skipped `renderer.renderMenu`, `renderer.renderMatch`, and `ui.update` while `document.hidden` is true, while keeping `session.update()` running for active online matches.
+- **`src/net/host.ts` & `src/net/session.ts`**:
+  - Defaulted `HostCore.advance()` catch-up cap to `4 * TICK_DT` (keeping `0.25` s for `runHidden()` so hidden multiplayer hosts never drop ticks).
+  - Reused `given` Map and swapped two preallocated local event arrays (`localA`/`localB`) in `frame()`.
+  - Skipped `sim.snapshot()` and `SnapshotEncoder` creation in offline solo matches (lazy-initialized only on `addClient`).
+- **`src/net/wire.ts`, `src/net/snapshot.ts`, `src/net/events.ts`, `src/net/protocol.ts`, `src/net/client.ts`**:
+  - Reused `Writer` instances in `SnapshotEncoder` and `packet()`; hoisted `TextEncoder`/`TextDecoder` singletons; replaced `asSent()` 2 KB `Writer`/`Reader` round-trip with direct fixed-point math; replaced `ROT.read()` `unshift`/`splice` with direct index writes; used bit shifts in `Writer.uint`/`Reader.uint` and bitwise masks in `writeShip`/`readShip`/`writeCapital`/`readCapital`.
+  - Replaced `HOT.findIndex()` in `writeEvents` with a prebuilt `Map` lookup; reused `predInput` Map and mutated `errPos` in place in `ClientCore`.
+  - Compacted ship snapshots using spare flag bits in the ship header byte without changing protocol semantics:
+    - Omit `hullMax`/`shieldMax` when unchanged from the match template (-6 B/ship).
+    - Encode fighter `hull`/`shield` in 2-byte `SHIP_POINTS` (0..655.35 in hundredths, -2 B/ship).
+    - Encode `energy`/`heat` in 1-byte `UNIT8` (<= 0.002 step, -2 B/ship).
+    - Omit `lockTargetId`/`lockProgress` when unlocked (-2 B/unlocked ship) and omit live-only fields when `!alive` (-18 B/dead ship).
+
+### Measurement (`dev/perf/sim-net-bench.mjs`, 200 snapshots in busy 5v5 combat)
+
+| Case | Metric | Before | After | Change |
+|---|---|---:|---:|---:|
+| 10 bots | Mean / Max size | 817.5 B / 957 B (16.35 kB/s) | 690.5 B / 837 B (13.81 kB/s) | -15.5% mean |
+| 10 humans (`lastInput`) | Mean / Max size | 927.5 B / 1,067 B (18.55 kB/s) | 800.5 B / 947 B (16.01 kB/s) | -13.7% mean |
+| 10 humans | `observe` p50 | 0.0018 ms | 0.0014 ms | -22% |
+| 10 humans | `decode` p50 | 0.0303 ms | 0.0218 ms | -28% |
+
+All net tests (`tests/net/codec.test.ts`, `tests/net/lobby.test.ts`, `tests/net/session.test.ts`) pass unchanged.
+
+## 5. Goal 5: Bundle Splitting and Start-up (`src/main.ts`, `vite.config.ts`)
+
+### What Changed
+- **`src/main.ts`**: Mounts `createInput` and `createUI` immediately using lightweight lazy proxies for `net` and `audio`, then starts dynamic `import('./render')`, `import('./render/ships')`, and `import('./audio')` right after the title UI mounts, and prefetches `import('./net')` (which pulls in `src/sim`) on idle (`requestIdleCallback` / 400 ms fallback) or immediately if the user clicks Launch/Host/Join first.
+- **`vite.config.ts`**: Configured `manualChunks` to separate `render` (tree-shaken `three` + `src/render`), `audio`, and `match` (`src/sim` + `src/net`) from the entry chunk, and filtered `modulePreload.resolveDependencies` so `index.html` does not preload deferred chunks ahead of `index.js`.
+
+### Measurement (Minified Production Build)
+
+| Chunk / Metric | Before (load 4.87) | After (load 11.29) | Change |
+|---|---:|---:|---:|
+| Entry `index.js` minified / gzip | 1,025.05 kB / 304.64 kB | 93.29 kB / 34.77 kB | -90.9% / -88.6% |
+| Deferred chunks (`render`, `match`, `audio`) | bundled in entry | 804.94 kB / 84.66 kB / 58.29 kB | loaded async/on-demand |
+| First Contentful Paint (FCP) | 472 ms | 216 ms | -54.2% |
+| Menu interactive (`#ui .screen.show button.act`) | 342 ms | 145 ms | -57.6% |
+| Wall-clock time to menu visible | 1,676 ms | 516 ms | -69.2% |
+| First 3D menu draw | 435 ms | 334 ms | -23.2% |
+| `match ready` mark | 11,345 ms | 7,308 ms | -35.6% |
+
+Note: `three` is tree-shaken by Vite 8 / Rolldown inside the `render` chunk (`804.94 kB` minified / `224.29 kB` gzip for all of `three` + `src/render`, compared to `2,528 kB` raw source).
+
+## 6. Goal 6: Desktop Shell (`electron/main.mjs`)
+
+### Flag and Setting Audit
+| Setting / Flag | Status | Why |
+|---|---|---|
+| `v8CacheOptions: 'bypassHeatCheck'` (`webPreferences`) | **Added** | Default `'code'` waits until a script loads twice before writing V8 bytecode cache. Combined with `codeCache: true` on `app://`, `'bypassHeatCheck'` generates the bytecode cache on first launch while keeping lazy parsing, speeding up every subsequent launch on both Windows and macOS. |
+| `Cache-Control` in `serve()` | **Added** | Returns `public, max-age=31536000, immutable` for Vite-hashed `/assets/*` files and `no-cache` for `index.html`, letting Chromium retain HTTP and V8 code caches across launches while always picking up new builds. |
+| `disable-pinch` + `setVisualZoomLevelLimits(1, 1)` | **Added** | Prevents accidental laptop trackpad pinch-zoom gestures from spawning compositor zoom layers or stalling pointer input on Windows and macOS laptops. |
+| `autoplay-policy=no-user-gesture-required` | Kept | Required so controller-only players hear menu audio without clicking. |
+| `force_high_performance_gpu` | Kept | Requests the discrete GPU on dual-GPU Windows (Optimus/Hybrid) and Intel MacBook Pro laptops. |
+| `disable-features=CalculateNativeWinOcclusion` | Kept | Prevents Windows native occlusion from stalling a multiplayer host or tripping the resolution governor. |
+| `backgroundThrottling: false` | Kept | Keeps multiplayer host simulation ticking when unfocused. |
+| Vsync / frame-rate limit | Kept ON | Deliberately did NOT pass `--disable-gpu-vsync` or `--disable-frame-rate-limit`: uncapped frames tear, increase GPU input queue latency, and thermally throttle laptops. |
+| ANGLE backend / GPU blocklist | Kept default | Left at Chromium defaults (D3D11 on Windows, Metal on macOS) and did NOT pass `--ignore-gpu-blocklist`: forcing Vulkan/OpenGL or bypassing blocklists crashes older Intel and Windows drivers. |
+
+## 7. What a Windows Tester Should Watch For
+
+1. **Second-launch speedup**: First launch builds V8 bytecode cache and D3D11 shader cache; compare menu startup speed on the second launch (`v8CacheOptions: 'bypassHeatCheck'` + immutable `/assets/` cache headers).
+2. **Dual-GPU laptops (NVIDIA Optimus / AMD Hybrid)**: Press F3 in a match and confirm the discrete GPU is named; if Windows still picks integrated graphics despite `force_high_performance_gpu`, verify under Windows Settings -> System -> Display -> Graphics.
+3. **Alt-Tab and minimized window behavior**: Minimizing in menus or paused solo should drop GPU/CPU usage (`document.hidden` skips rendering); hosting an online match while unfocused must still keep clients ticking smoothly (`backgroundThrottling: false` + `CalculateNativeWinOcclusion` disabled).
+4. **DPR scaling on 125% / 150% Windows display scaling**: Confirm the offscreen-cached top match bar and radar align crisply with the HUD ring and show no clipping or blurriness.
+5. **Rapid Launch click right after opening**: Verify clicking Fly Solo -> Launch immediately works cleanly even if the `match` chunk (`src/sim` + `src/net`) loads on demand.
+
+## 8. What Was Not Checked
+
+- **Packaged Electron app (`app://game/` custom protocol) startup timing and `electron/check.mjs`**: `electron/node_modules` is not installed in this worktree (and `node_modules` is read-only linked), so Electron startup, `v8CacheOptions: 'bypassHeatCheck'` second-launch speedup, and `app://` `Cache-Control` behavior were verified by code inspection only, not executed inside Electron.
+- **Windows and Intel macOS hardware**: All measurements were taken on an Apple silicon M1 Air.
+- **Live multi-peer WebRTC match**: Snapshot size and encode/decode performance were benchmarked in Node (`sim-net-bench.mjs`) and verified via loopback tests (`tests/net/session.test.ts`, `tests/net/codec.test.ts`), not over a live WAN connection.
+
+## 9. Handoff for Integrator and GPU/Audio Agent
+
+- **No breaking contract changes**: `src/shared/` was not modified.
+- **For the GPU/audio agent**:
+  1. `renderer.project(world)` currently allocates a fresh `{ x, y, behind }` object on every call (~15 calls/frame from the HUD). Adding an optional `out` parameter (`project(world: Vec3, out?: { x: number; y: number; behind: boolean })`) would eliminate another ~900 short-lived objects/second.
+  2. The remaining 5 GC pauses > 4 ms over 180 s come from `src/render` / `three.js` / `src/audio` allocations and warm-up objects.
+  3. `src/main.ts` now loads `./render` and `./render/ships` dynamically via `import()`. Keep `createRenderer` and `preloadShipModels` exported from those entry points; no changes needed on the render side.
+- **For the integrator**:
+  1. Rebuild desktop packages (`npm run desktop:mac` / `npm run desktop:win`) and run `electron/check.mjs` to verify `app://` `Cache-Control` and `v8CacheOptions: 'bypassHeatCheck'` on a real package.
+  2. Wire protocol version `PROTOCOL` in `src/net/protocol.ts`: ship snapshot wire layout changed (`SHIP_POINTS`, `UNIT8`, template-elided `hullMax`/`shieldMax`, dead/unlocked elision). If any external clients on old builds exist, bump `PROTOCOL` from `1` to `2`.
