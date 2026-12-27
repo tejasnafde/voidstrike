@@ -8,6 +8,10 @@ import path from 'node:path';
 const here = import.meta.dirname;
 const dist = app.isPackaged ? path.join(here, 'dist') : path.join(here, '..', 'dist');
 const ORIGIN = 'app://game';
+// For check.mjs: opens the game's profiling hook, and does not take the focus, so
+// what someone types elsewhere cannot land in the run.
+const checking = app.commandLine.hasSwitch('check');
+if (checking && process.platform === 'darwin') app.setActivationPolicy('accessory');
 
 // Sound must start for a player who only holds a controller.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -169,9 +173,8 @@ function createWindow() {
     win = null;
   });
 
-  win.once('ready-to-show', () => win?.show());
-  // --perf opens the game's profiling hook, which check.mjs reads.
-  void win.loadURL(`${ORIGIN}/index.html${app.commandLine.hasSwitch('perf') ? '?perf' : ''}`);
+  win.once('ready-to-show', () => (checking ? win?.showInactive() : win?.show()));
+  void win.loadURL(`${ORIGIN}/index.html${checking ? '?perf' : ''}`);
 }
 
 // Windows needs no menu, and its shortcuts (Ctrl+W, Ctrl+R, Alt) would hit players.

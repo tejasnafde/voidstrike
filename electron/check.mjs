@@ -18,7 +18,7 @@ function report(name, ok, detail = '') {
 }
 
 // Muted at the output only: the page still renders sound, and the shell can still tell.
-const app = await _electron.launch({ executablePath: exe, args: ['--perf', '--mute-audio', `--user-data-dir=${profile}`], timeout: 60_000 });
+const app = await _electron.launch({ executablePath: exe, args: ['--check', '--mute-audio', `--user-data-dir=${profile}`], timeout: 60_000 });
 const child = app.process();
 const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
 try {
@@ -122,6 +122,12 @@ try {
   const real = Object.keys(match.names);
   report('real models in the scene', real.some((n) => /interceptor|fighter|bomber/.test(n)) && real.filter((n) => n.endsWith('capital')).length === 2, JSON.stringify(match.names));
 
+  // Pointer lock and full screen need the real focus: taken only for these few seconds.
+  await app.evaluate(({ app: a, BrowserWindow }) => {
+    a.focus({ steal: true });
+    BrowserWindow.getAllWindows()[0].focus();
+  });
+  await wait(500);
   await page.mouse.click(400, 300);
   await wait(500);
   const locked = await page.evaluate(() => document.pointerLockElement?.id ?? null);
