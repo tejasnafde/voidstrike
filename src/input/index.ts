@@ -4,7 +4,7 @@ import { bindingLabels, type BindingLabels } from './labels';
 import {
   approach, hysteresis, NavRepeat, pitchFrom, PressLatch, shapeAxis, shapeMouseInto, shapeStickInto, stepMouseStickInto, stepThrottle, TUNING,
 } from './mapping';
-import { choosePad, IDLE_PAD, padActive, padFamily, padName, readPad, type PadFamily, type PadState } from './pads';
+import { choosePad, IDLE_PAD, padActive, padFamily, padName, readPad, type PadCandidate, type PadFamily, type PadState } from './pads';
 
 export { bindingLabels, type BindingLabels, type FlightAction } from './labels';
 export { rumbleFor, type Rumble } from './rumble';
@@ -142,14 +142,17 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     }
   }
 
-  const padEntries: { index: number; active: boolean }[] = [];
+  const padEntries: PadCandidate[] = [];
   const connectedPads: Gamepad[] = [];
   const padStates = new Map<number, PadState>();
   let lastPadPoll = -Infinity;
+  let lastConnectedCount = 0;
+  let padSetChanged = true;
+  let lastPadLog = '';
   // When no pad is connected, poll navigator.getGamepads at most 60 Hz (waking immediately on connect).
   const NO_PAD_POLL_DT = 1 / 60 - 1e-4;
-  listen(env.window, 'gamepadconnected', () => { lastPadPoll = -Infinity; });
-  listen(env.window, 'gamepaddisconnected', () => { lastPadPoll = -Infinity; });
+  listen(env.window, 'gamepadconnected', () => { lastPadPoll = -Infinity; padSetChanged = true; });
+  listen(env.window, 'gamepaddisconnected', () => { lastPadPoll = -Infinity; padSetChanged = true; });
 
   // The standard buttons rise into latches here, so poll and pollMenu both see every press.
   function readPads(now: number): void {
@@ -169,6 +172,9 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       padIndex = null;
       pad = null;
       padState = IDLE_PAD;
+      lastConnectedCount = 0;
+      lastPadLog = '';
+      padSetChanged = true;
       if (device === 'gamepad') {
         device = 'keyboard';
         // The pad died mid-fight: ask for the pause menu, as consoles do.
@@ -183,7 +189,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       const p = connectedPads[i]!;
       const st = readPad(p);
       padStates.set(p.index, st);
-      padEntries.push({ index: p.index, active: padActive(st) });
+      padEntries.push({ index: p.index, active: padActive(st), standard: p.mapping === 'standard' });
     }
     const next = choosePad(padIndex, padEntries);
     const switched = next !== padIndex;
@@ -193,6 +199,25 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       if (connectedPads[i]!.index === next) {
         pad = connectedPads[i]!;
         break;
+      }
+    }
+    if (switched || connectedPads.length !== lastConnectedCount || padSetChanged) {
+      lastConnectedCount = connectedPads.length;
+      padSetChanged = false;
+      if (pad) {
+        const chosen = `${padName(pad.id)} (${pad.mapping === 'standard' ? 'standard' : 'non-standard'})`;
+        const ignored: string[] = [];
+        for (let i = 0; i < connectedPads.length; i++) {
+          const other = connectedPads[i]!;
+          if (other.index !== pad.index) {
+            ignored.push(`${padName(other.id)} (${other.mapping === 'standard' ? 'standard' : 'non-standard'})`);
+          }
+        }
+        const line = ignored.length > 0 ? `[vs] pad: using ${chosen}, ignoring ${ignored.join(', ')}` : `[vs] pad: using ${chosen}`;
+        if (line !== lastPadLog) {
+          lastPadLog = line;
+          console.info(line);
+        }
       }
     }
     const before = switched ? IDLE_PAD : padState;

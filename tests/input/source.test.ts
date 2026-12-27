@@ -314,3 +314,53 @@ test('gamepad polling stays at <= 60 Hz when idle and at most once per frame whe
   expect(calls).toBe(1);
   input.dispose();
 });
+
+test('prefers virtual standard pad over raw duplicate, never merges inputs, and logs choice once', () => {
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+  try {
+    const rawPad = {
+      ...fakePad(0, '0079-0006-USB Gamepad'),
+      mapping: '',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 12 }, () => ({ pressed: false, touched: false, value: 0 })),
+    };
+    const stdPad = fakePad(1, 'Xbox 360 Controller (XInput STANDARD GAMEPAD)');
+
+    // Start with only the raw pad active so it becomes current.
+    r.pads.push(rawPad as unknown as ReturnType<typeof fakePad>);
+    rawPad.buttons[1] = { pressed: true, touched: true, value: 1 }; // generic raw south = button 1
+    expect(r.poll().boost).toBe(true);
+    expect(info).toHaveBeenCalledWith('[vs] pad: using USB Gamepad (non-standard)');
+
+    // Virtual standard pad appears and both report activity; raw has button 3 (north), standard has button 0 (south/boost) and button 7 (rt/fire).
+    r.pads.push(stdPad);
+    rawPad.buttons[1] = { pressed: false, touched: false, value: 0 };
+    rawPad.buttons[4] = { pressed: true, touched: true, value: 1 }; // raw lb (evade left) -> must NOT merge!
+    stdPad.set(0, true); // standard south (boost)
+    stdPad.set(7, true); // standard rt (firePrimary)
+
+    const c = r.poll();
+    expect(c.boost).toBe(true);
+    expect(c.firePrimary).toBe(true);
+    expect(c.evade).toBe(0); // raw lb was ignored, not merged
+    expect(r.input.gamepadName).toBe('Xbox 360 Controller');
+    expect(info).toHaveBeenCalledWith('[vs] pad: using Xbox 360 Controller (standard), ignoring USB Gamepad (non-standard)');
+
+    // Subsequent identical frames must not re-log.
+    const countAfterSwitch = info.mock.calls.length;
+    r.poll();
+    r.poll();
+    expect(info.mock.calls.length).toBe(countAfterSwitch);
+
+    // Unplug standard pad mid-match -> falls back cleanly to raw pad and logs once.
+    r.pads.pop();
+    rawPad.buttons[4] = { pressed: false, touched: false, value: 0 };
+    rawPad.buttons[1] = { pressed: true, touched: true, value: 1 };
+    const fallback = r.poll();
+    expect(fallback.boost).toBe(true);
+    expect(r.input.gamepadName).toBe('USB Gamepad');
+    expect(info).toHaveBeenCalledWith('[vs] pad: using USB Gamepad (non-standard)');
+  } finally {
+    info.mockRestore();
+  }
+});
