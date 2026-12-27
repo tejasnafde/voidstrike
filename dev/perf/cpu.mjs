@@ -210,7 +210,7 @@ try {
   const tMenuVisible = Date.now() - tNav;
   await page.waitForFunction(() => window.__vs, null, { timeout: 30000 });
   const tRendererReady = Date.now() - tNav;
-  await page.waitForFunction(() => performance.getEntriesByName('match ready')[0] || performance.now() > 20000, null, { timeout: 25000 });
+  await page.waitForFunction(() => performance.getEntriesByName('match ready')[0] || performance.now() > 45000, null, { timeout: 50000 });
 
   const startup = await page.evaluate(() => ({
     fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0),
@@ -230,7 +230,12 @@ try {
     await page.screenshot({ path: path.join(shotsDir, 'menu.png') });
   }
 
-  // Enter Fly Solo -> Launch
+  if (matchSec <= 0) {
+    console.log('STARTUP_ONLY_DONE');
+    throw 'startup-only';
+  }
+
+  // Enter Fly Solo -> click Launch directly (immune to item-count wrapping).
   const press = (k) => page.keyboard.press(k, { delay: 80 });
   const heading = () =>
     page.evaluate(() =>
@@ -243,10 +248,13 @@ try {
     await press('Enter');
     await page.waitForTimeout(500);
   }
-  for (let i = 0; i < 6; i++) {
-    await press('ArrowDown');
-    await page.waitForTimeout(120);
-  }
+  const launchBtn = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('#ui .screen.show button.act')].find((e) => e.textContent.trim().toLowerCase() === 'launch');
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  });
+  if (!launchBtn) throw new Error('Launch button not found on Fly Solo screen');
 
   // Start GC tracing before match launch (only v8.gc category so memory stays tiny).
   const gcEvents = [];
@@ -264,9 +272,9 @@ try {
 
   const tLaunchClick = Date.now();
   await page.evaluate(() => window.__startMatchRec());
-  await press('Enter');
+  await page.mouse.click(launchBtn.x, launchBtn.y);
   // Wait for menu to close (match active)
-  await page.waitForFunction(() => document.getElementById('vs')?.classList.contains('closed'), null, { timeout: 10000 });
+  await page.waitForFunction(() => document.getElementById('vs')?.classList.contains('closed'), null, { timeout: 15000 });
   const tMatchStart = Date.now() - tLaunchClick;
   console.log('MATCH_START_MS', tMatchStart);
 
@@ -376,6 +384,8 @@ try {
 
   console.log('SUMMARY\n' + JSON.stringify(out, null, 2));
   if (shotsDir) writeFileSync(path.join(shotsDir, 'report.json'), JSON.stringify(out, null, 2));
+} catch (e) {
+  if (e !== 'startup-only') throw e;
 } finally {
   await browser?.close();
   await new Promise((r) => server.httpServer.close(r));
