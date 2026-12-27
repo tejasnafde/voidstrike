@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { gpuDone, markGpu } from './fullscreen';
+import { gpuBehind, markGpu } from './fullscreen';
 
 // Everything a match draws is made ready while the menu shows, a little each frame.
 // A shader compiles in the background first; then each mesh is drawn once, off screen
@@ -11,8 +11,8 @@ const LAYER = 1;
 const FRAME = 1;
 /** Uploaded bytes that count as one frame's work. */
 const FRAME_BYTES = 6e6;
-/** What asking for one shader counts for: ships of a kind share one, so few requests are really new. */
-const COMPILE = FRAME / 3;
+/** What asking for a shader costs when it is a new one, and when another material asked for it before. */
+const COMPILE = { fresh: FRAME / 2, known: FRAME / 20 };
 
 /** Yields the cost of each step just done, as a share of one frame. */
 export type Steps = Generator<number, void>;
@@ -22,7 +22,7 @@ let doing = '';
 
 /** Runs steps until this frame's share is used up. True once there are none left. */
 export function advance(gl: THREE.WebGLRenderer, steps: Steps): boolean {
-  if (!gpuDone(gl)) return false;
+  if (gpuBehind(gl)) return false;
   let used = 0;
   while (used < FRAME) {
     const start = performance.now();
@@ -65,7 +65,8 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
   for (const root of roots) root.traverse((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Points).isPoints) meshes.push(o as THREE.Mesh); });
 
   let waiting = 0;
-  const compile = (o: THREE.Object3D, clipped: boolean): void => {
+  const compile = (o: THREE.Object3D, clipped: boolean): number => {
+    const known = gl.info.programs!.length;
     const before = gl.getRenderTarget();
     const kids = o.children;
     // The object alone, and as many clipping planes as its material has: compile() counts only global ones.
@@ -78,6 +79,7 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
     gl.setRenderTarget(before);
     gl.clippingPlanes = [];
     o.children = kids;
+    return gl.info.programs!.length > known ? COMPILE.fresh : COMPILE.known;
   };
   const asked = new Set<string>();
   for (const m of meshes) {
@@ -86,8 +88,7 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
     const key = `${material.uuid} ${instanced}`;
     if (!asked.has(key)) {
       asked.add(key);
-      compile(m, isClipped(material));
-      yield COMPILE;
+      yield compile(m, isClipped(material));
     }
     const depth = m.castShadow && gl.shadowMap.enabled ? m.customDepthMaterial : undefined;
     if (depth && !asked.has(depth.uuid)) {
@@ -95,9 +96,9 @@ export function* warmScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, roots: r
       const { fog } = scene;
       // Shadow maps are drawn without a scene, so without its fog.
       scene.fog = null;
-      compile(instanced ? new THREE.InstancedMesh(m.geometry, depth, 1) : new THREE.Mesh(m.geometry, depth), isClipped(material));
+      const cost = compile(instanced ? new THREE.InstancedMesh(m.geometry, depth, 1) : new THREE.Mesh(m.geometry, depth), isClipped(material));
       scene.fog = fog;
-      yield COMPILE;
+      yield cost;
     }
   }
   while (waiting > 0) yield FRAME;

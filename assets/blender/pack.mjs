@@ -10,7 +10,7 @@ import { encodeToKTX2 } from 'ktx2-encoder';
 import { MeshoptEncoder as meshopt } from 'meshoptimizer/encoder';
 import sharp from 'sharp';
 
-/** Bits per corner coordinate, texture coordinate and normal. 15 bits is 0.8 mm on a fighter and 3 cm on a carrier. */
+/** Bits per corner coordinate, texture coordinate and normal. 15 bits is a grid of 1 mm on a fighter and 3 cm on a carrier. */
 const GRID = { POSITION: 15, TEXCOORD_0: 15, NORMAL: 10 };
 /** ETC1S for all: a quarter of the size of UASTC, and half the GPU memory. Quality runs to 255. */
 const PICTURES = {

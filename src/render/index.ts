@@ -53,6 +53,18 @@ function timed<T>(name: string, run: () => T): T {
   return out;
 }
 
+/** Runs two builders side by side, a step of each per frame. */
+function* together<A, B>(a: Generator<void, A>, b: Generator<void, B>): Generator<void, [A, B]> {
+  let x = a.next();
+  let y = b.next();
+  while (!x.done || !y.done) {
+    yield;
+    if (!x.done) x = a.next();
+    if (!y.done) y = b.next();
+  }
+  return [x.value as A, y.value as B];
+}
+
 interface Shock { x: number; y: number; z: number; radius: number; life: number; age: number; strength: number }
 
 /** Everything that depends on the quality tier; rebuilt when it changes. */
@@ -143,9 +155,8 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     const plating = timed('plating', () => createPlating());
     yield;
     const noise = timed('noise', () => bakeNoise(gl));
-    const moon = yield* createMoon(gl, q);
-    yield;
-    const station = yield* createStation(plating);
+    // The moon keeps the GPU busy, the station this thread.
+    const [moon, station] = yield* together(createMoon(gl, q), createStation(plating));
     yield;
     const asteroids = yield* createAsteroids(moon.detail, q);
     yield;
@@ -223,6 +234,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     while (hurried && !step.done) step = building.next();
     if (!step.done) return null;
     building = null;
+    performance.mark('world built');
     return (world = step.value);
   }
 

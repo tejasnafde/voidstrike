@@ -41,39 +41,55 @@ export function blit(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, ta
 }
 
 let fence: WebGLSync | null = null;
+let fencedAt = 0;
+/** Browsers refresh a fence only when the page has a spare moment, which a busy one may never have. */
+const PATIENCE_MS = 50;
 
-/** Notes the work sent so far; gpuDone() tells when the GPU has finished it. */
+/** Notes the work sent so far, unless older work is still being waited for; gpuDone() tells when the GPU has finished it. */
 export function markGpu(gl: THREE.WebGLRenderer): void {
+  if (fence) return;
   const c = gl.getContext() as WebGL2RenderingContext;
-  if (fence) c.deleteSync(fence);
   fence = c.fenceSync(c.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  fencedAt = performance.now();
   c.flush();
 }
 
-/** Work that piles up unseen on the GPU is paid for at once by the next call that needs an answer. */
+/**
+ * Work that piles up unseen on the GPU is paid for at once by the next call that needs an answer,
+ * so loading asks this before it sends more. Also true when the answer takes too long to come.
+ */
 export function gpuDone(gl: THREE.WebGLRenderer): boolean {
   if (!fence) return true;
   const c = gl.getContext() as WebGL2RenderingContext;
-  if (!c.isContextLost() && c.getSyncParameter(fence, c.SYNC_STATUS) !== c.SIGNALED) return false;
+  if (performance.now() - fencedAt < PATIENCE_MS && !c.isContextLost() && c.getSyncParameter(fence, c.SYNC_STATUS) !== c.SIGNALED) return false;
   c.deleteSync(fence);
   fence = null;
   return true;
 }
 
-/** Pixels baked in one step: follows how long the GPU takes, so any of them keeps the menu moving. */
-let share = 1 << 16;
+/** True while the GPU has fallen behind what was sent: a frame or two late is normal. */
+export const gpuBehind = (gl: THREE.WebGLRenderer): boolean => !gpuDone(gl) && performance.now() - fencedAt > 25;
 
-/** Waits for the strip just sent. */
-function* settled(gl: THREE.WebGLRenderer): Generator<void, void> {
+/** Pixels baked in one step: follows how long the GPU takes, so any of them keeps the menu moving. */
+let share = 1 << 18;
+/** Milliseconds a strip may take before the next ones wait for it. */
+const LATE_MS = 40;
+
+/** One frame between strips, more once the GPU falls behind. */
+function* pause(gl: THREE.WebGLRenderer): Generator<void, void> {
   markGpu(gl);
-  for (let frames = 1; ; frames++) {
+  for (;;) {
     const before = performance.now();
     yield;
+    const now = performance.now();
     // Called again at once: someone would not wait, and nothing finishes within one task.
-    if (performance.now() - before < 1) return;
-    if (!gpuDone(gl)) continue;
-    share = frames > 1 ? Math.max(1 << 14, share / 2) : Math.min(1 << 20, share * 1.25);
-    return;
+    if (now - before < 1) return;
+    const late = now - fencedAt > LATE_MS;
+    if (gpuDone(gl)) {
+      share = late ? Math.max(1 << 16, share / 2) : Math.min(1 << 21, share * 1.4);
+      return;
+    }
+    if (!late) return;
   }
 }
 
@@ -96,7 +112,7 @@ export function* bake(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, t
       texture.generateMipmaps = mips && f === faces - 1 && y >= height;
       blit(gl, material, target, f);
       gl.setRenderTarget(null);
-      yield* settled(gl);
+      yield* pause(gl);
     }
   }
   texture.generateMipmaps = mips;

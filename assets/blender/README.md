@@ -9,6 +9,7 @@ output. The game builds without Blender.
   another model build or screenshot run is going. `run.sh` runs Blender on two
   threads at background priority and kills it above 1500 MB or after 8 minutes
   without a finished bake. Iterate at 1024 px (the default)
+- `run.sh` ends by packing the model (see below), so Node and `npm install` are needed too.
 - Look at them: `npx vite`, then `/dev/models.html`. Screenshots: `shoot.mjs`.
 
 ## How a fighter is made
@@ -34,3 +35,14 @@ Fighters ship 1024 px maps: side by side with 2048 they differ only in a cockpit
 Capital ships use no bake: `helios_capital.py` and `umbra_capital.py` paint two tiling sheets
 (`vslib/sheets.py`) and `vslib/capital.py` stops the build if anything enters the clear hangar
 or the overall size leaves `CAPITAL_SIZE`. `shoot-game.mjs` takes screenshots of the real game.
+
+## Packing
+Blender writes a large plain file to the temp folder (`voidstrike-raw`). `pack.mjs` turns it into
+the one in `public/models`: meshopt for the geometry, KTX2 (ETC1S) for the pictures, which stay
+compressed on the GPU. `run.sh` does this by itself. To repeat only this step:
+`node assets/blender/pack.mjs $TMPDIR/voidstrike-raw public/models helios-fighter`.
+- Never edit or commit an unpacked `.glb`; `src/render/ships/packed.test.ts` checks.
+- Corners are rounded to a grid of 1 mm on a fighter and 3 cm on a carrier, and still
+  load as floats in metres, because the hull shaders read them so.
+- A new picture kind needs a rule in `PICTURES`. ETC1S blurs hard colour edges a little within
+  4 x 4 pixels: visible with the camera at arm's length, not in play.
