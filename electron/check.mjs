@@ -36,23 +36,31 @@ try {
   // Playwright's evaluate counts as a user gesture, so the page itself notes the
   // state of its sound before the first evaluate after this reload.
   await page.addInitScript(() => {
-    const Real = window.AudioContext;
-    window.AudioContext = class extends Real {
-      constructor(...args) {
-        super(...args);
-        window.__ctx = this;
+    // Listens in on whatever the game sends to the speakers.
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (target, ...rest) {
+      if (target instanceof AudioDestinationNode && !window.__tap) {
+        window.__tap = new AnalyserNode(target.context, { fftSize: 32768 });
+        connect.call(this, window.__tap);
       }
+      return connect.call(this, target, ...rest);
     };
+    let peak = 0;
+    setInterval(() => {
+      if (!window.__tap) return;
+      const wave = new Float32Array(window.__tap.fftSize);
+      window.__tap.getFloatTimeDomainData(wave);
+      peak = wave.reduce((m, v) => Math.max(m, Math.abs(v)), peak);
+    }, 500);
     setTimeout(() => {
-      window.__sound = { state: window.__ctx?.state ?? 'none', gesture: navigator.userActivation.hasBeenActive };
-    }, 6000);
+      window.__sound = { state: window.__tap?.context.state ?? 'none', gesture: navigator.userActivation.hasBeenActive, peak: Number(peak.toFixed(3)) };
+    }, 12000);
   });
   await page.reload();
-  await new Promise((resolve) => setTimeout(resolve, 7000));
-  const audible = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isCurrentlyAudible());
+  await new Promise((resolve) => setTimeout(resolve, 13_000));
   const sound = await page.evaluate(() => window.__sound);
   report('audio running without a gesture', sound?.state === 'running' && !sound.gesture, JSON.stringify(sound));
-  report('menu music audible', audible);
+  report('menu music reaches the output', sound?.peak > 0.01, `peak ${sound?.peak}`);
 
   await page.waitForFunction(() => performance.getEntriesByName('match ready')[0], null, { timeout: 90_000 });
   const heading = () =>
@@ -64,6 +72,7 @@ try {
     );
   const press = (key) => page.keyboard.press(key, { delay: 90 });
   const wait = (ms) => page.waitForTimeout(ms);
+  await wait(3000);
   report('menu renders', (await heading()).includes('Voidstrike'), await heading());
   await page.screenshot({ path: path.join(shots, 'menu.png') });
 
@@ -81,7 +90,7 @@ try {
     r.renderMatch = (frame, id, dt) => {
       const s = window.__seen;
       const now = performance.now();
-      s.first ??= { at: now, left: frame.state.timeLeft };
+      if (frame.state.phase === 'battle') s.first ??= { at: now, left: frame.state.timeLeft };
       if (last) s.worst = Math.max(s.worst, now - last);
       last = now;
       s.frames++;
@@ -96,7 +105,7 @@ try {
   await page.mouse.click(launch.x, launch.y);
   await wait(8000);
   await page.screenshot({ path: path.join(shots, 'match-early.png') });
-  await wait(24_000);
+  await wait(30_000);
   await page.screenshot({ path: path.join(shots, 'match.png') });
   const match = await page.evaluate(() => {
     const s = window.__seen;
@@ -124,8 +133,10 @@ try {
 
   // Pointer lock and full screen need the real focus: taken only for these few seconds.
   await app.evaluate(({ app: a, BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    w.setFocusable(true);
     a.focus({ steal: true });
-    BrowserWindow.getAllWindows()[0].focus();
+    w.focus();
   });
   await wait(500);
   await page.mouse.click(400, 300);

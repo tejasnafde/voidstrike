@@ -8,8 +8,8 @@ import path from 'node:path';
 const here = import.meta.dirname;
 const dist = app.isPackaged ? path.join(here, 'dist') : path.join(here, '..', 'dist');
 const ORIGIN = 'app://game';
-// For check.mjs: opens the game's profiling hook, and does not take the focus, so
-// what someone types elsewhere cannot land in the run.
+// For check.mjs: opens the game's profiling hook, and keeps the window out of reach
+// of the real mouse and keyboard, so nobody at the computer can join the run.
 const checking = app.commandLine.hasSwitch('check');
 if (checking && process.platform === 'darwin') app.setActivationPolicy('accessory');
 
@@ -121,7 +121,8 @@ function createWindow() {
     useContentSize: true,
     show: false,
     backgroundColor: '#000000',
-    title: 'Voidstrike',
+    title: checking ? 'Voidstrike: automatic check, closes by itself' : 'Voidstrike',
+    focusable: !checking,
     webPreferences: {
       preload: path.join(here, 'preload.cjs'),
       contextIsolation: true,
@@ -142,6 +143,11 @@ function createWindow() {
     });
   }
   page.on('will-attach-webview', (event) => event.preventDefault());
+
+  if (checking) {
+    win.setIgnoreMouseEvents(true);
+    win.on('page-title-updated', (event) => event.preventDefault());
+  }
 
   // Only these two chords are kept from the game. Esc goes through untouched.
   page.on('before-input-event', (event, key) => {
