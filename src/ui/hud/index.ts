@@ -113,6 +113,25 @@ export class Hud {
   private dirty = false;
   private readonly off = new AbortController();
 
+  // Offscreen cached layers for HUD chrome that only changes infrequently or on resize.
+  private readonly topCanvas: HTMLCanvasElement;
+  private readonly topPen: Pen;
+  private topW = 0;
+  private topH = 0;
+  private topValid = false;
+  private topPhase = '';
+  private topClock = -1;
+  private topS0 = -1;
+  private topS1 = -1;
+  private topMeTeam = -2;
+  private topMode = '';
+  private topLimit = -1;
+  private topCapSig = 0;
+  private readonly radarCanvas: HTMLCanvasElement;
+  private readonly radarPen: Pen;
+  private radarHalf = 0;
+  private radarReady = false;
+
   // Scratch buffers reused every frame to keep GC quiet.
   private readonly vNose: Vec3 = [0, 0, 0];
   private readonly vProj: Vec3 = [0, 0, 0];
@@ -153,6 +172,10 @@ export class Hud {
   ) {
     this.el = h('canvas.hud');
     this.pen = new Pen(this.el.getContext('2d')!);
+    this.topCanvas = document.createElement('canvas');
+    this.topPen = new Pen(this.topCanvas.getContext('2d')!);
+    this.radarCanvas = document.createElement('canvas');
+    this.radarPen = new Pen(this.radarCanvas.getContext('2d')!);
     window.addEventListener('resize', () => this.resize(), { signal: this.off.signal });
     this.resize();
   }
@@ -160,18 +183,44 @@ export class Hud {
   /** Clear cached text widths after custom fonts load. */
   onFontsReady(): void {
     this.pen.clearWidths();
+    this.topPen.clearWidths();
+    this.topValid = false;
   }
 
   private resize(): void {
     this.w = window.innerWidth;
     this.hgt = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const u = Math.max(0.72, Math.min(this.w / 1440, this.hgt / 900));
     this.el.width = Math.round(this.w * dpr);
     this.el.height = Math.round(this.hgt * dpr);
     this.pen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.pen.resetState(Math.max(0.72, Math.min(this.w / 1440, this.hgt / 900)));
+    this.pen.resetState(u);
     this.pen.c.lineJoin = 'miter';
     this.pen.c.lineCap = 'butt';
+
+    // Top match bar cache (scores, clock, flagships).
+    this.topW = Math.min(this.w, Math.ceil(720 * u));
+    this.topH = Math.ceil(116 * u);
+    this.topCanvas.width = Math.max(1, Math.round(this.topW * dpr));
+    this.topCanvas.height = Math.max(1, Math.round(this.topH * dpr));
+    this.topPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.topPen.resetState(u);
+    this.topPen.c.lineJoin = 'miter';
+    this.topPen.c.lineCap = 'butt';
+    this.topValid = false;
+
+    // Static radar background cache (outer/inner octagons + 4 compass ticks).
+    this.radarHalf = Math.ceil(76 * u);
+    const rSize = this.radarHalf * 2;
+    this.radarCanvas.width = Math.max(1, Math.round(rSize * dpr));
+    this.radarCanvas.height = Math.max(1, Math.round(rSize * dpr));
+    this.radarPen.c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.radarPen.resetState(u);
+    this.radarPen.c.lineJoin = 'miter';
+    this.radarPen.c.lineCap = 'butt';
+    this.radarReady = false;
+
     this.sightY = this.hgt / 2;
     this.dirty = false;
   }
@@ -185,6 +234,7 @@ export class Hud {
     this.hitMark = this.killMark = 9;
     this.ghost.hull = 1;
     this.ghost.shield = 1;
+    this.topValid = false;
     this.clear();
   }
 
@@ -377,58 +427,94 @@ export class Hud {
   // -------------------------------------------------------- score, flagships
 
   private drawMatch(state: WorldState, rules: MatchRules, me: ShipState | undefined): void {
-    const { pen } = this;
-    const { u } = pen;
-    const cx = this.w / 2;
-    const y = 52 * u;
-    const last = state.phase === 'battle' && state.timeLeft <= 30;
-    let label: string;
-    if (state.phase === 'warmup') {
-      label = 'LAUNCH';
-    } else {
-      const s = state.phase === 'battle' ? Math.max(0, Math.ceil(state.timeLeft)) : 0;
-      if (s !== this.lastClockSec) {
-        this.lastClockSec = s;
-        this.lastClockStr = clock(s);
-      }
-      label = this.lastClockStr;
-    }
-    pen.text(label, cx, y, state.phase === 'warmup' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
-
-    if (state.score[0] !== this.lastScore0) {
-      this.lastScore0 = state.score[0];
-      this.lastScore0Str = String(state.score[0]);
-    }
-    if (state.score[1] !== this.lastScore1) {
-      this.lastScore1 = state.score[1];
-      this.lastScore1Str = String(state.score[1]);
-    }
-
-    for (let team = 0 as Team; team < 2; team = (team + 1) as Team) {
-      const side = team ? 1 : -1;
-      const scoreStr = team ? this.lastScore1Str : this.lastScore0Str;
-      const x = cx + side * 74 * u;
-      pen.text(scoreStr, x, y, 30, sideOf(team), team ? 'left' : 'right', 'hull');
-      // A short bar under the side you fly for.
-      if (me?.team === team) {
-        const wide = pen.width(scoreStr, 30, 'hull');
-        pen.seg(x, y + 11 * u, x + side * wide, y + 11 * u);
-        pen.line(sideOf(team), 3);
+    const clockSec = state.phase === 'battle' ? Math.max(0, Math.ceil(state.timeLeft)) : 0;
+    const meTeam = me ? me.team : -1;
+    let capSig = 0;
+    if (rules.mode === 'fleet') {
+      for (let i = 0; i < state.capitals.length; i++) {
+        const c = state.capitals[i]!;
+        // Quantize to displayed precision: hull percentage (ceil(frac * 100)), alive, shielded, and shieldgen hp/alive.
+        let h = ((c.alive ? 1 : 0) | (c.shielded ? 2 : 0)) + Math.ceil((c.hull / c.hullMax) * 1000) * 4;
+        for (let j = 0; j < c.hardpoints.length; j++) {
+          const p = c.hardpoints[j]!;
+          h = (Math.imul(h, 31) + (p.alive ? Math.round((p.hp / p.hpMax) * 100) + 1 : 0)) | 0;
+        }
+        capSig = (Math.imul(capSig, 131) + h) | 0;
       }
     }
-    if (rules.mode === 'dogfight') {
-      pen.text(`First to ${rules.killLimit}`, cx, y + 24 * u, 14, INK, 'center', 'text', 0.85);
-      return;
+    if (
+      !this.topValid ||
+      this.topPhase !== state.phase ||
+      this.topClock !== clockSec ||
+      this.topS0 !== state.score[0] ||
+      this.topS1 !== state.score[1] ||
+      this.topMeTeam !== meTeam ||
+      this.topMode !== rules.mode ||
+      this.topLimit !== rules.killLimit ||
+      this.topCapSig !== capSig
+    ) {
+      this.topValid = true;
+      this.topPhase = state.phase;
+      this.topClock = clockSec;
+      this.topS0 = state.score[0];
+      this.topS1 = state.score[1];
+      this.topMeTeam = meTeam;
+      this.topMode = rules.mode;
+      this.topLimit = rules.killLimit;
+      this.topCapSig = capSig;
+      const pen = this.topPen;
+      const { u } = pen;
+      pen.c.clearRect(0, 0, this.topW, this.topH);
+      const cx = this.topW / 2;
+      const y = 52 * u;
+      const last = state.phase === 'battle' && state.timeLeft <= 30;
+      let label: string;
+      if (state.phase === 'warmup') {
+        label = 'LAUNCH';
+      } else {
+        if (clockSec !== this.lastClockSec) {
+          this.lastClockSec = clockSec;
+          this.lastClockStr = clock(clockSec);
+        }
+        label = this.lastClockStr;
+      }
+      pen.text(label, cx, y, state.phase === 'warmup' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
+
+      if (state.score[0] !== this.lastScore0) {
+        this.lastScore0 = state.score[0];
+        this.lastScore0Str = String(state.score[0]);
+      }
+      if (state.score[1] !== this.lastScore1) {
+        this.lastScore1 = state.score[1];
+        this.lastScore1Str = String(state.score[1]);
+      }
+
+      for (let team = 0 as Team; team < 2; team = (team + 1) as Team) {
+        const side = team ? 1 : -1;
+        const scoreStr = team ? this.lastScore1Str : this.lastScore0Str;
+        const x = cx + side * 74 * u;
+        pen.text(scoreStr, x, y, 30, sideOf(team), team ? 'left' : 'right', 'hull');
+        // A short bar under the side you fly for.
+        if (me?.team === team) {
+          const wide = pen.width(scoreStr, 30, 'hull');
+          pen.seg(x, y + 11 * u, x + side * wide, y + 11 * u);
+          pen.line(sideOf(team), 3);
+        }
+      }
+      if (rules.mode === 'dogfight') {
+        pen.text(`First to ${rules.killLimit}`, cx, y + 24 * u, 14, INK, 'center', 'text', 0.85);
+      } else {
+        for (let i = 0; i < state.capitals.length; i++) {
+          const c = state.capitals[i]!;
+          this.drawFlagship(pen, c, cx + (c.team ? 1 : -1) * 250 * u, 44 * u);
+        }
+      }
     }
-    for (let i = 0; i < state.capitals.length; i++) {
-      const c = state.capitals[i]!;
-      this.drawFlagship(c, cx + (c.team ? 1 : -1) * 250 * u, 44 * u);
-    }
+    this.pen.c.drawImage(this.topCanvas, 0, 0, this.topCanvas.width, this.topCanvas.height, (this.w - this.topW) / 2, 0, this.topW, this.topH);
   }
 
   /** Plan of the flagship lying on its side, bow to the clock, with a mark for every hardpoint. */
-  private drawFlagship(c: CapitalState, x: number, y: number): void {
-    const { pen } = this;
+  private drawFlagship(pen: Pen, c: CapitalState, x: number, y: number): void {
     const { u } = pen;
     const g = pen.c;
     const k = 0.18 * u;
@@ -1027,24 +1113,32 @@ export class Hud {
   private drawRadar(state: WorldState, me: ShipState, x: number, y: number, target: Target | null): void {
     const { pen } = this;
     const { u } = pen;
-    const g = pen.c;
     const r = 66 * u;
-    pen.octagon(x, y, r);
-    pen.setAlpha(0.46);
-    g.fillStyle = '#05080a';
-    g.fill();
-    pen.resetState();
-    pen.line(INK, 1.2, 0.6);
-    // Inside the small ring is in front of you; outside it is behind.
-    pen.octagon(x, y, r / 2);
-    pen.line(INK, 1, 0.34);
-    g.beginPath();
-    for (let i = 0; i < RADAR_TICKS.length; i++) {
-      const dx = RADAR_TICKS[i]![0];
-      const dy = RADAR_TICKS[i]![1];
-      pen.addSeg(x + dx * r * 0.93, y + dy * r * 0.93, x + dx * r, y + dy * r);
+    if (!this.radarReady) {
+      this.radarReady = true;
+      const rp = this.radarPen;
+      const rg = rp.c;
+      const mid = this.radarHalf;
+      rg.clearRect(0, 0, mid * 2, mid * 2);
+      rp.octagon(mid, mid, r);
+      rp.setAlpha(0.46);
+      rg.fillStyle = '#05080a';
+      rg.fill();
+      rp.resetState();
+      rp.line(INK, 1.2, 0.6);
+      // Inside the small ring is in front of you; outside it is behind.
+      rp.octagon(mid, mid, r / 2);
+      rp.line(INK, 1, 0.34);
+      rg.beginPath();
+      for (let i = 0; i < RADAR_TICKS.length; i++) {
+        const dx = RADAR_TICKS[i]![0];
+        const dy = RADAR_TICKS[i]![1];
+        rp.addSeg(mid + dx * r * 0.93, mid + dy * r * 0.93, mid + dx * r, mid + dy * r);
+      }
+      rp.line(INK, 1.2, 0.6);
     }
-    pen.line(INK, 1.2, 0.6);
+    const rSize = this.radarHalf * 2;
+    pen.c.drawImage(this.radarCanvas, 0, 0, this.radarCanvas.width, this.radarCanvas.height, x - this.radarHalf, y - this.radarHalf, rSize, rSize);
 
     const rr = r * 0.94;
     for (let i = 0; i < state.capitals.length; i++) {
