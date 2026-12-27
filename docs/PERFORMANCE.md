@@ -10,9 +10,74 @@ At high quality, 1440x900, on the M1 Air:
 | Draw calls | 200 | 45 to 220 |
 | Longest frame in a match | 50 ms | under 34 ms |
 | JS heap | 220 MB | 180 to 216 MB |
-| Models on disk | 28 MB | 28 MB |
+| Longest frame at the menu, shaders cached | 50 ms | 35 to 43 ms, with sound 117 ms |
+| Models on disk | 14 MB | 12.7 MB |
+| Model textures on the GPU | 60 MB | 27 MB on a Mac |
 
-## Before and after
+## Second pass: menu, low tier, size
+Measured on 2026-12-27 on the same M1 Air. "Before" is commit `d4df9e9`. Load is the 1-minute
+load at the start of the run.
+
+**Menu** (`hitch.mjs`, `PROFILE=0`, 1280x720, longest frame and frames over 50 ms):
+
+| | Before | After |
+|---|---|---|
+| Shaders cached, `NOAUDIO=1` | 317 ms, 4 over (load 3.8) | 35 to 43 ms, none over, 7 runs (load 2 to 3.4) |
+| Shaders cached, with sound | 318 ms, 7 over (load 4.4) | 117 ms, 3 over (load 2) |
+| Shaders not cached (`COLD=1`), `NOAUDIO=1` | 731 ms, 24 over | 320 ms, 16 over |
+| Ready for a match, cached / not cached | 5.1 to 5.8 s / 11.6 s | 5.5 to 5.9 s / 10.5 s |
+| Launch about 2.5 s in (`EARLY=1`), longest frame in the match | under 50 ms, after 335 ms in the menu | 60 ms in one run, under 50 ms in the other |
+
+A 52 s match with every rare effect still has no slow frame (load 3.4).
+
+**Tiers** (`views.mjs`, 1440x900, median ms):
+
+| View | Low, three runs | Medium, three runs | Less, per pair |
+|---|---|---|---|
+| carrier | 3.9, 4.0, 4.1 | 6.8, 8.0, 8.1 | 43 to 50% |
+| arena | 4.0, 4.3, 4.4 | 6.9, 7.5, 8.2 | 42 to 46% |
+| rocks | 3.2, 3.6, 3.8 | 6.3, 6.7, 7.0 | 46 to 49% |
+| moon | 3.6, 3.7, 3.9 | 7.1, 7.7, 7.9 | 49 to 52% |
+
+Low and medium took turns, load 4.7 to 5.5. This Mac's speed drifts, so compare only runs that
+took turns: in a faster spell medium took 4.5 to 5.8 ms, and against that low is about 30% cheaper.
+Old and new build in turns (load 2.8 to 11, the high and low runs above 6):
+
+| Tier | Before | After |
+|---|---|---|
+| high | 6.7 to 8.0 | 6.5 to 7.5 |
+| medium | 5.0 to 6.1 | 4.5 to 5.8 |
+| low, one run each | 4.1 to 5.1 | 3.5 to 3.9 |
+
+What low draws, against medium:
+
+| | Low | Medium |
+|---|---|---|
+| Picture shaded | 1152x720 | 1440x900 |
+| Draw calls (carrier, arena, rocks, moon) | 106, 136, 42, 28 | 166, 172, 65, 45 |
+| Triangles | 326k, 307k, 125k, 274k | 583k, 562k, 314k, 753k |
+| Planet map, width | 2048 | 3072 |
+
+Low also leaves the finest layers out of the moon and rock shaders (`plain` in `quality.ts`).
+In a 480x300 window it still takes 1.6 to 3.1 ms, so about a third to a half of a low frame is pixels.
+
+**Size:**
+
+| | Before | After |
+|---|---|---|
+| `public/models` | 28 MB | 12.7 MB |
+| Helios / Umbra carrier | 9.8 / 11.6 MB | 3.2 / 3.5 MB |
+| Each fighter | 1.2 to 1.5 MB | 0.9 to 1.0 MB |
+| Model textures on the GPU, mips included | 213 MB | 27 MB (ETC2) |
+| Model geometry on the GPU | 24.8 MB | 21.3 MB |
+| Main script, minified / gzip | 1,065 / 316 kB | 1,026 / 305 kB |
+
+GPU sizes are computed from formats and sizes, not read from the driver. The 152 MB in older
+notes left out the mips. On Windows the same files probably become BC7, about 54 MB. The
+model loaders are scripts of their own now (172 kB, plus a 585 kB transcoder), fetched after the
+title starts, so the total script download grew while the first part shrank.
+
+## First pass, before and after
 Measured on 2026-12-27 on an 8 GB M1 Air shared with other work, 1-minute load 2 to 5 at the
 start of each run. "Before" is commit `e473e85`.
 
@@ -49,16 +114,14 @@ triangle cuts stay because they clearly remove work, which should matter more on
 Low is no faster than before on this Mac, though it draws 19 to 58% fewer triangles.
 
 ## What is left
-- **Stalls while the menu loads.** Until a match is ready the menu can still hitch: up to
-  about 300 ms with cached shaders, about 400 ms without. Launching before then moves the rest
-  of that work into the match.
-- **Download.** The carriers are 9.8 and 11.6 MB, but gzip to 2.6 and 2.9 MB, so any
-  compressed installer or server already saves most of it. Meshopt (`gltfpack`) would shrink
-  them without gzip; it is not installed here. three ships the decoder.
-- **Texture memory.** Ship and carrier textures take about 152 MB decoded. KTX2 would cut
-  that about four times; it needs `toktx` or `basisu`, which are not installed.
-- **One bundle.** The script is about 316 kB gzipped and the title paints in 0.24 s, so it was not split.
-- **Not tested:** an integrated Intel GPU, Windows, and changing quality in the middle of a match.
+- **First launch.** The driver finishes a shader at its first draw and blocks for 100 to 300 ms
+  per lit shader (`pipelines.mjs`). WebGL cannot split that. Only fewer lit shaders would help.
+- **Sound at the menu.** `src/audio` builds its recipes on the main thread (`grains` in
+  `sfx.ts`, run by `renderJobs` in `render.ts`), up to about 100 ms at a time. Spreading
+  each `job.build` over several tasks would bring the menu under 50 ms with sound too.
+- **Picture quality.** ETC1S makes painted edges slightly blocky within about 11 m of a ship.
+- **Not tested:** an integrated Intel GPU, Windows, the desktop app and `file://`, and
+  changing quality in the middle of a match.
 
 ## How it works
 - **Loading in steps.** `assemble()` in `src/render/index.ts` builds the world between
@@ -69,6 +132,11 @@ Low is no faster than before on this Mac, though it draws 19 to 58% fewer triang
   usual match (`Fleet.stock`), compiles every shader in the background, then draws each
   mesh once off screen, because drivers finish a pipeline only at its first draw. If the
   pilot launches sooner, the rest carries on during the match.
+- **Baking in strips.** `bake()` in `src/render/fullscreen.ts` draws the sky, planet and moon maps
+  a strip at a time and sizes the next strip from how long the last one took. Loading steps
+  wait for a GPU fence (`gpuBehind`), at most 50 ms, so work does not pile up behind a frame.
+- **Packed models.** `assets/blender/pack.mjs`, run by `run.sh`, writes meshopt geometry and KTX2
+  pictures. Workers decode both. If a file or a decoder fails to load, the code-built ship stays.
 - **A new effect or mesh** in the match scene is picked up by itself, also when hidden.
   Do not create materials, textures or lights during a match: the number of lights is
   part of every shader, so one more light recompiles them all.
@@ -96,12 +164,15 @@ node dev/perf/hitch.mjs /tmp/vs-perf/dist 52   # slow frames in menu and match, 
 node dev/perf/views.mjs /tmp/vs-perf/dist      # frame cost from four fixed views: use this to compare builds
 node dev/perf/perf.mjs /tmp/vs-perf/dist       # frame times without the frame cap, CPU profile, heap
 node dev/perf/tris.mjs /tmp/vs-perf/dist       # heaviest meshes
+node dev/perf/pipelines.mjs /tmp/vs-perf/dist  # what each shader costs at its first draw
 ```
 
 `views.mjs` pins the resolution (`GOVERN=1` lets the governor run) and takes `SHOTS=<prefix>`
 for pictures and `SIZE=480x300` to tell pixel cost from the rest. `perf.mjs` flies a real
 battle, which differs each time. For `hitch.mjs`, `PROFILE=0` leaves the CPU profiler off
-(starting it costs 80 to 100 ms at launch) and `COLD=1` defeats the shader cache.
+(starting it costs 80 to 100 ms at launch) `PROFILE=menu`
+profiles the menu instead, `COLD=1` defeats the shader cache, `NOAUDIO=1` leaves the sounds out
+and `EARLY=1` launches before the warm-up is done.
 
 `QUALITY=low` (or `medium`) before a probe picks the tier. `hitch.mjs` forces the rare events
 from 24 s on: every effect, a skim over the moon, a carrier breaking up and the next match.
