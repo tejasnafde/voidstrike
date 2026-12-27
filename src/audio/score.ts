@@ -284,7 +284,7 @@ function drums({ add, cell, second, rng }: Place): void {
 function horns({ add, c, cell, second, tune }: Place): void {
   const root = nearest(c.bass, 43);
   const fifth = nearest(c.tones[2]!, root + 7);
-  if (!second && cell % 2 === 1) for (const m of [root, fifth]) add('brass', 2, 5, m, 0.55, { from: LOW, swell: true });
+  if (!second && cell % 2 === 1) for (const m of [root, fifth]) add('brass', 2, 5, m, 0.72, { from: LOW, swell: true });
   if (!second) {
     add('brass', 0, 7, root, 0.72, { from: MEDIUM, swell: true });
     add('brass', 0, 7, fifth, 0.6, { from: MEDIUM, swell: true });
