@@ -9,7 +9,7 @@ game never downloads Electron.
 npm ci
 npm run desktop:install     # once: Electron and the packager, about 400 MB
 npm run desktop:dev         # build the game and open it in the shell
-npm run desktop:mac         # macOS, Apple silicon
+npm run desktop:mac         # macOS, Apple silicon and Intel
 npm run desktop:win         # Windows x64, also works from macOS
 ```
 Packages land in `release/`, which git ignores:
@@ -18,7 +18,8 @@ Packages land in `release/`, which git ignores:
 |---|---|
 | `Voidstrike-<version>-win-x64.zip` | Unpack and run. The one to send to a tester |
 | `Voidstrike-<version>-win-x64-setup.exe` | Installer for one user, no admin rights |
-| `Voidstrike-<version>-mac-arm64.zip` | `Voidstrike.app` |
+| `Voidstrike-<version>-mac-arm64.zip` | `Voidstrike.app` for Apple silicon |
+| `Voidstrike-<version>-mac-x64.zip` | `Voidstrike.app` for Intel Macs |
 
 `.github/workflows/desktop.yml` builds both on their own systems. It runs only
 by hand (workflow_dispatch) or for a `v*` tag, and keeps the files as artifacts.
@@ -47,18 +48,28 @@ place of the `.glb` models. It also takes screenshots: look at them.
   It starts fresh at each launch.
 
 ## For the tester
-Send the zip. `electron/README.txt` goes inside it and holds the tester's notes:
-starting the game, the controls, and what to send back. In short:
+Send the zip with its notes: `electron/README-windows.txt` (also inside the
+Windows zip) or `electron/README-mac.txt`. In short:
 
-- **SmartScreen:** Windows says "Windows protected your PC" with an unknown
-  publisher, because the build is unsigned. Click "More info", then "Run anyway".
+- **Windows, SmartScreen:** "Windows protected your PC" with an unknown publisher
+  appears because the build is unsigned. Click "More info", then "Run anyway".
+- **macOS, first start:** up to macOS 14, right-click the app, Open, Open. From
+  macOS 15, start it once, then System Settings, Privacy & Security, "Open Anyway".
+- **macOS says the app is damaged:** a zip sent over chat carries a quarantine
+  mark. Run `xattr -dr com.apple.quarantine <path to Voidstrike.app>`.
 - **A match:** "Fly solo", "Launch", then click once to give the game the mouse.
-  Mouse steers, W / S throttle, A / D roll, left click guns, right click missile,
-  T next target, Shift boost, Space brake, Q / E evade, Tab scoreboard, Esc menu.
-  F11 or Alt+Enter is full screen.
+
+| Action | Keyboard and mouse | Xbox (PlayStation) |
+|---|---|---|
+| Steer | Mouse | Right stick |
+| Throttle, roll | W / S, A / D | Left stick |
+| Guns, missile | Left click, right click | RT, LT (R2, L2) |
+| Next target | T | X (Square) |
+| Boost, brake | Shift, Space | A, B (Cross, Circle) |
+| Evade | Q / E | LB / RB (L1 / R1) |
+| Scoreboard, pause | Tab, Esc | View, Menu (Create, Options) |
+| Full screen | F11 or Alt+Enter; Ctrl+Cmd+F on a Mac | - |
+| Fps and GPU name | F3 | - |
+
 - **Send back:** a screenshot of a fight with F3 on (fps, worst frame, GPU model),
   any crash, whether sound and a controller worked, and `voidstrike.log`.
-
-**On a Mac:** the app has no Developer ID, so macOS blocks a downloaded copy the
-first time. Open it once, then allow it under System Settings, Privacy & Security,
-"Open Anyway".
