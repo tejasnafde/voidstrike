@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder, createStencils, createWindows, hullMaterial, type Plating, STENCILS } from './materials';
 import type { ArcCollider, BoxCollider, CapsuleCollider } from '../shared/map';
 import { castShadow } from './shadow';
@@ -43,15 +44,21 @@ export function* createStation(plating: Plating): Generator<void, Station> {
   const beacons = new Builder();
   const marks: { p: THREE.Vector3[]; cell: number }[] = [];
   const geometries: THREE.BufferGeometry[] = [];
+  /** Lamps, cabins and lit interiors of all parts: little to draw, so one mesh each for the whole ring. */
+  const small = new Map<THREE.Material, THREE.BufferGeometry[]>([[lamp, []], [cabins.material, []], [inside, []]]);
 
   const add = (hull: Builder, lights: Builder, windows?: Builder, lined?: Builder): void => {
     for (const [b, m] of [[hull, shell], [lights, lamp], [windows, cabins.material], [lined, inside]] as const) {
       if (!b || b.empty) continue;
       const g = b.build();
+      if (m !== shell) {
+        small.get(m)!.push(g);
+        continue;
+      }
       geometries.push(g);
       const mesh = new THREE.Mesh(g, m);
-      if (m === shell) castShadow(mesh);
-      mesh.receiveShadow = m === shell || m === cabins.material;
+      castShadow(mesh);
+      mesh.receiveShadow = true;
       object.add(mesh);
     }
   };
@@ -465,6 +472,16 @@ export function* createStation(plating: Plating): Generator<void, Station> {
   }
   yield;
   buildHub();
+  yield;
+  for (const [m, list] of small) {
+    const g = mergeGeometries(list);
+    for (const l of list) l.dispose();
+    geometries.push(g);
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, m);
+    mesh.receiveShadow = m === cabins.material;
+    object.add(mesh);
+  }
   yield;
   {
     const g = beacons.build();
