@@ -65,6 +65,8 @@ try {
   console.log('first paint', title.paint, 'ms; ready for a match', title.ready, 'ms; build ms:', title.parts);
   show(title.h, 0);
   const over = title.h.filter((x) => x.gap > 50 || x.cpu > 50);
+  const steps = await page.evaluate(() => window.__vs.renderer.diagnostics?.().steps ?? []);
+  console.log('steps, ms:', steps.map((x) => `${x.name} ${x.ms}`).join(', '));
   console.log(`menu frames over 50 ms: ${over.length}, worst ${Math.max(0, ...title.h.map((x) => Math.max(x.gap, x.cpu)))} ms`);
   if (process.env.PROFILE === 'menu') busy((await cdp.send('Profiler.stop')).profile, 15);
   const heading = () => page.evaluate(() => [...document.querySelectorAll('#ui h1')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.textContent.trim().toLowerCase()).join('|'));

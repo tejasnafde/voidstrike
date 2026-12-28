@@ -10,9 +10,9 @@ mkdirSync(out, { recursive: true });
 const GL = 'WebGL2RenderingContext.prototype';
 const CASES = {
   fine: '',
-  // Only the first two programs, which belong to the stand-in, ever finish.
-  slow: `const first = []; const f = ${GL}.getProgramParameter;
-    ${GL}.getProgramParameter = function (p, n) { if (n !== 0x91b1) return f.call(this, p, n); if (!first.includes(p) && first.length < 2) first.push(p); return first.includes(p) && f.call(this, p, n); };`,
+  // Only the stand-in's two programs ever finish.
+  slow: `const f = ${GL}.getProgramParameter;
+    ${GL}.getProgramParameter = function (p, n) { return (n !== 0x91b1 || this.getAttachedShaders(p).some((s) => /#define LAMBERT|vec3 lit = mix/.test(this.getShaderSource(s)))) && f.call(this, p, n); };`,
   // The moon's shaders never finish: the menu does not need them.
   moon: `const f = ${GL}.getProgramParameter;
     ${GL}.getProgramParameter = function (p, n) { return (n !== 0x91b1 || !this.getAttachedShaders(p).some((s) => /moon \\w+ bake/.test(this.getShaderSource(s)))) && f.call(this, p, n); };`,

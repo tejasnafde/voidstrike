@@ -33,7 +33,6 @@ export function createPlainMenu(gl: THREE.WebGLRenderer, build: ModelBuilders): 
   const target = new THREE.WebGLRenderTarget(16, 16, { samples: 4 });
   const copy = fullscreenMaterial(COPY, { uTex: { value: target.texture } });
 
-  // Asked for before the big shaders, so these never wait behind them.
   const sample = new THREE.Mesh(new THREE.BoxGeometry(), paint);
   scene.add(sample);
   gl.setRenderTarget(target);

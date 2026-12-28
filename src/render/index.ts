@@ -141,7 +141,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   let steady = Infinity;
   let climbAfter = 25;
   const pace = new Pace();
-  /** The menu's stand-in, asked for before anything heavy compiles. */
+  /** The menu's stand-in, made only once the bay is late: its shader holds up a first launch too. */
   let plain: PlainMenu | null = null;
   /** The bay cannot be drawn on this machine: the stand-in stays. */
   let broken = false;
@@ -549,10 +549,11 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       showcase = choice;
       const now = performance.now();
       menuSince ||= now;
-      plain ??= createPlainMenu(gl, models);
       const x = bay();
       if (broken || !x?.hangar) {
         if (world) warm(world);
+        // Asked for ahead of time, so it can compile in the background.
+        if (broken || now - menuSince > BAY_PATIENCE / 2) plain ??= createPlainMenu(gl, models);
         if (broken || now - menuSince > BAY_PATIENCE) showPlain(dtSec);
         return;
       }
