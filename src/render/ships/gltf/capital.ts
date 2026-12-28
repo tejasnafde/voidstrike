@@ -4,8 +4,9 @@ import type { HardpointState, Team } from '../../../shared/types';
 import type { CapitalModel } from '../index';
 import { buildFx, type LampSpec, type ShipFx } from './fx';
 import { DAMAGE, grainTexture, NOISE, pickHits } from './hull';
+import { mergeParts, type Part } from './parts';
 
-// A capital ship: one hull mesh, one node per hardpoint, effects. The hull shader
+// A capital ship: one hull mesh, one mesh for all hardpoints, effects. The hull shader
 // adds what tiling sheets cannot hold: hangar light, burner light, battle damage.
 
 const LOD_DISTANCE = 3200;
@@ -14,7 +15,9 @@ const LAMPS_PER_MESH = 12;
 const BURNER = { z: -13.4, radius: 20.6, lip: 28 };
 const HANGAR_LIGHT = [new THREE.Color(1.0, 0.86, 0.66), new THREE.Color(1.0, 0.5, 0.26)] as const;
 
-type Role = 'hull' | 'engine' | 'shieldgen' | 'mount';
+/** What a mesh is, as the shader's uRole; `parts` reads it from each corner instead. */
+const ROLES = ['mount', 'hull', 'engine', 'shieldgen', 'parts'] as const;
+type Role = (typeof ROLES)[number];
 
 /** Full-health hardpoints as the sim makes them, for the gallery. */
 export function gallerySpecs(team: Team = 0): HardpointState[] {
@@ -49,19 +52,20 @@ function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared:
       uScale: { value: 14 },
       uTint: { value: tint },
       uLight: { value: light },
-      uRole: { value: ['mount', 'hull', 'engine', 'shieldgen'].indexOf(role) },
+      uRole: { value: ROLES.indexOf(role) },
       uBay: { value: new THREE.Vector3(...HANGAR.half) },
       uBayAt: { value: new THREE.Vector3(...HANGAR.center) },
       uBurner: { value: new THREE.Vector2(BURNER.z, BURNER.radius) },
     });
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = position;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aPart;\nuniform int uRole;\nvarying vec3 vHull;\nvarying float vRole;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = uRole == 4 ? aPart.xyz : position;\nvRole = uRole == 4 ? aPart.w : float(uRole);');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec3 vHull;
+varying float vRole;
 uniform float uTime, uDamage, uPower, uShield;
 uniform int uRole;
 uniform vec3 uTint, uLight, uBay, uBayAt;
@@ -98,12 +102,12 @@ ${DAMAGE}`,
     float facing = 0.5 + 0.5 * n.y;
     float bars = 0.75 + 0.25 * cos(q.x * 0.2856);
     totalEmissiveRadiance += diffuseColor.rgb * uLight * inside * (0.45 + 0.95 * facing) * bars * (1.0 - uDamage * 0.5);
-  } else if (uRole == 2) {
+  } else if (abs(vRole - 2.0) < 0.5) {
     float d = max(vHull.z - uBurner.x, 0.0) / uBurner.y;
     float r = length(vHull.xy) / uBurner.y;
     float open = smoothstep(1.32, 1.2, r) * step(uBurner.x - 0.5, vHull.z);
     totalEmissiveRadiance += (diffuseColor.rgb * 2.0 + 0.04) * mix(uTint, vec3(1.0), 0.2 * exp(-d * 2.0)) * open * exp(-d * 1.3) * uPower * 2.6;
-  } else if (uRole == 3) {
+  } else if (abs(vRole - 3.0) < 0.5) {
     float core = smoothstep(10.5, 9.0, length(vHull.xz)) * smoothstep(-8.0, -6.0, vHull.y) * smoothstep(14.5, 13.0, vHull.y);
     totalEmissiveRadiance = totalEmissiveRadiance * 0.4 + uTint * core * uShield * (1.1 + 0.35 * sin(vHull.y * 1.4 - uTime * 5.0));
   }
@@ -126,14 +130,16 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
   const hits = sample ? pickHits(sample, 28, 8, team + 3) : [];
   while (hits.length < 8) hits.push(new THREE.Vector4());
   const materials = new Map<string, THREE.MeshStandardMaterial>();
+  const materialFor = (source: THREE.MeshStandardMaterial, role: Role): THREE.MeshStandardMaterial => {
+    const key = `${role}:${source.name}`;
+    let m = materials.get(key);
+    if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team], hits)));
+    return m;
+  };
   const paint = (o: THREE.Object3D, role: Role): void =>
     o.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;
-      const source = c.material as THREE.MeshStandardMaterial;
-      const key = `${role}:${source.name}`;
-      let m = materials.get(key);
-      if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team], hits)));
-      c.material = m;
+      c.material = materialFor(c.material as THREE.MeshStandardMaterial, role);
       c.castShadow = c.receiveShadow = true;
     });
 
@@ -141,22 +147,22 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
   const lod = new THREE.LOD();
   root.name = ship.name;
   root.add(lod);
-  const mounts: THREE.Object3D[] = [];
+  const mounts: Part[] = [];
   const spins: { node: THREE.Object3D; rate: number }[] = [];
   const lamps: LampSpec[] = [];
   const effects: ShipFx[] = [];
+  const plumes: [THREE.Object3D, THREE.Object3D][] = [];
   for (const o of [...ship.children]) {
     const u = o.userData as Record<string, unknown>;
     if (o.name.startsWith('light')) lamps.push({ pos: o.position.clone(), color: new THREE.Color(String(u.color)), blink: Number(u.blink), phase: Number(u.phase), size: Number(u.size) * 0.5 });
     else if (u.hardpoint !== undefined) {
       const kind = String(u.kind);
-      paint(o, kind === 'engine' || kind === 'shieldgen' ? kind : 'mount');
+      mounts.push({ node: o, role: ROLES.indexOf(kind === 'engine' || kind === 'shieldgen' ? kind : 'mount') });
       if (kind === 'engine') {
         const fx = buildFx([{ pos: new THREE.Vector3(0, 0, BURNER.z), radius: BURNER.radius, depth: BURNER.lip, stretch: 3.4 }], [], [], tint);
         effects.push(fx);
-        o.add(fx.mesh);
+        plumes.push([o, fx.mesh]);
       }
-      mounts.push(o);
       root.add(o);
     } else if (u.spin !== undefined) {
       paint(o, 'mount');
@@ -173,11 +179,19 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
     root.add(fx.mesh);
   }
 
+  const parts = mergeParts(mounts, (source) => materialFor(source as THREE.MeshStandardMaterial, 'parts'));
+  for (const m of parts.meshes) {
+    m.name = 'parts';
+    m.castShadow = m.receiveShadow = true;
+    root.add(m);
+  }
+  for (const [o, plume] of plumes) o.add(plume);
+
   // Match by place, not by name: ids are the sim's to choose.
   const objects = new Map<number, THREE.Object3D>();
   for (const h of hardpoints) {
     const at = new THREE.Vector3(...h.localPos);
-    const o = mounts.find((m) => m.position.distanceTo(at) < 1);
+    const o = mounts.find((m) => m.node.position.distanceTo(at) < 1)?.node;
     if (!o) {
       console.warn(`Capital ship has no mount for hardpoint ${h.id} (${h.kind})`);
       continue;
@@ -186,12 +200,15 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
     objects.set(h.id, o);
   }
 
+  parts.sync();
+
   let time = 0;
   let shield = 1;
   return {
     root,
     hardpoints: objects,
     update(dt, s) {
+      parts.sync();
       time += dt;
       shield += ((s.shielded ? 1 : 0) - shield) * (1 - Math.exp(-3 * dt));
       const damage = THREE.MathUtils.clamp(1 - s.hullFrac, 0, 1);
@@ -212,6 +229,7 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
     },
     dispose() {
       for (const fx of effects) fx.dispose();
+      parts.dispose();
       for (const m of materials.values()) m.dispose();
     },
   };

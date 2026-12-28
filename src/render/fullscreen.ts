@@ -10,8 +10,9 @@ quadScene.matrixWorldAutoUpdate = false;
 quadScene.add(quad);
 const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-export function fullscreenMaterial(fragmentShader: string, uniforms: Record<string, THREE.IUniform>): THREE.ShaderMaterial {
+export function fullscreenMaterial(fragmentShader: string, uniforms: Record<string, THREE.IUniform>, name = ''): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    name,
     glslVersion: THREE.GLSL3,
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: `precision highp float;\nin vec2 vUv;\nlayout(location = 0) out vec4 outColor;\n${fragmentShader}`,

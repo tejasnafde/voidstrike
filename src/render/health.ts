@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blit, fullscreenMaterial } from './fullscreen';
+import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
 
 // A picture can fail to appear without a word: a shader the driver never finishes, a target
 // it cannot draw into, one NaN in a light. This keeps track of what the menu is waiting for,
@@ -11,14 +11,15 @@ const SAMPLES = [32, 18] as const;
 const DARK = 0.004;
 
 /** r: not a number or endless; g: brightness; b: a sixteenth of it, for what is brighter than white. */
-const LOOK = /* glsl */ `
-uniform sampler2D uTex;
+const look = (cube: boolean): THREE.ShaderMaterial => fullscreenMaterial(/* glsl */ `
+uniform ${cube ? 'samplerCube' : 'sampler2D'} uTex;
 void main(){
-  vec3 c = texture(uTex, vUv).rgb;
+  ${cube ? 'float a = vUv.x * 6.2832, b = (vUv.y - .5) * 3.1416; vec3 at = vec3(cos(a) * cos(b), sin(b), sin(a) * cos(b));' : 'vec2 at = vUv;'}
+  vec3 c = texture(uTex, at).rgb;
   bool bad = any(isnan(c)) || any(isinf(c));
   float m = bad ? 0. : max(c.r, max(c.g, c.b));
   outColor = vec4(bad ? 1. : 0., min(m * 4., 1.), min(m / 16., 1.), 1.);
-}`;
+}`, { uTex: { value: null } }, `look at a ${cube ? 'cube' : 'picture'}`);
 
 export interface Stage {
   name: string;
@@ -70,6 +71,12 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
       since = now;
     },
 
+    /** Where the time went so far, for the log: each step, then the slowest shaders. */
+    spent(): string {
+      const slowest = [...compiles.values()].filter((p) => p.ms !== null).sort((a, b) => b.ms! - a.ms!).slice(0, 4);
+      return `${steps.map((s) => `${s.name} ${s.ms}`).join(', ')} ms; slowest shaders ${slowest.map((p) => `${p.name || 'unnamed'} ${p.ms}`).join(', ')} ms`;
+    },
+
     /** What it is busy with, and for how long. */
     waiting(): string {
       const open = [...compiles.values()].filter((p) => p.ms === null);
@@ -107,51 +114,61 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
 
     /**
      * Looks at the canvas just drawn, then at one stage of it per step, and reports the first
-     * that is black, broken or incomplete. bad: called if the canvas itself is black.
+     * that is black, broken or incomplete. bad: called if the canvas is black, or a stage holds
+     * what is not a number: lamps can still shine in a picture that is black all around them.
      */
     *inspect(when: string, stages: () => Stage[], bad: () => void): Generator<void, void> {
       const [w, h] = SAMPLES;
-      const found: Record<string, string> = {};
-      const reads: Promise<unknown>[] = [];
-      const picture = createImageBitmap(canvas, { resizeWidth: w, resizeHeight: h }).then((small) => {
-        const flat = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
-        flat.drawImage(small, 0, 0);
-        small.close();
-        const top = flat.getImageData(0, 0, w, h).data.reduce((m, x, i) => (i % 4 === 3 ? m : Math.max(m, x)), 0);
-        return top < 5 ? 'black' : `ok, brightest ${top} of 255`;
-      }).catch((e: unknown) => `could not be read: ${String(e)}`);
-      yield;
-      const look = fullscreenMaterial(LOOK, { uTex: { value: null } });
-      const small = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
       const names = stages().map((s) => s.name);
-      for (const name of names) {
+      // One picture for all, the canvas in the lowest row: each reading back holds up the driver.
+      const all = new THREE.WebGLRenderTarget(w, h * (names.length + 1), { depthBuffer: false });
+      gl.setRenderTarget(all);
+      c.bindFramebuffer(c.READ_FRAMEBUFFER, null);
+      c.blitFramebuffer(0, 0, canvas.width, canvas.height, 0, 0, w, h, c.COLOR_BUFFER_BIT, c.LINEAR);
+      gl.setRenderTarget(null);
+      yield;
+      // three filters a scene into a cube, and binding one as a flat picture is a WebGL error.
+      const flat = look(false);
+      const cube = look(true);
+      let compiled = false;
+      void compileFullscreen(gl, [flat, cube], all).finally(() => { compiled = true; });
+      while (!compiled) yield;
+      for (const [i, name] of names.entries()) {
         // Asked for anew each time: a resize in between replaces them.
         const s = stages().find((x) => x.name === name);
         if (!s) continue;
-        const state = s.target ? status(s.target) : 'complete';
-        look.uniforms.uTex!.value = s.texture;
-        blit(gl, look, small);
+        const eye = (s.texture as THREE.CubeTexture).isCubeTexture ? cube : flat;
+        eye.uniforms.uTex!.value = s.texture;
+        all.viewport.set(0, h * (i + 1), w, h);
+        blit(gl, eye, all);
         gl.setRenderTarget(null);
-        const data = new Uint8Array(w * h * 4);
-        reads.push(gl.readRenderTargetPixelsAsync(small, 0, 0, w, h, data).then(() => {
-          let broken = 0;
-          let top = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i]! > 127) broken++;
-            top = Math.max(top, data[i + 1]! / 1020, (data[i + 2]! / 255) * 16);
-          }
-          found[name] = state !== 'complete' ? state : broken ? `${broken} of ${w * h} samples are not numbers` : top < DARK ? (s.mayBeDark ? 'ok, dark' : 'black') : `ok, brightest ${top.toFixed(2)}`;
-        }, (e: unknown) => { found[name] = `could not be read: ${String(e)}`; }));
         yield;
       }
       const box = canvas.getBoundingClientRect();
       const view = c.getParameter(c.VIEWPORT) as Int32Array;
       const size = `canvas ${canvas.width}x${canvas.height}, drawn at ${c.drawingBufferWidth}x${c.drawingBufferHeight}, viewport ${[...view].join(' ')}, scissor ${c.isEnabled(c.SCISSOR_TEST) ? 'on' : 'off'}, shown at ${Math.round(box.width)}x${Math.round(box.height)}, pixel ratio ${devicePixelRatio}`;
       const error = c.getError();
-      void Promise.all([picture, ...reads]).then(([canvasState]) => {
-        small.dispose();
-        look.dispose();
-        found.canvas = String(canvasState);
+      const data = new Uint8Array(w * h * (names.length + 1) * 4);
+      void gl.readRenderTargetPixelsAsync(all, 0, 0, w, h * (names.length + 1), data).then(() => {
+        const found: Record<string, string> = {};
+        const now = stages();
+        names.forEach((name, i) => {
+          let broken = 0;
+          let top = 0;
+          for (let k = w * h * (i + 1) * 4, end = k + w * h * 4; k < end; k += 4) {
+            if (data[k]! > 127) broken++;
+            top = Math.max(top, data[k + 1]! / 1020, (data[k + 2]! / 255) * 16);
+          }
+          const s = now.find((x) => x.name === name);
+          const fine = !broken && top >= DARK;
+          const state = !fine && s?.target ? status(s.target) : 'complete';
+          found[name] = state !== 'complete' ? state : broken ? `${broken} of ${w * h} samples are not numbers` : fine ? `ok, brightest ${top.toFixed(2)}` : s?.mayBeDark ? 'ok, dark' : 'black';
+        });
+        const top = data.subarray(0, w * h * 4).reduce((m, x, i) => (i % 4 === 3 ? m : Math.max(m, x)), 0);
+        found.canvas = top < 5 ? 'black' : `ok, brightest ${top} of 255`;
+        all.dispose();
+        flat.dispose();
+        cube.dispose();
         const first = [...names, 'canvas'].find((n) => found[n] && !found[n].startsWith('ok'));
         const tiny = Math.min(canvas.width, canvas.height, box.width, box.height) < 2;
         selfCheck = { when, passed: !first && !tiny && error === 0, firstBad: first ?? (tiny ? 'size' : null), stages: found, size, glError: error };
@@ -159,8 +176,8 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
         else if (tiny) warn(`${when}: nothing to draw on: ${size}`);
         else if (error) warn(`${when}: WebGL error 0x${error.toString(16)}`);
         else note(`${when}: every stage is fine; ${size}`);
-        if (found.canvas === 'black') bad();
-      });
+        if (found.canvas === 'black' || names.some((n) => found[n]?.endsWith('not numbers'))) bad();
+      }, (e: unknown) => warn(`${when}: could not be read: ${String(e)}`));
     },
 
     report(): Record<string, unknown> {

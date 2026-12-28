@@ -289,7 +289,7 @@ void main(){
 }`;
 
 /** The shaders createMoon bakes with, so they can compile before it runs. */
-export const MOON_BAKES = [BAKE_A, BAKE_B, DETAIL_BAKE];
+export const MOON_BAKES = { 'moon height bake': BAKE_A, 'moon light bake': BAKE_B, 'moon detail bake': DETAIL_BAKE };
 
 const bounceColor = FILL_COLOR.clone().multiplyScalar(0.30);
 
