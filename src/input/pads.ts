@@ -156,28 +156,31 @@ export interface PadCandidate {
 }
 
 /**
- * The most recently used pad, preferring a standard-mapped pad over a raw one
- * when both are present (for example when a remapper exposes a virtual Xbox 360
- * pad alongside the raw HID device and both report every press at once).
+ * The most recently used pad. When any connected pad has `mapping === 'standard'`,
+ * non-standard pads are excluded completely (active or not) so a raw HID device
+ * reporting one frame ahead of a virtual Xbox remapper can never hijack input.
+ * Non-standard pads are candidates only when no standard pad is connected.
  * Never merges input from two pads.
  */
 export function choosePad(current: number | null, pads: readonly PadCandidate[]): number | null {
   if (pads.length === 0) return null;
-  const mine = pads.find((p) => p.index === current);
-
-  // Active standard pad always wins over an active non-standard pad, even if non-standard was current.
-  if (mine?.active && mine.standard) return mine.index;
-  const activeStd = pads.find((p) => p.active && p.standard);
-  if (activeStd) return activeStd.index;
-
-  // Among equals, keep an active current pad, else first active pad.
+  let hasStandard = false;
+  for (let i = 0; i < pads.length; i++) {
+    if (pads[i]!.standard) {
+      hasStandard = true;
+      break;
+    }
+  }
+  let mine: PadCandidate | undefined;
+  let firstActive: PadCandidate | undefined;
+  let first: PadCandidate | undefined;
+  for (let i = 0; i < pads.length; i++) {
+    const p = pads[i]!;
+    if (hasStandard && !p.standard) continue;
+    first ??= p;
+    if (p.index === current) mine = p;
+    if (p.active && !firstActive) firstActive = p;
+  }
   if (mine?.active) return mine.index;
-  const activeAny = pads.find((p) => p.active);
-  if (activeAny) return activeAny.index;
-
-  // Idle: prefer current if standard, else any standard pad, else current, else first connected.
-  if (mine?.standard) return mine.index;
-  const anyStd = pads.find((p) => p.standard);
-  if (anyStd) return anyStd.index;
-  return mine?.index ?? pads[0]!.index;
+  return firstActive?.index ?? mine?.index ?? first?.index ?? null;
 }

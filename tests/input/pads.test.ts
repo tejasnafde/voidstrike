@@ -96,6 +96,25 @@ describe('the current pad', () => {
     expect(choosePad(1, [{ index: 0, active: true, standard: false }])).toBe(0);
     expect(choosePad(1, [{ index: 0, active: false, standard: false }])).toBe(0);
   });
+
+  test('never switches to an active non-standard pad while a standard pad is connected and idle', () => {
+    // Raw pad reports a press one frame before the virtual standard pad -> must stay on standard.
+    expect(choosePad(1, [
+      { index: 0, active: true, standard: false },
+      { index: 1, active: false, standard: true },
+    ])).toBe(1);
+    expect(choosePad(null, [
+      { index: 0, active: true, standard: false },
+      { index: 1, active: false, standard: true },
+    ])).toBe(1);
+    expect(choosePad(0, [
+      { index: 0, active: true, standard: false },
+      { index: 1, active: false, standard: true },
+    ])).toBe(1);
+    // Only a non-standard pad connected -> still used.
+    expect(choosePad(null, [{ index: 0, active: false, standard: false }])).toBe(0);
+    expect(choosePad(null, [{ index: 0, active: true, standard: false }])).toBe(0);
+  });
 });
 
 test('labels follow the letters printed on the pad', () => {

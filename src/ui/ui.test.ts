@@ -8,6 +8,7 @@ import { clock, leadPoint, metres, radarPoint, screenAngle, toLocal } from './hu
 import { isOccluded } from './hud/occlusion';
 import { cleanCode, CODE_CHARS, nameCase, showCode } from './menus';
 import { createFramePacer } from './pacer';
+import { inspectShaderErrors, type ShaderCheckGL } from './shader-errors';
 import { familyFromName } from './labels';
 
 const near = (a: readonly number[], b: readonly number[]): void => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 5));
@@ -206,5 +207,67 @@ describe('HUD marker occlusion', () => {
     expect(isOccluded([-190, 0, z - 400], [-190, 0, z + 400], cap.id)).toBe(false);
     // Straight through the open hangar passage (local z=-40 -> world x=+40).
     expect(isOccluded([40, 0, z - 400], [40, 0, z + 400])).toBe(false);
+  });
+});
+
+describe('shader error inspection', () => {
+  it('skips deleted shaders and programs without querying them and drops them from pending', () => {
+    const COMPLETION = 0x91b1;
+    const COMPILE = 0x8b81;
+    const LINK = 0x8b82;
+    const shDeleted = { id: 'sh-del' } as unknown as WebGLShader;
+    const shPending = { id: 'sh-pend' } as unknown as WebGLShader;
+    const shBad = { id: 'sh-bad' } as unknown as WebGLShader;
+    const prDeleted = { id: 'pr-del' } as unknown as WebGLProgram;
+    const prOk = { id: 'pr-ok' } as unknown as WebGLProgram;
+    const prBad = { id: 'pr-bad' } as unknown as WebGLProgram;
+
+    const liveShaders = new Set<WebGLShader>([shPending, shBad]);
+    const livePrograms = new Set<WebGLProgram>([prOk, prBad]);
+    const queried: unknown[] = [];
+
+    const gl: ShaderCheckGL = {
+      COMPILE_STATUS: COMPILE,
+      LINK_STATUS: LINK,
+      isContextLost: () => false,
+      getExtension: (name) => (name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: COMPLETION } : null),
+      isShader: (s) => s !== null && liveShaders.has(s),
+      isProgram: (p) => p !== null && livePrograms.has(p),
+      getShaderParameter(s, pname) {
+        if (!liveShaders.has(s)) throw new Error('queried deleted shader');
+        queried.push(s);
+        if (pname === COMPLETION) return s !== shPending;
+        return s !== shBad;
+      },
+      getShaderInfoLog: (s) => (s === shBad ? 'ERROR: 0:12: bad uniform' : ''),
+      getProgramParameter(p, pname) {
+        if (!livePrograms.has(p)) throw new Error('queried deleted program');
+        queried.push(p);
+        if (pname === COMPLETION) return true;
+        return p !== prBad;
+      },
+      getProgramInfoLog: (p) => (p === prBad ? 'Link failed: missing varying' : ''),
+    };
+
+    const pendingShaders = [shDeleted, shPending, shBad];
+    const pendingPrograms = [prDeleted, prOk, prBad];
+    const errors: string[] = [];
+    const logged: string[] = [];
+
+    inspectShaderErrors(gl, pendingShaders, pendingPrograms, errors, false, (line) => logged.push(line));
+
+    // Deleted objects were never queried and were dropped; only incomplete shPending stays queued.
+    expect(queried).not.toContain(shDeleted);
+    expect(queried).not.toContain(prDeleted);
+    expect(pendingShaders).toEqual([shPending]);
+    expect(pendingPrograms).toEqual([]);
+    expect(errors).toEqual(['compile: ERROR: 0:12: bad uniform', 'link: Link failed: missing varying']);
+    expect(logged).toHaveLength(2);
+
+    // If shPending is deleted before the forced check, it is skipped and dropped cleanly too.
+    liveShaders.delete(shPending);
+    inspectShaderErrors(gl, pendingShaders, pendingPrograms, errors, true, (line) => logged.push(line));
+    expect(pendingShaders).toEqual([]);
+    expect(errors).toHaveLength(2);
   });
 });

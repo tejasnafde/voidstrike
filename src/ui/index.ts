@@ -8,6 +8,7 @@ import { Menus } from './menus';
 import { installStyle } from './style';
 
 export { createFramePacer, type FpsCap, type FramePacer } from './pacer';
+export { inspectShaderErrors, type ShaderCheckGL } from './shader-errors';
 
 /** The result stays over the last seconds of the fight before the end screen covers it. */
 const VERDICT_SEC = 3;
