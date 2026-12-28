@@ -352,6 +352,18 @@ test('prefers virtual standard pad over raw duplicate, never merges inputs, and 
     r.poll();
     expect(info.mock.calls.length).toBe(countAfterSwitch);
 
+    // Raw pad fires one frame BEFORE the virtual standard pad (standard is idle):
+    // must stay on standard pad, ignore raw input, and not log any switch.
+    stdPad.set(0, false);
+    stdPad.set(7, false);
+    rawPad.buttons[1] = { pressed: true, touched: true, value: 1 };
+    rawPad.buttons[4] = { pressed: true, touched: true, value: 1 };
+    const earlyRaw = r.poll();
+    expect(earlyRaw.boost).toBe(false);
+    expect(earlyRaw.evade).toBe(0);
+    expect(r.input.gamepadName).toBe('Xbox 360 Controller');
+    expect(info.mock.calls.length).toBe(countAfterSwitch);
+
     // Unplug standard pad mid-match -> falls back cleanly to raw pad and logs once.
     r.pads.pop();
     rawPad.buttons[4] = { pressed: false, touched: false, value: 0 };
