@@ -222,7 +222,7 @@ void main(){
 }`;
 
 /** The shaders createBackdrop bakes with, so they can compile before it runs. */
-export const BACKDROP_BAKES = [SKY_BAKE, GIANT_BAKE];
+export const BACKDROP_BAKES = { 'sky bake': SKY_BAKE, 'giant bake': GIANT_BAKE };
 
 function ringTexture(): THREE.DataTexture {
   const n = 2048;

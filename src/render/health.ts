@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { blit, fullscreenMaterial } from './fullscreen';
+import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
 
 // A picture can fail to appear without a word: a shader the driver never finishes, a target
 // it cannot draw into, one NaN in a light. This keeps track of what the menu is waiting for,
@@ -11,14 +11,15 @@ const SAMPLES = [32, 18] as const;
 const DARK = 0.004;
 
 /** r: not a number or endless; g: brightness; b: a sixteenth of it, for what is brighter than white. */
-const LOOK = /* glsl */ `
-uniform sampler2D uTex;
+const look = (cube: boolean): THREE.ShaderMaterial => fullscreenMaterial(/* glsl */ `
+uniform ${cube ? 'samplerCube' : 'sampler2D'} uTex;
 void main(){
-  vec3 c = texture(uTex, vUv).rgb;
+  ${cube ? 'float a = vUv.x * 6.2832, b = (vUv.y - .5) * 3.1416; vec3 at = vec3(cos(a) * cos(b), sin(b), sin(a) * cos(b));' : 'vec2 at = vUv;'}
+  vec3 c = texture(uTex, at).rgb;
   bool bad = any(isnan(c)) || any(isinf(c));
   float m = bad ? 0. : max(c.r, max(c.g, c.b));
   outColor = vec4(bad ? 1. : 0., min(m * 4., 1.), min(m / 16., 1.), 1.);
-}`;
+}`, { uTex: { value: null } }, `look at a ${cube ? 'cube' : 'picture'}`);
 
 export interface Stage {
   name: string;
@@ -68,6 +69,12 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
       if (step) steps.push({ name: step, ms: Math.round(now - since) });
       step = name ?? '';
       since = now;
+    },
+
+    /** Where the time went so far, for the log: each step, then the slowest shaders. */
+    spent(): string {
+      const slowest = [...compiles.values()].filter((p) => p.ms !== null).sort((a, b) => b.ms! - a.ms!).slice(0, 4);
+      return `${steps.map((s) => `${s.name} ${s.ms}`).join(', ')} ms; slowest shaders ${slowest.map((p) => `${p.name || 'unnamed'} ${p.ms}`).join(', ')} ms`;
     },
 
     /** What it is busy with, and for how long. */
@@ -121,16 +128,22 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
         return top < 5 ? 'black' : `ok, brightest ${top} of 255`;
       }).catch((e: unknown) => `could not be read: ${String(e)}`);
       yield;
-      const look = fullscreenMaterial(LOOK, { uTex: { value: null } });
+      // three filters a scene into a cube, and binding one as a flat picture is a WebGL error.
+      const flat = look(false);
+      const cube = look(true);
       const small = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
+      let compiled = false;
+      void compileFullscreen(gl, [flat, cube], small).finally(() => { compiled = true; });
+      while (!compiled) yield;
       const names = stages().map((s) => s.name);
       for (const name of names) {
         // Asked for anew each time: a resize in between replaces them.
         const s = stages().find((x) => x.name === name);
         if (!s) continue;
         const state = s.target ? status(s.target) : 'complete';
-        look.uniforms.uTex!.value = s.texture;
-        blit(gl, look, small);
+        const eye = (s.texture as THREE.CubeTexture).isCubeTexture ? cube : flat;
+        eye.uniforms.uTex!.value = s.texture;
+        blit(gl, eye, small);
         gl.setRenderTarget(null);
         const data = new Uint8Array(w * h * 4);
         reads.push(gl.readRenderTargetPixelsAsync(small, 0, 0, w, h, data).then(() => {
@@ -150,7 +163,8 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
       const error = c.getError();
       void Promise.all([picture, ...reads]).then(([canvasState]) => {
         small.dispose();
-        look.dispose();
+        flat.dispose();
+        cube.dispose();
         found.canvas = String(canvasState);
         const first = [...names, 'canvas'].find((n) => found[n] && !found[n].startsWith('ok'));
         const tiny = Math.min(canvas.width, canvas.height, box.width, box.height) < 2;

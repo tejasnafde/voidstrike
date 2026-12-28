@@ -76,11 +76,17 @@ function* together<A, B>(a: Generator<void, A>, b: Generator<void, B>): Generato
 
 interface Shock { x: number; y: number; z: number; radius: number; life: number; age: number; strength: number }
 
-/** Everything that depends on the quality tier; rebuilt when it changes. */
-interface World {
+/** What the menu draws. It is ready first; the rest of the world is built behind it. */
+interface Front {
   q: Quality;
-  scene: THREE.Scene;
   backdrop: Backdrop;
+  post: Post;
+  hangar: Hangar | null;
+}
+
+/** Everything that depends on the quality tier; rebuilt when it changes. */
+interface World extends Front {
+  scene: THREE.Scene;
   moon: Moon;
   station: Station;
   asteroids: Asteroids;
@@ -89,10 +95,8 @@ interface World {
   sun: THREE.DirectionalLight;
   fleet: Fleet;
   effects: Effects;
-  post: Post;
   plating: Plating;
   noise: THREE.WebGLRenderTarget;
-  hangar: Hangar | null;
   /** What is still to be made ready for a match; null when all is. */
   warm: Steps | null;
 }
@@ -118,6 +122,8 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   let quality: Settings['quality'] = getSettings().quality;
   let world: World | null = null;
   let building: Generator<void, World> | null = null;
+  /** The menu's part of a world that is still being built. */
+  let front: Front | null = null;
   let hurried = false;
   let camera: THREE.PerspectiveCamera = rig.camera;
   let cssW = 1280;
@@ -149,7 +155,8 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
 
   /**
    * Builds the world in steps between frames, so the title answers while it loads.
-   * Shaders compile in the background first. withHangar: the menu's bay as well.
+   * Shaders compile in the background first. withHangar: the menu's bay as well, and before
+   * all it does not need: the moon's shaders alone can take seconds on Direct3D.
    */
   function* assemble(withHangar: boolean): Generator<void, World> {
     const q = QUALITY[quality];
@@ -157,7 +164,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     post.setSize(canvas.width, canvas.height);
     // Shared, or its shaders would compile twice.
     const pmrem = new THREE.PMREMGenerator(gl);
-    const bakes = [...BACKDROP_BAKES, ...MOON_BAKES, NOISE_BAKE].map((source) => fullscreenMaterial(source, {}));
+    const bakes: THREE.ShaderMaterial[] = [];
     const until = function* (work: Promise<unknown>): Generator<void, void> {
       let done = false;
       void work.finally(() => { done = true; });
@@ -165,28 +172,72 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     };
     health.begin('first shaders');
     // One a frame: on a first launch the driver reads each source before it goes to the background.
-    const compiling: Promise<void>[] = [];
-    for (const m of bakes) {
-      compiling.push(compileFullscreen(gl, [m], post.target));
-      if (!hurried) yield;
-    }
-    compiling.push(post.prepare());
-    yield* until(Promise.all(compiling));
+    const compile = function* (sources: Record<string, string>): Generator<void, Promise<unknown>> {
+      const compiling: Promise<void>[] = [];
+      for (const [name, source] of Object.entries(sources)) {
+        const m = fullscreenMaterial(source, {}, name);
+        bakes.push(m);
+        compiling.push(compileFullscreen(gl, [m], post.target));
+        if (!hurried) yield;
+      }
+      return Promise.all(compiling);
+    };
+    const first = yield* compile({ ...BACKDROP_BAKES, 'noise bake': NOISE_BAKE });
+    const passes = post.prepare();
+    yield;
+    const filter = warmFilter(gl, pmrem, () => hurried);
+    filter.next();
+    yield* until(Promise.all([first, passes]));
     gl.shadowMap.enabled = q.shadowMap > 0;
-    const scene = new THREE.Scene();
-    scene.matrixAutoUpdate = false;
-    scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
-    scene.fog.color.copy(HAZE_COLOR);
     health.begin('reflection filter');
-    yield* warmFilter(gl, pmrem, () => hurried);
+    yield* filter;
     health.begin('sky');
     const backdrop = yield* createBackdrop(gl, pmrem, q, () => hurried);
-    scene.environment = backdrop.environment;
-    scene.environmentIntensity = 0.85;
     yield;
     const plating = timed('plating', () => createPlating());
     yield;
     const noise = timed('noise', () => bakeNoise(gl));
+    let hangar: Hangar | null = null;
+    let moonBakes: Promise<unknown> | null = null;
+    let ship: Steps | null = null;
+    if (withHangar) {
+      health.begin('bay shaders');
+      yield;
+      const made = timed('hangar', () => createHangar(pmrem, plating, noise.texture, backdrop.environment, models, q));
+      hangar = made;
+      const sky = backdrop.view();
+      const menu: Front = { q, backdrop, post, hangar };
+      size(menu);
+      gl.setRenderTarget(post.target);
+      const compiled = [gl.compileAsync(made.scene, made.camera), gl.compileAsync(sky, made.camera, made.scene)];
+      gl.setRenderTarget(null);
+      yield;
+      // Behind the bay's own, so they keep the driver busy while the bay is finished.
+      moonBakes = yield* compile(MOON_BAKES);
+      yield* until(Promise.all(compiled));
+      health.begin('bay light');
+      timed('hangar light', () => made.light(sky));
+      yield;
+      // The first picture of the bay would otherwise wait for all its shaders at once.
+      health.begin('bay first draw');
+      const draws = warmScene(gl, made.scene, [made.scene], () => post.target);
+      while (!hurried && !advance(gl, draws)) yield;
+      if (!hurried) yield* post.warm();
+      front = menu;
+      yield;
+      ship = warmShip(made, post);
+      // Files that are late are not waited for here: the rest of the world goes first then.
+      while (!hurried && models.ready?.() !== false && !advance(gl, ship)) yield;
+      if (hurried) made.open();
+    }
+    const scene = new THREE.Scene();
+    scene.matrixAutoUpdate = false;
+    scene.fog = new THREE.FogExp2(0, HAZE_DENSITY);
+    scene.fog.color.copy(HAZE_COLOR);
+    scene.environment = backdrop.environment;
+    scene.environmentIntensity = 0.85;
+    health.begin('moon shaders');
+    yield* until(moonBakes ?? (yield* compile(MOON_BAKES)));
     health.begin('moon and station');
     // The moon keeps the GPU busy, the station this thread.
     const [moon, station] = yield* together(createMoon(gl, q), createStation(plating));
@@ -219,50 +270,32 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       dazzle: (a) => { dazzle = a; },
     }, q);
     scene.add(backdrop.object, moon.object, station.object, asteroids.object, dust.object, flotsam.object, rim, sun, sun.target, fleet.object, effects.object);
-    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, flotsam, sun, fleet, effects, post, plating, noise, hangar: null, warm: null };
+    const made: World = { q, scene, backdrop, moon, station, asteroids, dust, flotsam, sun, fleet, effects, post, plating, noise, hangar, warm: null };
     size(made);
-    if (withHangar) {
-      health.begin('bay shaders');
-      yield;
-      const hangar = timed('hangar', () => createHangar(pmrem, plating, noise.texture, backdrop.environment, models, q));
-      made.hangar = hangar;
-      const sky = backdrop.view();
-      size(made);
-      gl.setRenderTarget(post.target);
-      const compiled = [gl.compileAsync(hangar.scene, hangar.camera), gl.compileAsync(sky, hangar.camera, hangar.scene)];
-      gl.setRenderTarget(null);
-      yield* until(Promise.all(compiled));
-      health.begin('bay light');
-      timed('hangar light', () => hangar.light(sky));
-      if (hurried) hangar.open();
-      yield;
-      // The first picture of the bay would otherwise wait for all its shaders at once.
-      health.begin('bay first draw');
-      const first = warmScene(gl, hangar.scene, [hangar.scene], () => post.target);
-      while (!hurried && !advance(gl, first)) yield;
-      if (!hurried) yield* post.warm();
-    }
     health.begin('ship models');
     pmrem.dispose();
-    made.warm = warmUp(made);
+    made.warm = warmUp(made, ship);
     return made;
   }
 
-  /** The showcased ship first, then everything a match can draw. One share of it runs each frame. */
-  function* warmUp(x: World): Steps {
+  /** The showcased ship, then the bay may show it. */
+  function* warmShip(hangar: Hangar, post: Post): Steps {
+    health.begin('ship shaders');
+    const { cls, team } = showcase;
+    yield* uploadTextures(gl, models.textures?.(cls, team) ?? []);
+    yield 1;
+    const ship = hangar.stage({ cls, team });
+    yield 1;
+    yield* warmScene(gl, hangar.scene, [ship], () => post.target);
+    hangar.open();
+  }
+
+  /** What is left of the ship, then everything a match can draw. One share of it runs each frame. */
+  function* warmUp(x: World, ship: Steps | null): Steps {
     const start = performance.now();
     while (models.ready && !models.ready() && performance.now() - start < MODEL_PATIENCE) yield 1;
     const target = (): THREE.WebGLRenderTarget => x.post.target;
-    health.begin('ship shaders');
-    if (x.hangar) {
-      const { cls, team } = showcase;
-      yield* uploadTextures(gl, models.textures?.(cls, team) ?? []);
-      yield 1;
-      const ship = x.hangar.stage({ cls, team });
-      yield 1;
-      yield* warmScene(gl, x.hangar.scene, [ship], target);
-      x.hangar.open();
-    }
+    if (ship) yield* ship;
     health.begin('match');
     yield* uploadTextures(gl, models.textures?.() ?? []);
     yield* x.fleet.stock();
@@ -279,7 +312,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     let step = building.next();
     while (hurried && !step.done) step = building.next();
     if (!step.done) return null;
-    building = null;
+    building = front = null;
     performance.mark('world built');
     return (world = step.value);
   }
@@ -308,7 +341,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     return full;
   }
 
-  function size(x: World): void {
+  function size(x: Front): void {
     ratio = fit() * governor;
     x.post.setSize(cssW * ratio, cssH * ratio);
     for (const c of [rig.camera, x.hangar?.camera]) if (c) {
@@ -354,15 +387,15 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   canvas.addEventListener('webglcontextrestored', onRestored);
 
   /** The bay if it can be shown now. Whatever goes wrong is reported, and leaves the stand-in. */
-  function bay(): World | null {
+  function bay(): Front | null {
     if (broken && !world) return null;
     try {
       const x = ready(true, false);
       if (health.shaders()) broken = true;
-      return x;
+      return x ?? front;
     } catch (e) {
       health.warn(`the menu scene could not be built: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
-      building = null;
+      building = front = null;
       broken = true;
       return null;
     }
@@ -374,22 +407,24 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       health.warn(`plain menu shown because ${broken ? 'the bay cannot be drawn' : 'the bay is late'}: ${health.waiting()}`);
     }
     fit();
+    gl.info.reset();
     plain!.render(showcase, canvas.width, canvas.height, dt);
   }
 
   /** Everything between the lights and the canvas, in the order it is made. */
   const stages = (): Stage[] => {
-    if (!world?.hangar) return [];
-    const { hangar, backdrop, post } = world;
+    const x = world ?? front;
+    if (!x?.hangar) return [];
+    const { hangar, backdrop, post } = x;
     return [{ name: 'sky light', texture: backdrop.environment }, { name: 'bay light', texture: hangar.scene.environment! }, ...post.stages()];
   };
 
-  function inspect(x: World, now: number): void {
+  function inspect(now: number): void {
     if (!bayAt) {
       bayAt = now;
-      health.note(`menu shown ${((now - menuSince) / 1000).toFixed(1)} s after it was asked for`);
+      health.note(`menu shown ${((now - menuSince) / 1000).toFixed(1)} s after it was asked for: ${health.spent()}`);
     }
-    if (!checking && checks.length && (checks.length === 2 ? now - bayAt > 1000 : !x.warm)) {
+    if (!checking && checks.length && (checks.length === 2 ? now - bayAt > 1000 : world && !world.warm)) {
       checking = health.inspect(checks.shift()!, stages, () => { broken = true; });
     }
     if (checking?.next().done) checking = null;
@@ -431,7 +466,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     x.sun.target.updateMatrixWorld();
   }
 
-  function sunOnScreen(x: World): void {
+  function sunOnScreen(x: Front): void {
     v.copy(camera.position).addScaledVector(SUN_DIR, 1000);
     w.copy(SUN_DIR).transformDirection(camera.matrixWorldInverse);
     if (w.z > -0.2) { x.post.sunScreen.z = 0; return; }
@@ -440,7 +475,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     x.post.sunScreen.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, 1 - THREE.MathUtils.smoothstep(m, 0.96, 1.02));
   }
 
-  function shockRings(x: World, dt: number): void {
+  function shockRings(x: Front, dt: number): void {
     const half = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
     shocks.forEach((s, i) => {
       const out = x.post.shocks[i]!;
@@ -455,7 +490,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     });
   }
 
-  function draw(x: World, scene: THREE.Scene, dt: number): void {
+  function draw(x: Front, scene: THREE.Scene, dt: number): void {
     look.time += dt;
     look.hurt = Math.max(0, look.hurt - dt * 2.6);
     dazzle = Math.max(0, dazzle - dt * 0.42);
@@ -512,7 +547,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       plain ??= createPlainMenu(gl, models);
       const x = bay();
       if (broken || !x?.hangar) {
-        if (x) warm(x);
+        if (world) warm(world);
         if (broken || now - menuSince > BAY_PATIENCE) showPlain(dtSec);
         return;
       }
@@ -520,9 +555,9 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       x.hangar.update(showcase, dtSec);
       camera = x.hangar.camera;
       look.speed = look.fade = look.hurt = 0;
-      warm(x);
+      if (world) warm(world);
       draw(x, x.hangar.scene, dtSec);
-      inspect(x, now);
+      inspect(now);
     },
     project(p) {
       v.set(p[0], p[1], p[2]).applyMatrix4(camera.matrixWorldInverse);
@@ -538,7 +573,8 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       cssH = Math.max(1, height);
       devicePixelRatioCap = pixelRatio;
       pace.forget();
-      if (world) size(world);
+      const x = world ?? front;
+      if (x) size(x);
     },
     dispose() {
       stopListening();

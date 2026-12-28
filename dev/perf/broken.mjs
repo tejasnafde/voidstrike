@@ -13,6 +13,9 @@ const CASES = {
   // Only the first two programs, which belong to the stand-in, ever finish.
   slow: `const first = []; const f = ${GL}.getProgramParameter;
     ${GL}.getProgramParameter = function (p, n) { if (n !== 0x91b1) return f.call(this, p, n); if (!first.includes(p) && first.length < 2) first.push(p); return first.includes(p) && f.call(this, p, n); };`,
+  // The moon's shaders never finish: the menu does not need them.
+  moon: `const f = ${GL}.getProgramParameter;
+    ${GL}.getProgramParameter = function (p, n) { return (n !== 0x91b1 || !this.getAttachedShaders(p).some((s) => /moon \\w+ bake/.test(this.getShaderSource(s)))) && f.call(this, p, n); };`,
   // A real compile error in the fifth and later big shaders.
   refused: `const f = ${GL}.shaderSource; let n = 0;
     ${GL}.shaderSource = function (s, t) { f.call(this, s, t.length > 20000 && ++n > 4 ? t + ' broken' : t); };`,
