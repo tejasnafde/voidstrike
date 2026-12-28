@@ -1,6 +1,6 @@
 import { TICK_DT } from '../shared/constants';
 import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR } from '../shared/map';
-import { LASER, MISSILE, SHIP_STATS } from '../shared/ships';
+import { FEEL, LASER, MISSILE, SHIP_STATS } from '../shared/ships';
 import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
 import { capitalAt, clearSight, segmentHit } from './terrain';
 import { clamp, dist, dot, forward, normalize, rotate, lookAlong } from './vec';
@@ -17,6 +17,9 @@ export const CAPITAL_HULL_HP = 9000;
 const HARDPOINT_HULL_SHARE = { engine: 0.12, bridge: 0.2 } as const;
 /** A crash counts as a kill for whoever hit you this recently. */
 const CREDIT_WINDOW = 8;
+
+/** Guns of every ship bend toward the lead point from the first angle, fully inside the second. Assist widens both. */
+const GUN_BEND = { cone: 0.075, full: 0.035 } as const;
 
 const FLAK = { speed: 560, range: 1150, interval: 1.25, spread: 0.034, burstRadius: 32, damage: 9 } as const;
 const HEAT_RESUME = 0.35;
@@ -187,7 +190,7 @@ export function stepWeapons(ctx: Ctx, ship: ShipState, cmd: InputCmd): void {
   if (ctx.state.phase !== 'battle') return;
 
   if (cmd.firePrimary && !ship.overheated && ship.fireCooldown === 0) {
-    fireLaser(ctx, ship);
+    fireLaser(ctx, ship, cmd.assist ?? 0);
     ship.spawnProtect = 0;
     ship.fireCooldown = st.laserInterval;
     ship.coolDelay = COOL_PAUSE;
@@ -208,7 +211,7 @@ export function stepWeapons(ctx: Ctx, ship: ShipState, cmd: InputCmd): void {
   }
 }
 
-function fireLaser(ctx: Ctx, ship: ShipState): void {
+function fireLaser(ctx: Ctx, ship: ShipState, assist: number): void {
   const st = SHIP_STATS[ship.cls];
   const m = st.muzzles[(ship.muzzle ?? 0) % st.muzzles.length]!;
   ship.muzzle = ((ship.muzzle ?? 0) + 1) % st.muzzles.length;
@@ -229,7 +232,9 @@ function fireLaser(ctx: Ctx, ship: ShipState): void {
     const d = Math.hypot(toT[0], toT[1], toT[2]);
     normalize(toT);
     const off = Math.acos(clamp(dot(fwd, toT), -1, 1));
-    const pull = 0.85 * clamp((0.075 - off) / 0.04, 0, 1);
+    const cone = GUN_BEND.cone + (FEEL.assistCone - GUN_BEND.cone) * assist;
+    const full = GUN_BEND.full + (FEEL.assistFull - GUN_BEND.full) * assist;
+    const pull = 0.85 * clamp((cone - off) / Math.max(1e-3, cone - full), 0, 1);
     if (pull > 0) {
       range = d;
       for (let i = 0; i < 3; i++) aim[i]! += (toT[i]! - aim[i]!) * pull;
@@ -248,6 +253,22 @@ function fireLaser(ctx: Ctx, ship: ShipState): void {
   normalize(aim);
   for (let i = 0; i < 3; i++) muzzle[i]! += ship.pos[i]!;
   addProjectile(ctx, 'laser', ship.id, ship.team, muzzle, aim, LASER.speed, LASER.range / LASER.speed, st.laserDamage, st.capitalDamage, -1);
+}
+
+/**
+ * Share of the turn rate that aim assist leaves this tick, 1 for none: near the
+ * lead point of the locked target the ship turns slower, so the crosshair stays on it.
+ */
+export function aimSlowdown(ctx: Ctx, ship: ShipState, cmd: InputCmd): number {
+  if (!cmd.assist || ship.lockTargetId < 0) return 1;
+  const tp = targetPos(ctx.state, ship.lockTargetId);
+  if (!tp || !isTarget(ctx, ship.team, ship.lockTargetId) || dist(tp, ship.pos) > LASER.range) return 1;
+  forward(ship.rot, fwd);
+  leadPoint(ship.pos, tp, targetVel(ctx.state, ship.lockTargetId), LASER.speed, toT);
+  const x = clamp(1 - offNose(ship, toT) / FEEL.assistCone, 0, 1);
+  if (x === 0 || !sightTo(ship.pos, tp)) return 1;
+  // Eased at both ends: no jolt at the edge, and a wide sticky middle.
+  return 1 - (1 - FEEL.assistSlow) * cmd.assist * x * x * (3 - 2 * x);
 }
 
 /** Angle between the nose (fwd) and a point. */

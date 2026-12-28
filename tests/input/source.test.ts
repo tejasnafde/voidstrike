@@ -97,6 +97,22 @@ describe('controller', () => {
     expect(r.poll().pitch).toBeGreaterThan(normal * 1.3);
   });
 
+  test('only a controller asks for aim assist, as strong as the setting says', () => {
+    const p = fakePad();
+    r.pads.push(p);
+    p.axes = [0, 0, 0.6, 0];
+    expect(r.poll().assist).toBe(1);
+    saveSettings({ aimAssist: 'low' });
+    expect(r.poll().assist).toBe(0.5);
+    saveSettings({ aimAssist: 'off' });
+    expect(r.poll().assist).toBe(0);
+    saveSettings({ aimAssist: 'standard' });
+    p.axes = [0, 0, 0, 0];
+    r.key('KeyW');
+    expect(r.input.device).toBe('keyboard');
+    expect(r.poll().assist ?? 0).toBe(0);
+  });
+
   test('hot plug: the last used pad flies, and losing it asks for pause', () => {
     const a = fakePad(0);
     const b = fakePad(1, 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)');

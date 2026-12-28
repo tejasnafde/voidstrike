@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { CAPITALS } from '../../src/shared/map';
+import { ASTEROIDS, CAPITALS } from '../../src/shared/map';
 import { SHIP_STATS } from '../../src/shared/ships';
 import type { Sim, SimEvent, Vec3 } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
@@ -121,6 +121,65 @@ describe('flight', () => {
     const events = run(rock.sim, 240, inputs([0, input({ boost: true })]));
     expect(of(events, 'kill')).toEqual([{ type: 'kill', killerId: 0, victimId: 0 }]);
     expect(rock.sim.state.score).toEqual([0, 0]);
+  });
+});
+
+describe('aim assist', () => {
+  /** Yaw rate after 0.1 s of a light touch, starting with the nose `off` radians above the locked target. */
+  const turn = (cmd: object, off: number, gap = 600, prepare?: (d: ReturnType<typeof duel>) => void): number => {
+    const d = duel(gap);
+    d.a.lockTargetId = 5;
+    d.a.rot = [Math.sin(off / 2), 0, 0, Math.cos(off / 2)];
+    prepare?.(d);
+    run(d.sim, 6, inputs([0, input({ yaw: 0.2, ...cmd })], [5, hold]));
+    return -d.a.angVel![1];
+  };
+
+  test('a controller pilot turns slower near a locked target, a mouse pilot does not', () => {
+    const mouse = turn({}, 0);
+    const pad = turn({ assist: 1 }, 0);
+    expect(pad).toBeLessThan(mouse * 0.65);
+    expect(pad).toBeGreaterThan(mouse * 0.5);
+    const low = turn({ assist: 0.5 }, 0);
+    expect(low).toBeGreaterThan(pad);
+    expect(low).toBeLessThan(mouse);
+    expect(turn({ assist: 0 }, 0)).toBe(mouse);
+  });
+
+  test('no slowdown off target, out of range, or behind cover', () => {
+    expect(turn({ assist: 1 }, 0.3)).toBe(turn({}, 0.3));
+    expect(turn({ assist: 1 }, 0, 1800)).toBe(turn({}, 0, 1800));
+    // A rock between them.
+    const hidden = (d: ReturnType<typeof duel>): void => {
+      const rock = ASTEROIDS.find((r) => r.radius > 60 && r.radius < 200)!;
+      place(d.a, [rock.pos[0], rock.pos[1], rock.pos[2] + rock.radius + 300]);
+      place(d.b, [rock.pos[0], rock.pos[1], rock.pos[2] - rock.radius - 300]);
+    };
+    expect(turn({ assist: 1 }, 0, 600, hidden)).toBe(turn({}, 0, 600, hidden));
+  });
+
+  test('the guns bend from further out for a controller pilot only', () => {
+    // 0.1 rad off the nose: outside the bend every ship has, inside the assisted one.
+    const shot = (cmd: object): number => {
+      const { sim, a } = duel(600);
+      a.lockTargetId = 5;
+      a.rot = [Math.sin(0.05), 0, 0, Math.cos(0.05)];
+      const e = of(run(sim, 1, inputs([0, input({ firePrimary: true, ...cmd })], [5, hold])), 'fire')[0]!;
+      return Math.asin(e.dir[1]);
+    };
+    expect(shot({})).toBeGreaterThan(0.09);
+    expect(shot({ assist: 1 })).toBeLessThan(0.07);
+  });
+
+  test('a bot that takes over a controller pilot flies without it', () => {
+    const { sim, a } = duel(600);
+    run(sim, 3, inputs([0, input({ assist: 1 })], [5, hold]));
+    expect(a.lastInput!.assist).toBe(1);
+    sim.setPilot(0, null);
+    for (let i = 0; i < 4; i++) {
+      run(sim, 1, inputs([5, hold]));
+      expect(sim.state.ships[0]!.lastInput!.assist).toBeUndefined();
+    }
   });
 });
 

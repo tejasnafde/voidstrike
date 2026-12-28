@@ -214,16 +214,21 @@ export const CLASS: Codec<ShipClassId> = {
 
 const AXIS = sfixed(2, 32767);
 
+/** Aim assist costs its byte only while a controller flies. */
+const assistByte = (v: number | undefined): number => clamp(Math.round((v ?? 0) * 255), 0, 255);
+
 export const INPUT: Codec<InputCmd> = {
   write(o, c) {
+    const assist = assistByte(c.assist);
     o.varint(Math.max(0, c.seq));
     AXIS.write(o, c.pitch);
     AXIS.write(o, c.yaw);
     AXIS.write(o, c.roll);
     UNIT.write(o, c.throttle);
     o.u8(
-      (c.boost ? 1 : 0) | (c.brake ? 2 : 0) | (c.firePrimary ? 4 : 0) | (c.fireSecondary ? 8 : 0) | (c.cycleTarget ? 16 : 0) | (c.evade === 1 ? 32 : 0) | (c.evade === -1 ? 64 : 0),
+      (c.boost ? 1 : 0) | (c.brake ? 2 : 0) | (c.firePrimary ? 4 : 0) | (c.fireSecondary ? 8 : 0) | (c.cycleTarget ? 16 : 0) | (c.evade === 1 ? 32 : 0) | (c.evade === -1 ? 64 : 0) | (assist ? 128 : 0),
     );
+    if (assist) o.u8(assist);
   },
   read(i) {
     const seq = i.varint();
@@ -244,6 +249,7 @@ export const INPUT: Codec<InputCmd> = {
       fireSecondary: (b & 8) !== 0,
       cycleTarget: (b & 16) !== 0,
       evade: b & 32 ? 1 : b & 64 ? -1 : 0,
+      assist: b & 128 ? i.u8() / 255 : undefined,
     };
   },
 };
@@ -264,5 +270,6 @@ export function asSent(cmd: InputCmd): InputCmd {
     fireSecondary: !!cmd.fireSecondary,
     evade: cmd.evade === 1 ? 1 : cmd.evade === -1 ? -1 : 0,
     cycleTarget: !!cmd.cycleTarget,
+    assist: assistByte(cmd.assist) / 255 || undefined,
   };
 }

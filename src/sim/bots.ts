@@ -484,6 +484,8 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
     cmd.fireSecondary = false;
     cmd.evade = 0;
     cmd.cycleTarget = false;
+    // The slot may have been a controller pilot's before this bot took the seat.
+    cmd.assist = undefined;
   }
   forward(ship.rot, nose);
 

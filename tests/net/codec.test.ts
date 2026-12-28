@@ -3,8 +3,8 @@ import { SNAPSHOT_RATE } from '../../src/shared/constants';
 import type { MatchConfig, Quat, ShipState, SimEvent, WorldState } from '../../src/shared/types';
 import { readEvents, writeEvents } from '../../src/net/events';
 import { SnapshotDecoder, SnapshotEncoder, seatsOf } from '../../src/net/snapshot';
-import { Smoother } from '../../src/net/view';
-import { ROT, Reader, Writer, asSent } from '../../src/net/wire';
+import { InputLatch, Smoother } from '../../src/net/view';
+import { INPUT, ROT, Reader, Writer, asSent } from '../../src/net/wire';
 import { createFakeSim } from './fake-sim';
 import { input } from './harness';
 
@@ -233,6 +233,23 @@ test('events round trip, including kinds the codec has no table for', () => {
   const o = new Writer();
   writeEvents(o, 9, list);
   expect(readEvents(new Reader(o.done()))).toEqual({ seq: 9, list });
+});
+
+test('aim assist reaches the host as the pilot predicts with it, and costs a mouse pilot nothing', () => {
+  const bytes = (assist?: number): Uint8Array => {
+    const o = new Writer();
+    INPUT.write(o, input({ seq: 5, assist }));
+    return o.done();
+  };
+  for (const assist of [0.5, 1]) expect(INPUT.read(new Reader(bytes(assist))).assist).toBe(asSent(input({ assist })).assist);
+  expect(INPUT.read(new Reader(bytes(1))).assist).toBe(1);
+  expect(INPUT.read(new Reader(bytes())).assist).toBeUndefined();
+  expect(bytes(0)).toEqual(bytes());
+  expect(bytes(1)).toHaveLength(bytes().length + 1);
+
+  const latch = new InputLatch();
+  latch.frame(input({ assist: 1 }));
+  expect(latch.tick().assist).toBe(1);
 });
 
 test('an input survives being sent twice unchanged', () => {

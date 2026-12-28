@@ -226,6 +226,7 @@ export class InputLatch {
       fireSecondary: this.tapSecondary || h.fireSecondary,
       evade: this.tapEvade !== 0 ? this.tapEvade : h.evade,
       cycleTarget: this.tapCycle || h.cycleTarget,
+      assist: h.assist,
     };
     this.tapEvade = 0;
     this.tapCycle = false;
