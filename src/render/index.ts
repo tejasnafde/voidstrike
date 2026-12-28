@@ -113,6 +113,11 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
   // Reading back every shader's log stalls the first draw of each.
   gl.debug.checkShaderErrors = import.meta.env.DEV;
 
+  // The model loader asks for these later, when the driver is busy compiling, and would wait for it. three keeps the answers.
+  for (const name of ['astc', 'etc1', 'etc', 's3tc', 'pvrtc']) gl.extensions.has(`WEBGL_compressed_texture_${name}`);
+  gl.extensions.has('EXT_texture_compression_bptc');
+  gl.extensions.has('WEBKIT_WEBGL_compressed_texture_pvrtc');
+
   const rig = new CameraRig();
   const look: FrameLook = { time: 0, speed: 0, hurt: 0, fade: 0, exposure: 1 };
   const shadowBox: ShadowBox = { center: new THREE.Vector3(), right: new THREE.Vector3(), up: new THREE.Vector3(), half: SHADOW_HALF };
@@ -424,7 +429,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       bayAt = now;
       health.note(`menu shown ${((now - menuSince) / 1000).toFixed(1)} s after it was asked for: ${health.spent()}`);
     }
-    if (!checking && checks.length && (checks.length === 2 ? now - bayAt > 1000 : world && !world.warm)) {
+    if (!checking && checks.length && (checks.length === 2 ? now - bayAt > (world ? 1000 : 4000) : world && !world.warm)) {
       checking = health.inspect(checks.shift()!, stages, () => { broken = true; });
     }
     if (checking?.next().done) checking = null;

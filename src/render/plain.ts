@@ -72,7 +72,10 @@ export function createPlainMenu(gl: THREE.WebGLRenderer, build: ModelBuilders): 
       camera.updateProjectionMatrix();
       target.setSize(width, height);
       gl.setRenderTarget(target);
+      // See-through where no ship is, so the ground shows.
+      gl.setClearAlpha(0);
       gl.clear();
+      gl.setClearAlpha(1);
       gl.render(scene, camera);
       blit(gl, copy, null);
     },

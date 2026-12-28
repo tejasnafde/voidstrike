@@ -119,54 +119,56 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
      */
     *inspect(when: string, stages: () => Stage[], bad: () => void): Generator<void, void> {
       const [w, h] = SAMPLES;
-      const found: Record<string, string> = {};
-      const reads: Promise<unknown>[] = [];
-      const picture = createImageBitmap(canvas, { resizeWidth: w, resizeHeight: h }).then((small) => {
-        const flat = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true })!;
-        flat.drawImage(small, 0, 0);
-        small.close();
-        const top = flat.getImageData(0, 0, w, h).data.reduce((m, x, i) => (i % 4 === 3 ? m : Math.max(m, x)), 0);
-        return top < 5 ? 'black' : `ok, brightest ${top} of 255`;
-      }).catch((e: unknown) => `could not be read: ${String(e)}`);
+      const names = stages().map((s) => s.name);
+      // One picture for all, the canvas in the lowest row: each reading back holds up the driver.
+      const all = new THREE.WebGLRenderTarget(w, h * (names.length + 1), { depthBuffer: false });
+      gl.setRenderTarget(all);
+      c.bindFramebuffer(c.READ_FRAMEBUFFER, null);
+      c.blitFramebuffer(0, 0, canvas.width, canvas.height, 0, 0, w, h, c.COLOR_BUFFER_BIT, c.LINEAR);
+      gl.setRenderTarget(null);
       yield;
       // three filters a scene into a cube, and binding one as a flat picture is a WebGL error.
       const flat = look(false);
       const cube = look(true);
-      const small = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
       let compiled = false;
-      void compileFullscreen(gl, [flat, cube], small).finally(() => { compiled = true; });
+      void compileFullscreen(gl, [flat, cube], all).finally(() => { compiled = true; });
       while (!compiled) yield;
-      const names = stages().map((s) => s.name);
-      for (const name of names) {
+      for (const [i, name] of names.entries()) {
         // Asked for anew each time: a resize in between replaces them.
         const s = stages().find((x) => x.name === name);
         if (!s) continue;
-        const state = s.target ? status(s.target) : 'complete';
         const eye = (s.texture as THREE.CubeTexture).isCubeTexture ? cube : flat;
         eye.uniforms.uTex!.value = s.texture;
-        blit(gl, eye, small);
+        all.viewport.set(0, h * (i + 1), w, h);
+        blit(gl, eye, all);
         gl.setRenderTarget(null);
-        const data = new Uint8Array(w * h * 4);
-        reads.push(gl.readRenderTargetPixelsAsync(small, 0, 0, w, h, data).then(() => {
-          let broken = 0;
-          let top = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            if (data[i]! > 127) broken++;
-            top = Math.max(top, data[i + 1]! / 1020, (data[i + 2]! / 255) * 16);
-          }
-          found[name] = state !== 'complete' ? state : broken ? `${broken} of ${w * h} samples are not numbers` : top < DARK ? (s.mayBeDark ? 'ok, dark' : 'black') : `ok, brightest ${top.toFixed(2)}`;
-        }, (e: unknown) => { found[name] = `could not be read: ${String(e)}`; }));
         yield;
       }
       const box = canvas.getBoundingClientRect();
       const view = c.getParameter(c.VIEWPORT) as Int32Array;
       const size = `canvas ${canvas.width}x${canvas.height}, drawn at ${c.drawingBufferWidth}x${c.drawingBufferHeight}, viewport ${[...view].join(' ')}, scissor ${c.isEnabled(c.SCISSOR_TEST) ? 'on' : 'off'}, shown at ${Math.round(box.width)}x${Math.round(box.height)}, pixel ratio ${devicePixelRatio}`;
       const error = c.getError();
-      void Promise.all([picture, ...reads]).then(([canvasState]) => {
-        small.dispose();
+      const data = new Uint8Array(w * h * (names.length + 1) * 4);
+      void gl.readRenderTargetPixelsAsync(all, 0, 0, w, h * (names.length + 1), data).then(() => {
+        const found: Record<string, string> = {};
+        const now = stages();
+        names.forEach((name, i) => {
+          let broken = 0;
+          let top = 0;
+          for (let k = w * h * (i + 1) * 4, end = k + w * h * 4; k < end; k += 4) {
+            if (data[k]! > 127) broken++;
+            top = Math.max(top, data[k + 1]! / 1020, (data[k + 2]! / 255) * 16);
+          }
+          const s = now.find((x) => x.name === name);
+          const fine = !broken && top >= DARK;
+          const state = !fine && s?.target ? status(s.target) : 'complete';
+          found[name] = state !== 'complete' ? state : broken ? `${broken} of ${w * h} samples are not numbers` : fine ? `ok, brightest ${top.toFixed(2)}` : s?.mayBeDark ? 'ok, dark' : 'black';
+        });
+        const top = data.subarray(0, w * h * 4).reduce((m, x, i) => (i % 4 === 3 ? m : Math.max(m, x)), 0);
+        found.canvas = top < 5 ? 'black' : `ok, brightest ${top} of 255`;
+        all.dispose();
         flat.dispose();
         cube.dispose();
-        found.canvas = String(canvasState);
         const first = [...names, 'canvas'].find((n) => found[n] && !found[n].startsWith('ok'));
         const tiny = Math.min(canvas.width, canvas.height, box.width, box.height) < 2;
         selfCheck = { when, passed: !first && !tiny && error === 0, firstBad: first ?? (tiny ? 'size' : null), stages: found, size, glError: error };
@@ -175,7 +177,7 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
         else if (error) warn(`${when}: WebGL error 0x${error.toString(16)}`);
         else note(`${when}: every stage is fine; ${size}`);
         if (found.canvas === 'black' || names.some((n) => found[n]?.endsWith('not numbers'))) bad();
-      });
+      }, (e: unknown) => warn(`${when}: could not be read: ${String(e)}`));
     },
 
     report(): Record<string, unknown> {
