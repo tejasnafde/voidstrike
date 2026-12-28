@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { getSettings, onSettingsChange, type Settings } from '../shared/settings';
-import type { FrameResult, GameRenderer, ShipClassId, Team } from '../shared/types';
+import type { FrameResult, GameRenderer, Showcase } from '../shared/types';
 import { createAsteroids, type Asteroids, type ShadowBox } from './asteroids';
 import { BACKDROP_BAKES, createBackdrop, type Backdrop } from './backdrop';
 import { CameraRig } from './camera';
 import { createDust, type Dust } from './dust';
 import { compileFullscreen, fullscreenMaterial } from './fullscreen';
 import { Fleet, type ModelBuilders } from './fleet';
-import { createHangar, type Hangar, type Showcase } from './hangar';
+import { createHangar, type Hangar } from './hangar';
 import { createPlating, type Plating } from './materials';
 import { bakeNoise, NOISE_BAKE } from './noise';
 import { createHealth, type Stage } from './health';
@@ -545,7 +545,7 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       warm(x);
       draw(x, x.scene, dtSec);
     },
-    renderMenu(choice: { cls: ShipClassId; team: Team }, dtSec) {
+    renderMenu(choice: Showcase, dtSec) {
       showcase = choice;
       const now = performance.now();
       menuSince ||= now;

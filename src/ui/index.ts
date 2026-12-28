@@ -115,7 +115,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
   return {
     menus,
     get showcase() {
-      return { cls: menus.setup.cls, team: menus.setup.team };
+      return { cls: menus.setup.cls, team: menus.setup.team, clearLeft: menus.clearLeft };
     },
     get paused() {
       return playing?.role === 'offline' && last?.state.phase !== 'ended' && menus.current !== null;

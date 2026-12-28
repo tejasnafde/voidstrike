@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import type { Showcase } from '../shared/types';
+import { lookBeside } from './camera';
 import type { ModelBuilders } from './fleet';
 import { SHIP_SIZE } from './fleet';
 import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
-import type { Showcase } from './hangar';
 import type { ShipModel } from './ships';
 
 // The menu when its bay is late or cannot be drawn: the chosen ship, plainly lit, on a dark
@@ -68,7 +69,7 @@ export function createPlainMenu(gl: THREE.WebGLRenderer, build: ModelBuilders): 
       camera.position.set(Math.sin(a) * far, length * 0.13 + 2, Math.cos(a) * far);
       camera.lookAt(0, 0, 0);
       camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      lookBeside(camera, showcase.clearLeft ?? 0);
       target.setSize(width, height);
       gl.setRenderTarget(target);
       // See-through where no ship is, so the ground shows.

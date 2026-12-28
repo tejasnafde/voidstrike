@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { ShipClassId, Team } from '../shared/types';
+import type { Showcase } from '../shared/types';
+import { lookBeside } from './camera';
 import type { ModelBuilders } from './fleet';
 import { SHIP_SIZE } from './fleet';
 import { Builder, hullMaterial, type Plating } from './materials';
@@ -31,8 +32,6 @@ void main(){
   float d = .30 + 1.3 * texture(uNoise, vP.xy * .021 + vec2(vP.z * .013, uTime * .006)).z;
   outColor = vec4(uColor * a * d, 0.);
 }`;
-
-export interface Showcase { cls: ShipClassId; team: Team }
 
 export interface Hangar {
   scene: THREE.Scene;
@@ -262,6 +261,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   let shadowAge = 0;
   let swap = 1;
   let opened = false;
+  let clearLeft: number | null = null;
   const stage = (s: Showcase): ShipModel => {
     const name = `${s.cls}/${s.team}`;
     let m = models.get(name);
@@ -312,13 +312,19 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
 
       shaftMat.uniforms.uTime!.value = time;
       const a = 0.62 + time * 0.055;
-      const dist = len * 1.55 + 7 + (1 - e) * 2;
+      // Moves over with the plate when a wider or narrower screen opens.
+      const goal = showcase.clearLeft ?? 0;
+      clearLeft = clearLeft === null ? goal : clearLeft + (goal - clearLeft) * (1 - Math.exp(-7 * dt));
+      // Metres of picture right of the plate per metre of distance. Step back when the wings would not fit.
+      const free = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * (1 - clearLeft);
+      const dist = Math.max(len * 1.55 + 7, (len * 1.3) / free) + (1 - e) * 2;
       // A bomber's circle is wider than the bay: slide along the wall, not into it.
       const side = THREE.MathUtils.clamp(Math.sin(a) * dist, 7 - HALF_W, HALF_W - 7);
       camera.position.set(side, 4.2 + len * 0.13 + 1.3 * Math.sin(time * 0.071), Math.cos(a) * dist).applyQuaternion(bay.quaternion);
       const target = tmp.set(0, 4.5, 0).applyQuaternion(bay.quaternion);
       camera.up.copy(up);
       camera.lookAt(target);
+      lookBeside(camera, clearLeft);
       camera.updateMatrixWorld(true);
     },
     dispose() {

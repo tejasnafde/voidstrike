@@ -105,7 +105,8 @@ const SKY_VERT = /* glsl */ `
 out vec3 vDir;
 void main(){
   vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1.;
-  vec3 v = vec3(p.x / projectionMatrix[0][0], p.y / projectionMatrix[1][1], -1.);
+  // The third column is the sideways slide of the menu camera, 0 in a match.
+  vec3 v = vec3((p + projectionMatrix[2].xy) / vec2(projectionMatrix[0][0], projectionMatrix[1][1]), -1.);
   vDir = v * mat3(viewMatrix);
 #ifdef USE_REVERSED_DEPTH_BUFFER
   gl_Position = vec4(p, 0., 1.);
