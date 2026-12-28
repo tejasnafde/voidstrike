@@ -103,6 +103,8 @@ export function* bake(gl: THREE.WebGLRenderer, material: THREE.ShaderMaterial, t
   const { width, height, texture } = target;
   const mips = texture.generateMipmaps;
   target.scissorTest = true;
+  // The last one may have been a light shader on an idle GPU: find this one's pace anew.
+  share = Math.min(share, 1 << 17);
   for (let f = 0; f < faces; f++) {
     if (faces > 1) material.uniforms.uFace!.value = f;
     for (let y = 0; y < height;) {
