@@ -1,7 +1,7 @@
 import { createInput, rumbleFor } from './input';
 import { getSettings, onSettingsChange } from './shared/settings';
 import type { FrameResult, GameAudio, GameRenderer, GameSession, MatchConfig, NetApi, SimEvent, Vec3 } from './shared/types';
-import { createFramePacer, createUI } from './ui';
+import { createFramePacer, createUI, inspectShaderErrors } from './ui';
 
 // Integration only: build each module, run the frame loop. No game logic here.
 // The menu and input mount immediately so the title screen is interactive before
@@ -227,40 +227,8 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
 
   const glErrName = (code: number): string => GL_ERR_NAMES[code] ?? `0x${code.toString(16)}`;
 
-  const inspectShaderErrors = (force: boolean): void => {
-    const gl = glRef;
-    if (!gl || gl.isContextLost()) return;
-    const parallel = gl.getExtension('KHR_parallel_shader_compile') as { COMPLETION_STATUS_KHR: number } | null;
-
-    let keepS = 0;
-    for (let i = 0; i < pendingShaders.length; i++) {
-      const sh = pendingShaders[i]!;
-      if (!force && parallel && !gl.getShaderParameter(sh, parallel.COMPLETION_STATUS_KHR)) {
-        pendingShaders[keepS++] = sh;
-        continue;
-      }
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        const log = (gl.getShaderInfoLog(sh) || 'unknown compile error').trim();
-        if (shaderErrors.length < 24) shaderErrors.push(`compile: ${log}`);
-        console.info(`[vs] shader compile error: ${log.replace(/\s+/g, ' ').slice(0, 300)}`);
-      }
-    }
-    pendingShaders.length = keepS;
-
-    let keepP = 0;
-    for (let i = 0; i < pendingPrograms.length; i++) {
-      const pr = pendingPrograms[i]!;
-      if (!force && parallel && !gl.getProgramParameter(pr, parallel.COMPLETION_STATUS_KHR)) {
-        pendingPrograms[keepP++] = pr;
-        continue;
-      }
-      if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) {
-        const log = (gl.getProgramInfoLog(pr) || 'unknown link error').trim();
-        if (shaderErrors.length < 24) shaderErrors.push(`link: ${log}`);
-        console.info(`[vs] program link error: ${log.replace(/\s+/g, ' ').slice(0, 300)}`);
-      }
-    }
-    pendingPrograms.length = keepP;
+  const checkShaderErrors = (force: boolean): void => {
+    inspectShaderErrors(glRef, pendingShaders, pendingPrograms, shaderErrors, force, (line) => console.info(line));
   };
 
   // Instrument WebGL2 compileShader/linkProgram once on the game canvas to log compile counts, CPU ms, and errors.
@@ -368,7 +336,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
   // Start-up self-check watchdog: if menu still has not rendered after 15 s, log why.
   setTimeout(() => {
     if (menuFrameLogged) return;
-    inspectShaderErrors(true);
+    checkShaderErrors(true);
     const gl = glRef;
     if (gl && !gl.isContextLost()) lastGlError = gl.getError();
     const reason = !lastRenderer
@@ -388,7 +356,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
   (window as unknown as { __vsDiag?: { collect(): unknown } }).__vsDiag = {
     collect() {
       const nowMs = performance.now();
-      inspectShaderErrors(true);
+      checkShaderErrors(true);
       const gl = glRef;
       let webgl: Record<string, unknown> | null = null;
       if (gl) {
@@ -491,7 +459,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
       const calls = r?.gl?.info?.render?.calls ?? 0;
       if (!inMatch && !menuFrameLogged && calls > 0) {
         menuFrameLogged = true;
-        inspectShaderErrors(false);
+        checkShaderErrors(false);
         const gl = glRef;
         if (gl && !gl.isContextLost()) lastGlError = gl.getError();
         const tris = r?.gl?.info?.render?.triangles ?? 0;
@@ -506,7 +474,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
         logShaders('menu', r, nowMs);
       } else if (inMatch && !matchFrameLogged && calls > 0) {
         matchFrameLogged = true;
-        inspectShaderErrors(false);
+        checkShaderErrors(false);
         console.info(`[vs] first-match-frame ${Math.round(nowMs - matchLaunchAt)}ms`);
         if (shaderLinks > lastLoggedShaderLinks) logShaders('match', r, nowMs);
       }
@@ -532,7 +500,7 @@ function createDesktopLog(targetCanvas: HTMLCanvasElement): DesktopLog | null {
         console.info(
           `[vs] stat screen=${bucket.screen} fps=${bucket.fps.toFixed(1)} frame=${bucket.p50Gap.toFixed(1)}/${bucket.worstGap.toFixed(1)}ms cpu=${bucket.p50Cpu.toFixed(1)}/${bucket.worstCpu.toFixed(1)}ms quality=${getSettings().quality} scale=${scale !== undefined ? scale.toFixed(2) : 'n/a'} calls=${calls} tris=${tris} heap=${heap}`,
         );
-        inspectShaderErrors(false);
+        checkShaderErrors(false);
         if (!matchReadyLogged && performance.getEntriesByName('match ready').length > 0) {
           matchReadyLogged = true;
           logShaders('match-ready', r, nowMs);
