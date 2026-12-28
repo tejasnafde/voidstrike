@@ -114,7 +114,8 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
 
     /**
      * Looks at the canvas just drawn, then at one stage of it per step, and reports the first
-     * that is black, broken or incomplete. bad: called if the canvas itself is black.
+     * that is black, broken or incomplete. bad: called if the canvas is black, or a stage holds
+     * what is not a number: lamps can still shine in a picture that is black all around them.
      */
     *inspect(when: string, stages: () => Stage[], bad: () => void): Generator<void, void> {
       const [w, h] = SAMPLES;
@@ -173,7 +174,7 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
         else if (tiny) warn(`${when}: nothing to draw on: ${size}`);
         else if (error) warn(`${when}: WebGL error 0x${error.toString(16)}`);
         else note(`${when}: every stage is fine; ${size}`);
-        if (found.canvas === 'black') bad();
+        if (found.canvas === 'black' || names.some((n) => found[n]?.endsWith('not numbers'))) bad();
       });
     },
 

@@ -12,7 +12,9 @@ const COPY = /* glsl */ `
 uniform sampler2D uTex;
 void main(){
   vec4 c = texture(uTex, vUv);
-  outColor = vec4(mix(mix(vec3(.012, .018, .03), vec3(.05, .07, .10), vUv.y), c.rgb, c.a), 1.);
+  vec3 lit = mix(vec3(.012, .018, .03), vec3(.05, .07, .10), vUv.y) * (1. - c.a) + c.rgb;
+  // Light adds up in linear numbers; the canvas wants them the way a screen does.
+  outColor = vec4(pow(lit, vec3(1. / 2.2)), 1.);
 }`;
 
 export interface PlainMenu {
@@ -25,7 +27,8 @@ export function createPlainMenu(gl: THREE.WebGLRenderer, build: ModelBuilders): 
   const camera = new THREE.PerspectiveCamera(36, 1, 0.3, 400);
   const paint = new THREE.MeshLambertMaterial({ color: 0x8b95a5 });
   const sun = new THREE.DirectionalLight(0xfff0dc, 2.6);
-  sun.position.set(-3, 5, 2);
+  // On the camera's side, or the ship would be a silhouette.
+  sun.position.set(3, 5, 4);
   scene.add(sun, new THREE.HemisphereLight(0x9fb4d8, 0x20242c, 0.9));
   const target = new THREE.WebGLRenderTarget(16, 16, { samples: 4 });
   const copy = fullscreenMaterial(COPY, { uTex: { value: target.texture } });
