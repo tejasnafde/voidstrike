@@ -158,15 +158,16 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
   expect(median).toBeLessThan(0.5);
 });
 
-// Recorded from unmodified code before CPU optimization pass (seed 42, 3600 ticks, botSkill 0.6).
+// Seed 42, 3600 ticks, botSkill 0.6. Recorded again on 2026-12-28 for the faster handling numbers; with the
+// numbers before that, the same code still gave the hashes from before the CPU optimization pass.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
-    state: 'ef2ddea19a3d62779e2b21d5e908524fb707a9497a8c7c66aff5e169832133e4',
-    events: 'd01c6887d01f030d2ecc665eecf997ffa077e9fac1c3f5c4ba4d2b3e0a46c7c1',
+    state: 'ef49af2ba0d777338353a734073e95cd31344ae541519a32afbf88274428a549',
+    events: 'f114b33a49cf6ccbb43d186a14109e7e23897586b23b0aaae2db73ab504f2e3d',
   },
   dogfight: {
-    state: '44e2e8b1fc7edfa62ec6e75bc743b376fb19eb2f36729fa1656bfa2b41f33bd4',
-    events: '0235bcf39ec05439265bf73c421f7bc12bff7c86e7aa72f5ef3264d0a68b3c68',
+    state: '6b27d708b02cb352af9f84604b37e32e6ee6e623fcb510fe170b68f2ad41015f',
+    events: '56178249dee5200e3f8a31473e3a219b0c4dfc7e84ab6fc2067d89fb221bebec',
   },
 };
 
