@@ -26,18 +26,18 @@ describe('stick shaping', () => {
     }
   });
 
-  test('half stick is fine aim and the edge is steep', () => {
+  test('half stick steers with purpose and the edge is steeper', () => {
     const half = shapeStick(0.5, 0, TUNING.aim)[0];
-    expect(half).toBeGreaterThan(0.15);
-    expect(half).toBeLessThan(0.32);
-    const slope = (x: number): number => (responseCurve(x + 0.01, 0.38) - responseCurve(x, 0.38)) / 0.01;
-    expect(slope(0.95)).toBeGreaterThan(4 * slope(0.02));
+    expect(half).toBeGreaterThan(0.28);
+    expect(half).toBeLessThan(0.45);
+    const slope = (x: number): number => (responseCurve(x + 0.01, TUNING.aim.centre) - responseCurve(x, TUNING.aim.centre)) / 0.01;
+    expect(slope(0.95)).toBeGreaterThan(2.5 * slope(0.02));
   });
 
   test('the curve never goes back and sensitivity raises the middle', () => {
     let last = -1;
     for (let x = 0; x <= 1; x += 0.02) {
-      const v = responseCurve(x, 0.38);
+      const v = responseCurve(x, TUNING.aim.centre);
       expect(v).toBeGreaterThan(last);
       last = v;
     }

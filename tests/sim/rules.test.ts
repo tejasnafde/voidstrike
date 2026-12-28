@@ -3,6 +3,7 @@ import { CAPITALS } from '../../src/shared/map';
 import { SHIP_STATS } from '../../src/shared/ships';
 import type { Sim, SimEvent, Vec3 } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
+import { turnFactor } from '../../src/sim/flight';
 import { HARDPOINTS } from '../../src/sim/world';
 import { duel, human, input, inputs, place, run } from './helpers';
 
@@ -38,16 +39,31 @@ describe('flight', () => {
     expect(after({ roll: 1 })[2]).toBeLessThan(-0.1);
   });
 
-  test('turning is quickest near mid throttle, and tighter on the brake', () => {
+  test('turning is slower at idle, and tighter on the brake', () => {
     const { sim, a } = duel(3000);
     const rate = (patch: object): number => {
       place(a, [0, 2500, 2000]);
       run(sim, 90, inputs([0, input({ pitch: 1, ...patch })]));
       return a.angVel![0];
     };
-    expect(rate({ throttle: 0.5 })).toBeGreaterThan(rate({ throttle: 1 }) * 1.1);
     expect(rate({ throttle: 0.5 })).toBeGreaterThan(rate({ throttle: 0 }) * 1.1);
     expect(rate({ throttle: 0, brake: true })).toBeGreaterThan(rate({ throttle: 0 }) * 1.1);
+  });
+
+  test('no speed costs more than 15 percent of the turn rate, boost included', () => {
+    for (const st of Object.values(SHIP_STATS)) {
+      const at = (v: number): number => turnFactor(v, st.minSpeed, st.maxSpeed);
+      expect(at((st.minSpeed + st.maxSpeed) / 2)).toBe(1);
+      for (const v of [0, st.minSpeed, st.maxSpeed, st.boostSpeed]) expect(at(v)).toBeCloseTo(0.85);
+      expect(at(st.minSpeed + (st.maxSpeed - st.minSpeed) * 0.75)).toBeCloseTo(0.925);
+      expect(st.yawRate / st.pitchRate).toBeCloseTo(0.9, 1);
+    }
+  });
+
+  test('the ship reaches most of its turn rate in 0.2 s', () => {
+    const { sim, a } = duel(3000);
+    run(sim, 12, inputs([0, input({ yaw: 1 })]));
+    expect(-a.angVel![1]).toBeGreaterThan(SHIP_STATS.fighter.yawRate * 0.85);
   });
 
   test('boost runs dry and stays off until the button is let go', () => {

@@ -61,10 +61,10 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     maxSpeed: 215,
     boostSpeed: 390,
     accel: 150,
-    pitchRate: 1.75,
-    yawRate: 1.3,
+    pitchRate: 2.36,
+    yawRate: 2.12,
     rollRate: 3.6,
-    grip: 4.6,
+    grip: 5.75,
     boostDrain: 0.26,
     boostRegen: 0.13,
     evadeCooldown: 3.5,
@@ -94,10 +94,10 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     maxSpeed: 185,
     boostSpeed: 330,
     accel: 125,
-    pitchRate: 1.5,
-    yawRate: 1.12,
+    pitchRate: 2.02,
+    yawRate: 1.82,
     rollRate: 3.1,
-    grip: 4,
+    grip: 5,
     boostDrain: 0.24,
     boostRegen: 0.11,
     evadeCooldown: 4,
@@ -127,10 +127,10 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     maxSpeed: 155,
     boostSpeed: 265,
     accel: 90,
-    pitchRate: 1.12,
-    yawRate: 0.86,
+    pitchRate: 1.51,
+    yawRate: 1.36,
     rollRate: 2.3,
-    grip: 3.2,
+    grip: 4,
     boostDrain: 0.22,
     boostRegen: 0.1,
     evadeCooldown: 5.5,
@@ -148,6 +148,29 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     lockTime: 1,
     capitalDamage: 2.4,
   },
+};
+
+/**
+ * How the ships handle, in one place: the sim reads it every tick, and only
+ * dev/input.html writes to it. In a real match every peer must fly on the same
+ * numbers, so the game itself never changes them.
+ */
+export const FEEL = {
+  /** Multipliers on the rates and grip of every class. */
+  pitch: 1,
+  yaw: 1,
+  roll: 1,
+  grip: 1,
+  /** How fast turn rates follow the stick, per second. 14 reaches 94% in 0.2 s. */
+  response: 14,
+  /** Share of the turn rate left at the worst speeds: idle, full throttle and boost. */
+  turnFloor: 0.85,
+  /** Aim assist: it starts when the nose is this close to the lead point, radians. */
+  assistCone: 0.14,
+  /** The guns bend fully inside this angle. */
+  assistFull: 0.07,
+  /** Share of the turn rate left with the nose right on the lead point. */
+  assistSlow: 0.55,
 };
 
 /** The same for every class, so one lead formula works for all: aim at pos + vel * distance / speed. */

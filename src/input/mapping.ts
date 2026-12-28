@@ -15,9 +15,9 @@ export interface StickTuning {
  *
  * aim (right stick): inner 0.10 covers the rest drift of worn Xbox and DualSense
  * sticks (typically 0.03 to 0.08) without eating fine aim. outer 0.94 because many
- * pads never report 1.0 on the diagonals. centre 0.38: half stick gives about 25%
- * of the turn rate, so tracking a target 1 km out needs no trembling thumb, while
- * the last third of travel climbs steeply to the full rate.
+ * pads never report 1.0 on the diagonals. centre 0.55: half stick gives about 31%
+ * of the turn rate, enough to swerve without pushing to the edge, while the last
+ * third of travel still climbs to the full rate.
  *
  * lever (left stick): a wider inner of 0.16, because a thumb resting there must not
  * change speed, and a straighter curve, because roll and throttle are coarse.
@@ -25,7 +25,7 @@ export interface StickTuning {
  * throttle straight up does not also roll the ship.
  */
 export const TUNING = {
-  aim: { inner: 0.1, outer: 0.94, centre: 0.38 } as StickTuning,
+  aim: { inner: 0.1, outer: 0.94, centre: 0.55 } as StickTuning,
   lever: { inner: 0.16, outer: 0.94, centre: 0.6 } as StickTuning,
   crossGate: 0.22,
   /**
