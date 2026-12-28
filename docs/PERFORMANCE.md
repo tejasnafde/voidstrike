@@ -29,6 +29,9 @@ pass unless a line says otherwise. Old and new took turns; the 1-minute load is 
 | Ready for a match, cached / first launch | 6.0 to 6.3 s / 9.5 to 10.0 s | 4.6 to 6.1 s / 8.2 to 8.9 s |
 | Bay on screen, shaders cached | 2.2 s, commit `a1d2421` | 1.0 to 1.3 s |
 
+The six runs with sound are three each of two builds just before the last commit: one still made the
+plain menu at every start, the other began each bake with smaller strips.
+
 First launch misses its target of 100 ms. Commit `85029b1` reached 90 to 101 ms, but showed the
 bay only after the moon, station and rocks. Now the bay comes first, and one gap is left where the
 moon is first drawn, very likely the driver finishing that shader. Smaller strips did not help.
