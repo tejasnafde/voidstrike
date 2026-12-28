@@ -1,9 +1,15 @@
 // F3 shows frames per second, the worst frame and the GPU, for testers to read out.
-// Also exposes the one-click diagnostics report button to the Settings screen.
+// Also gives the Settings screen its diagnostics report button and the display switch.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('voidstrikeDesktop', {
   saveDiagnostics: () => ipcRenderer.invoke('vs:save-diagnostics'),
+  // Full screen (true) or a window (false).
+  display: {
+    get: () => ipcRenderer.invoke('vs:get-display'),
+    set: (full) => ipcRenderer.send('vs:set-display', full === true),
+    onChange: (cb) => ipcRenderer.on('vs:display', (_event, full) => cb(full)),
+  },
 });
 
 let box = null;

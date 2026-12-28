@@ -103,7 +103,7 @@ inside the Linux tar.gz). In short:
 | Boost, brake | Shift, Space | A, B (Cross, Circle) |
 | Evade | Q / E | LB / RB (L1 / R1) |
 | Scoreboard, pause | Tab, Esc | View, Menu (Create, Options) |
-| Full screen | F11 or Alt+Enter; Ctrl+Cmd+F on a Mac | - |
+| Full screen or window (starts in full screen, remembers the last choice) | Settings, Display; F11 or Alt+Enter; Ctrl+Cmd+F on a Mac | Settings, Display |
 | Fps and GPU name | F3 | - |
 | Save diagnostics report zip | F8 | - |
 

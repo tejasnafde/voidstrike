@@ -172,11 +172,29 @@ function log(line) {
   }
 }
 
-function toggleFullScreen(win) {
-  win.setFullScreen(!win.isFullScreen());
-}
-
 let win = null;
+
+// Full screen or a window: chosen in Settings, with F11 or from the menu, and kept for the next start.
+const displayFile = () => path.join(app.getPath('userData'), 'display.json');
+function startsFullScreen() {
+  // An automatic check stays a small window, and so does a development run.
+  if (checking || !app.isPackaged) return false;
+  try {
+    return JSON.parse(readFileSync(displayFile(), 'utf8')).fullscreen !== false;
+  } catch {
+    return true; // First start.
+  }
+}
+function setDisplay(full) {
+  if (!win) return;
+  win.setFullScreen(full);
+  try {
+    writeFileSync(displayFile(), JSON.stringify({ fullscreen: full }));
+  } catch (e) {
+    log(`display choice not saved: ${e}`);
+  }
+}
+const toggleFullScreen = () => win && setDisplay(!win.isFullScreen());
 let savingDiag = false;
 
 async function readPageDiagnostics(targetWin) {
@@ -342,7 +360,7 @@ function createWindow() {
     }
     if (key.key !== 'F11' && !(key.key === 'Enter' && key.alt)) return;
     event.preventDefault();
-    if (!key.isAutoRepeat) toggleFullScreen(win);
+    if (!key.isAutoRepeat) toggleFullScreen();
   });
 
   page.on('console-message', (event) => {
@@ -371,7 +389,16 @@ function createWindow() {
     win = null;
   });
 
-  win.once('ready-to-show', () => (checking ? win?.showInactive() : win?.show()));
+  // Also when macOS changes it by itself, with the green button.
+  const tellPage = (full) => !page.isDestroyed() && page.send('vs:display', full);
+  win.on('enter-full-screen', () => tellPage(true));
+  win.on('leave-full-screen', () => tellPage(false));
+
+  win.once('ready-to-show', () => {
+    if (checking) return win?.showInactive();
+    if (startsFullScreen()) win?.setFullScreen(true);
+    win?.show();
+  });
   void win.loadURL(`${ORIGIN}/index.html${checking ? '?perf' : ''}`);
 }
 
@@ -382,7 +409,7 @@ function setMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'appMenu' },
-      { label: 'View', submenu: [{ role: 'togglefullscreen' }] },
+      { label: 'View', submenu: [{ label: 'Toggle Full Screen', accelerator: 'Ctrl+Cmd+F', click: () => toggleFullScreen() }] },
       { label: 'Window', submenu: [{ role: 'minimize' }] },
       {
         label: 'Help',
@@ -412,6 +439,8 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((_page, permission) => allowed.has(permission));
     protocol.handle('app', serve);
     ipcMain.handle('vs:save-diagnostics', () => saveDiagnosticsReport());
+    ipcMain.handle('vs:get-display', () => win?.isFullScreen() ?? false);
+    ipcMain.on('vs:set-display', (_event, full) => setDisplay(full === true));
     setMenu();
     createWindow();
     app.getGPUInfo('complete').then(
