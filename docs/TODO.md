@@ -32,6 +32,13 @@ do not build a second one. Keep Voidstrike ready for it:
 
 ## Known issues
 
+- The sim is repeatable on one kind of machine but not across them: the same seed gives a
+  different match on macOS arm64, Linux x64 and Linux arm64 (found 2026-12-29 by running
+  `tests/sim/match.test.ts` on GitHub). The likely cause is `Math.sin`, `cos`, `atan2`, `acos`,
+  `asin`, `exp` and `hypot` in `src/sim`, which differ in the last bit between builds of the
+  JavaScript engine. The host decides the match, so play still works; clients predict slightly
+  wrong and get corrected. Root fix: the sim's own versions of those functions, built only
+  from + - * / and sqrt, then record the baseline again and compare all three machines.
 - Carrier hull edges are sharp and the plating repeats.
 - Equipment bays look like a maze close up, and pilots are simple shapes.
 - Carrier collision boxes are squarer than the tapered wings, so a ship can hit
