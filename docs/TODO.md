@@ -11,8 +11,14 @@ when it is done. Work in progress lives in branches, not here.
 
 ## Planned: self-updating
 
-A shared updater for Electron is being built in the Higher Phase project. Wait for it;
-do not build a second one. Keep Voidstrike ready for it:
+A shared updater for Electron exists in the Higher Phase project (public repo
+tejasnafde/higher-phase, branch `build`, commit 6604832, folder `desktop/`, steps in
+`desktop/README.md`). Copy it; do not build a second one. Reported checked there: 13 of 13
+checks in packaged apps on macOS arm64 and Windows. Not yet checked there: a download from
+a real GitHub release, Intel Macs, SmartScreen. Owner decisions before it goes in: making
+the signing key (one per game, never shared; if it is lost no installed copy can update
+again, and a package built without a public key can never update itself), tagging and
+releasing, and a GitHub environment for macOS signing. Keep Voidstrike ready for it:
 
 - The shell serves the game from one folder (`dist` in `electron/main.mjs`, behind
   `app://game/`). Keep it that way, so the folder can later point at a downloaded
