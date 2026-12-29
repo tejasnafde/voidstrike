@@ -4,7 +4,7 @@ import type { Quat, Vec3 } from '../shared/types';
 import { buildFont, outline } from './font/build';
 import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
-import { clock, leadPoint, metres, radarPoint, screenAngle, toLocal } from './hud/math';
+import { clock, leadPoint, metres, missileRefusal, radarPoint, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
 import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
 import { createFramePacer } from './pacer';
@@ -47,6 +47,22 @@ describe('lead marker', () => {
     const at = (delay: number): number => leadPoint([0, 0, 0], [0, 0, -800], [200, 0, 0], 1150, delay)[0];
     expect(at(0.1) - at(0)).toBeGreaterThan(19.5);
     expect(at(0.1) - at(0)).toBeLessThan(21.5);
+  });
+});
+
+describe('missile hint', () => {
+  const ship = { missiles: 2, missileCooldown: 0, lockTargetId: 5, lockProgress: 1 };
+
+  it('says why a press cannot launch', () => {
+    expect(missileRefusal(ship)).toBeNull();
+    expect(missileRefusal({ ...ship, lockProgress: 0.99 })).toBe('NO LOCK');
+    expect(missileRefusal({ ...ship, lockTargetId: -1, lockProgress: 0 })).toBe('NO LOCK');
+    expect(missileRefusal({ ...ship, missiles: 0 })).toBe('NO MISSILES');
+  });
+
+  it('stays quiet right after a launch, even of the last missile', () => {
+    expect(missileRefusal({ ...ship, missileCooldown: 0.7, lockProgress: 0.3 })).toBeNull();
+    expect(missileRefusal({ ...ship, missileCooldown: 0.7, missiles: 0, lockProgress: 0.3 })).toBeNull();
   });
 });
 

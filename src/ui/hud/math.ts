@@ -1,4 +1,4 @@
-import type { Quat, Vec3 } from '../../shared/types';
+import type { Quat, ShipState, Vec3 } from '../../shared/types';
 
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 export const dist = (a: Vec3, b: Vec3): number => {
@@ -104,3 +104,12 @@ export function clock(sec: number): string {
 }
 
 export const metres = (m: number): string => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+
+export type MissileRefusal = 'NO LOCK' | 'NO MISSILES';
+
+/** Why a missile press does nothing right now. Null when one can launch, or while the next one reloads. */
+export function missileRefusal(me: Pick<ShipState, 'missiles' | 'missileCooldown' | 'lockTargetId' | 'lockProgress'>): MissileRefusal | null {
+  if (me.missileCooldown) return null;
+  if (me.missiles <= 0) return 'NO MISSILES';
+  return me.lockTargetId < 0 || me.lockProgress < 1 ? 'NO LOCK' : null;
+}
