@@ -351,11 +351,10 @@ export class MatchSession implements GameSession, TransportListener {
     this.order = this.order.filter((id) => id === this.transport.selfId || this.transport.linked(id));
     for (const { pilotId } of this.config.players) if (!this.order.includes(pilotId)) stage.core.removePlayer(pilotId);
     stage.gather = null;
-    for (const id of this.order) {
-      if (id === this.transport.selfId) continue;
-      stage.core.addClient(id);
-      this.sendResume(id, stage.core);
-    }
+    const others = this.order.filter((id) => id !== this.transport.selfId);
+    // Seat everyone first: each resume message carries the whole seat list.
+    for (const id of others) stage.core.addClient(id);
+    for (const id of others) this.sendResume(id, stage.core);
     this.lastRun = this.deps.now();
   }
 
