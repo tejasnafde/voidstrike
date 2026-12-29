@@ -3,7 +3,8 @@
   "name": "voidstrike-signal",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": false },
+  // A returning player's room token is in the query string, so that part stays out of the logs.
+  "observability": { "enabled": true, "redact_query_string": true },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
   // The free plan only offers Durable Objects with SQLite storage.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]

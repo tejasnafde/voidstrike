@@ -195,6 +195,9 @@ export class WebRtcTransport implements Transport {
   lock(): void {
     this.signal.send({ t: 'lock' });
   }
+  kick(peerId: string): void {
+    this.signal.send({ t: 'kick', id: peerId });
+  }
 
   connect(peerId: string): Promise<void> {
     if (this.closed) return Promise.reject(new Error(CANNOT_CONNECT));

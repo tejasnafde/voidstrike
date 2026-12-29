@@ -2,6 +2,7 @@ import type { FrameResult, GameMode, GameSession, InputCmd, MatchConfig, PlayerS
 import { checkedBrains } from './brains';
 import { ClientCore } from './client';
 import { HostCore } from './host';
+import { FloodGuard } from './limits';
 import { type Log, seconds, silent as noLog } from './log';
 import { type Control, KIND, PROTOCOL, control, packet, readControl, readInputs } from './protocol';
 import { type Seat, seatsOf } from './snapshot';
@@ -115,6 +116,9 @@ export class MatchSession implements GameSession, TransportListener {
   /** Hosts we took over from. One that was only cut off still plays, alone. */
   private strayed = new Set<string>();
   private nextTell = 0;
+  private readonly guard: FloodGuard;
+  /** Peers that flooded this host. They stay out for the rest of the match. */
+  private readonly barred = new Set<string>();
   private over = false;
   private disposed = false;
   /** The host's bot brains as last heard. */
@@ -134,6 +138,7 @@ export class MatchSession implements GameSession, TransportListener {
     seats?: readonly Seat[],
   ) {
     this.log = deps.log ?? noLog;
+    this.guard = new FloodGuard(deps.now());
     this.nextStats = deps.now() + STATS_EVERY_MS;
     const sim = deps.createSim(config);
     this.template = sim.snapshot();
@@ -187,6 +192,7 @@ export class MatchSession implements GameSession, TransportListener {
     this.watch();
     const { stage } = this;
     const now = this.deps.now();
+    this.guard.tick(now);
     if (stage.name === 'client') {
       this.lastFrame = stage.core.update(sec, input);
     } else if (stage.name === 'host' && !stage.gather) {
@@ -219,8 +225,9 @@ export class MatchSession implements GameSession, TransportListener {
 
   // -------------------------------------------------------------- transport
 
-  onJoin(): void {
+  onJoin(peerId: string): void {
     // A link alone means nothing: a player counts once it asks to rejoin.
+    if (this.barred.has(peerId)) this.transport.disconnect(peerId);
   }
 
   onLeave(peerId: string): void {
@@ -235,7 +242,8 @@ export class MatchSession implements GameSession, TransportListener {
   }
 
   onMessage(peerId: string, data: Uint8Array): void {
-    if (this.disposed) return;
+    if (this.disposed || this.barred.has(peerId)) return;
+    if (this.stage.name === 'host' && !this.guard.allow(peerId, this.deps.now())) return this.bar(peerId);
     try {
       if (data[0] === KIND.control) {
         const msg = readControl(data);
@@ -340,6 +348,14 @@ export class MatchSession implements GameSession, TransportListener {
   private newClient(sim: Sim): ClientCore {
     const own = this.homes.get(this.transport.selfId)?.shipId ?? null;
     return new ClientCore(sim, this.template, own, this.sendToAll, this.deps.now);
+  }
+
+  private bar(peerId: string): void {
+    this.log(`peer ${peerId} sends far too much and is shut out`, true);
+    this.barred.add(peerId);
+    this.transport.disconnect(peerId);
+    // Not every transport reports a link that we closed ourselves.
+    if (this.stage.name === 'host' && !this.stage.gather && this.order.includes(peerId)) this.playerLeft(this.stage.core, peerId);
   }
 
   private playerLeft(core: HostCore, peerId: string): void {

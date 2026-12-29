@@ -139,6 +139,10 @@ export class LoopbackNetwork implements Rooms {
   peer(id: string): LoopbackTransport | undefined {
     return this.peers.get(id);
   }
+  /** @internal Out of the room; its links stay. */
+  signOut(id: string): void {
+    this.known.delete(id);
+  }
   /** @internal */
   lockRoom(): void {
     this.room.locked = true;
@@ -260,6 +264,9 @@ export class LoopbackTransport implements Transport {
 
   lock(): void {
     this.net.lockRoom();
+  }
+  kick(peerId: string): void {
+    this.net.signOut(peerId);
   }
   close(): void {
     if (this.net.peer(this.selfId) === this) this.net.kill(this.selfId);

@@ -10,6 +10,8 @@ const MESSAGES: Record<SignalErrorCode, string> = {
   full: 'That room is full.',
   expired: 'That room has closed.',
   flood: 'Too many messages. Try again in a moment.',
+  kicked: 'The host removed you from that room.',
+  'too-many': 'Too many tries. Wait a minute, then try again.',
 };
 const UNREACHABLE = 'Cannot reach the lobby server. Check your internet connection.';
 

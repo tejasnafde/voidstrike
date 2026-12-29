@@ -19,14 +19,19 @@ afterAll(() => worker?.dispose());
 
 type Welcome = Extract<FromServer, { t: 'welcome' }>;
 
+let ips = 0;
+const newIp = (): string => `198.51.100.${++ips}`;
+
 class Peer {
   readonly got: FromServer[] = [];
   readonly closed: Promise<number>;
   private readonly socket: WebSocket;
   private wake: () => void = () => {};
 
-  constructor(path: string) {
-    this.socket = new WebSocket(`${base}room/${path}`);
+  /** ip: the network this visitor comes from. By default everyone has their own. */
+  constructor(path: string, ip = newIp()) {
+    // Node's WebSocket takes headers; Cloudflare sets this one itself, whatever a visitor sends.
+    this.socket = new WebSocket(`${base}room/${path}`, { headers: { 'CF-Connecting-IP': ip } } as never);
     this.socket.addEventListener('message', (e: MessageEvent) => {
       if (e.data === 'pong') this.got.push({ t: 'signal', from: 'server', data: 'pong' });
       else this.got.push(JSON.parse(String(e.data)) as FromServer);
@@ -43,6 +48,10 @@ class Peer {
       await new Promise<void>((resolve) => (this.wake = resolve));
     }
   }
+  async first(): Promise<FromServer> {
+    while (this.got.length === 0) await new Promise<void>((resolve) => (this.wake = resolve));
+    return this.got[0]!;
+  }
   say(msg: ToServer | string): void {
     this.socket.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
   }
@@ -51,11 +60,11 @@ class Peer {
   }
 }
 
-const enter = async (path: string): Promise<{ peer: Peer; me: Welcome }> => {
-  const peer = new Peer(path);
+const enter = async (path: string, ip?: string): Promise<{ peer: Peer; me: Welcome }> => {
+  const peer = new Peer(path, ip);
   return { peer, me: await peer.next('welcome') };
 };
-const refusal = async (path: string): Promise<string> => (await new Peer(path).next('error')).code;
+const refusal = async (path: string, ip?: string): Promise<string> => (await new Peer(path, ip).next('error')).code;
 
 test('peers meet, exchange signals and hear about leaving', async () => {
   const host = await enter('AAAAAA?create=1');
@@ -147,4 +156,82 @@ test('the game client comes back to its seat after its socket drops, even to a l
   expect(host.peers.has(id)).toBe(true);
   host.close();
   guest.close();
+});
+
+test('a new socket goes on with the message budget of the old one', async () => {
+  const host = await enter('HHHHHH?create=1');
+  const guest = await enter('HHHHHH');
+  const again = `HHHHHH?id=${guest.me.id}&token=${guest.me.token}`;
+  const flood = async (peer: Peer, count: number): Promise<void> => {
+    for (let n = 0; n < count; n++) peer.say('{}');
+    peer.say('ping');
+    await peer.next('signal');
+  };
+  await flood(guest.peer, 120);
+  // Once over a socket that is still open, once over one that was closed first.
+  const second = await enter(again);
+  await flood(second.peer, 30);
+  second.peer.close();
+  await host.peer.next('left');
+  const third = await enter(again);
+  for (let n = 0; n < 100; n++) third.peer.say('{}');
+  expect((await third.peer.next('error')).code).toBe('flood');
+});
+
+test('coming back over and over is a flood too', async () => {
+  await enter('JJJJJJ?create=1');
+  const guest = await enter('JJJJJJ');
+  const got: string[] = [];
+  for (let n = 0; n < 30; n++) {
+    const peer = new Peer(`JJJJJJ?id=${guest.me.id}&token=${guest.me.token}`);
+    const first = await peer.first();
+    got.push(first.t === 'error' ? first.code : first.t);
+  }
+  expect(got.slice(0, 10)).toEqual(Array(10).fill('welcome'));
+  expect(got.at(-1)).toBe('flood');
+});
+
+test('the host removes a player, who cannot come back, and the place is free', async () => {
+  const host = await enter('KKKKKK?create=1');
+  const pest = await enter('KKKKKK', '203.0.113.5');
+  for (let n = 0; n < 8; n++) await enter('KKKKKK');
+  expect(await refusal('KKKKKK')).toBe('full');
+  // Only the host can.
+  pest.peer.say({ t: 'kick', id: host.me.id });
+  host.peer.say({ t: 'kick', id: pest.me.id });
+  expect((await pest.peer.next('error')).code).toBe('kicked');
+  expect((await host.peer.next('left')).id).toBe(pest.me.id);
+  expect(await refusal(`KKKKKK?id=${pest.me.id}&token=${pest.me.token}`)).toBe('not-found');
+  expect(await refusal('KKKKKK', '203.0.113.5')).toBe('kicked');
+  await enter('KKKKKK');
+  expect(host.peer.got.filter((m) => m.t === 'left')).toEqual([]);
+});
+
+test('removing someone on the network of the host does not shut that network out', async () => {
+  const host = await enter('QQQQQQ?create=1', '203.0.113.6');
+  const guest = await enter('QQQQQQ', '203.0.113.6');
+  host.peer.say({ t: 'kick', id: guest.me.id });
+  expect((await guest.peer.next('error')).code).toBe('kicked');
+  await enter('QQQQQQ', '203.0.113.6');
+});
+
+test('one network opens and guesses only so many rooms a minute, and its players still come back', async () => {
+  const ip = '203.0.113.7';
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+  const first = await enter('MMMMMA?create=1', ip);
+  for (let n = 1; n < 10; n++) await enter(`MMMMM${letters[n]}?create=1`, ip);
+  expect(await refusal('MMMMMZ?create=1', ip)).toBe('too-many');
+  expect(await refusal('MMMMMZ')).toBe('not-found');
+
+  for (let n = 0; n < 20; n++) expect(await refusal(`NNNNN${letters[n]}`, ip)).toBe('not-found');
+  // Even a right code is refused now, for this network only.
+  expect(await refusal('MMMMMA', ip)).toBe('too-many');
+  await enter('MMMMMA');
+  await enter(`MMMMMA?id=${first.me.id}&token=${first.me.token}`, ip);
+});
+
+test('one IPv6 home is one network', async () => {
+  for (let n = 0; n < 20; n++) await refusal('PPPPPP', `2001:db8:0:7::${n + 1}`);
+  expect(await refusal('PPPPPP', '2001:0db8:0000:0007:aaaa:bbbb:cccc:dddd')).toBe('too-many');
+  expect(await refusal('PPPPPP', '2001:db8:0:8::1')).toBe('not-found');
 });

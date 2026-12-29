@@ -6,6 +6,7 @@
   "description": "Signaling Worker: one Durable Object per room code relays WebRTC offers, answers and ICE candidates",
   "scripts": {
     "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --maxWorkers=1"
   },

@@ -41,6 +41,8 @@ export interface Transport {
   listen(listener: TransportListener): void;
   /** Host only: let nobody new into the room. */
   lock(): void;
+  /** Host only, before lock(): this peer loses its place in the room and may not come back. */
+  kick(peerId: string): void;
   close(): void;
 }
 

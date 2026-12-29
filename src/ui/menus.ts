@@ -528,6 +528,7 @@ export class Menus {
     }
     mode.off = guest;
     limit.off = () => guest() || s.mode !== 'dogfight';
+    const remove = this.kickRow();
     const start = action('Launch', () => {
       this.shareRules();
       this.lobby?.start({ durationSec: s.minutes * 60, botSkill: s.botSkill, mode: s.mode, killLimit: s.killLimit });
@@ -537,12 +538,12 @@ export class Menus {
     const briefing = h('p.say', { style: 'top:29rem;width:48rem;font-size:1.7rem' });
     const el = h(
       'main.screen', null, h('h1', null, 'Lobby'), h('div.plaque.in', null, h('span', null, 'Room code'), code),
-      h('div.form', { style: 'top:16rem;--w:52rem' }, side.el, ship.el, ...rules.map((r) => r.el)),
+      h('div.form', { style: 'top:16rem;--w:52rem' }, side.el, ship.el, ...rules.map((r) => r.el), remove.el),
       briefing,
       h('div.list', { style: 'top:58rem' }, start.el, ready.el, copy.el),
       board.el,
     );
-    return this.screen(75, el, [side, ship, ...rules, start, ready, copy], {
+    return this.screen(75, el, [side, ship, ...rules, remove, start, ready, copy], {
       hints: [HINT_PICK, ['menuBack', 'Leave room']],
       back: () => {
         this.lobby?.leave();
@@ -564,6 +565,41 @@ export class Menus {
         board.showLobby(l.players, l.selfId);
       },
     });
+  }
+
+  /** Left and right pick a guest, select takes that guest out of the room. */
+  private kickRow(): Item {
+    const guests = (): LobbyPlayer[] => (this.lobby?.isHost && this.lobby.kick ? this.lobby.players.filter((p) => !p.isHost) : []);
+    // Kept by id: when someone else leaves, the row must not jump to another player.
+    let picked = '';
+    const target = (): LobbyPlayer | undefined => guests().find((p) => p.pilotId === picked);
+    const name = h('b');
+    const row: Item = {
+      el: h('div.row', { onclick: () => row.accept!() }, h('span.lab', null, 'Remove'), name),
+      help: () => {
+        const p = target();
+        return p ? `Select takes ${p.name} out of the room.` : 'Left and right pick a player.';
+      },
+      accept: () => {
+        const p = target();
+        if (!p) return row.turn!(1);
+        picked = '';
+        this.lobby?.kick?.(p.pilotId);
+        this.refresh();
+      },
+      turn: (d) => {
+        // Nobody is one of the stops.
+        const ids = ['', ...guests().map((p) => p.pilotId)];
+        picked = ids[(Math.max(0, ids.indexOf(picked)) + d + ids.length) % ids.length]!;
+        this.refresh();
+      },
+      off: () => guests().length === 0,
+      refresh: () => {
+        row.el.style.display = row.off!() ? 'none' : '';
+        setText(name, target()?.name ?? 'Nobody');
+      },
+    };
+    return row;
   }
 
   private everyoneReady(): boolean {
