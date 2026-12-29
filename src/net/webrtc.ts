@@ -1,6 +1,6 @@
 import { type Log, silent } from './log';
 import { SignalClient, SignalError, newCode, parseCode, showCode } from './signaling';
-import type { Rooms, Transport, TransportListener } from './transport';
+import { RoomGone, type RoomPass, type Rooms, type Transport, type TransportListener } from './transport';
 
 export interface RtcConfig {
   /** ws:// or wss:// address of the Worker in signal/. */
@@ -172,6 +172,12 @@ export class WebRtcTransport implements Transport {
   get online(): boolean {
     return this.signal.online;
   }
+  get pass(): RoomPass {
+    return this.signal.pass;
+  }
+  get peers(): readonly string[] {
+    return [...this.signal.peers];
+  }
   inRoom(peerId: string): boolean {
     return this.signal.peers.has(peerId);
   }
@@ -286,6 +292,15 @@ export function webRtcRooms(config: RtcConfig): Rooms {
     },
     async join(typed) {
       const signal = await enter(parseCode(typed), false);
+      return { code: showCode(signal.code), hostId: signal.hostId, transport: new WebRtcTransport(signal, config.stunUrls, config.log) };
+    },
+    async rejoin({ code, id, token }) {
+      const signal = new SignalClient(config.signalUrl, parseCode(code), config.log);
+      try {
+        await signal.reopen(id, token);
+      } catch (err) {
+        throw err instanceof SignalError && err.code === 'not-found' ? new RoomGone('That match is over.') : err;
+      }
       return { code: showCode(signal.code), hostId: signal.hostId, transport: new WebRtcTransport(signal, config.stunUrls, config.log) };
     },
   };

@@ -4,7 +4,7 @@ import type { Seat } from './snapshot';
 import { CLASSES, INPUT, Reader, Writer } from './wire';
 
 /** Raise on any change to the wire format or to how ships fly: peers with another number are turned away. */
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 
 /** First byte of every packet between peers. */
 export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, pong: 5 } as const;
@@ -32,8 +32,16 @@ export type Control =
   | { t: 'minds'; bots: unknown }
   /** Answer to a rejoin while the old host is still fine from here. */
   | { t: 'host-alive' }
+  /** Answer to 'back': the whole match, for a peer that kept nothing but its seat. */
+  | { t: 'match'; config: MatchConfig; order: string[]; seats: Seat[] }
+  /** To an old host that was cut off and plays on alone: the others went on here. */
+  | { t: 'moved' }
   // Match, client to the peer it expects to be the new host
-  | { t: 'rejoin' };
+  | { t: 'rejoin' }
+  // Match, from a peer whose game was restarted to anyone in the room
+  | { t: 'back'; protocol: number }
+  /** Answer to 'back' from a client: who hosts now. */
+  | { t: 'host'; id: string };
 
 const SCRATCH_WRITER = new Writer();
 
@@ -71,6 +79,8 @@ const slot = { pilotId: text, name: text, team: oneOf(0, 1), cls: oneOf(...CLASS
 const order: Check = (v) => list(text, 1, MAX_PLAYERS)(v) && new Set(v as string[]).size === (v as string[]).length;
 const seats = list(shape({ shipId: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < SHIPS, pilotId: (v) => v === null || text(v), name: text }), 0, SHIPS);
 
+const matchConfig = shape({ seed: finite, mode: optional(mode), killLimit: optional(finite), players: list(shape(slot), 1, MAX_PLAYERS), durationSec: finite, botSkill: finite });
+
 /** What each message must look like: they come from other machines. A new kind of message does not compile without its line. */
 const CONTROL: { readonly [T in Control['t']]: Check } = {
   hello: shape({ protocol: finite, name: text, build: optional(text) }),
@@ -81,16 +91,17 @@ const CONTROL: { readonly [T in Control['t']]: Check } = {
     players: list(shape({ ...slot, isHost: flag, ready: flag }), 0, MAX_PLAYERS),
     options: optional(shape({ mode, durationSec: finite, botSkill: finite, killLimit: optional(finite) })),
   }),
-  start: shape({
-    config: shape({ seed: finite, mode: optional(mode), killLimit: optional(finite), players: list(shape(slot), 1, MAX_PLAYERS), durationSec: finite, botSkill: finite }),
-    order,
-  }),
+  start: shape({ config: matchConfig, order }),
   roster: shape({ order, seats }),
   resume: shape({ tick: (v) => Number.isInteger(v) && (v as number) >= 0, order, seats }),
   // Checked in brains.ts when they are needed.
   minds: () => true,
   'host-alive': () => true,
   rejoin: () => true,
+  match: shape({ config: matchConfig, order, seats }),
+  moved: () => true,
+  back: shape({ protocol: finite }),
+  host: shape({ id: text }),
 };
 
 /** Null for anything that is not a complete control message. */

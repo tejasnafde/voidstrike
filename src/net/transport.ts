@@ -9,8 +9,19 @@ export interface TransportListener {
   onMessage(peerId: string, data: Uint8Array): void;
 }
 
+/** What lets a peer back into its room after its game was restarted. */
+export interface RoomPass {
+  code: string;
+  id: string;
+  /** Never log it. */
+  token: string;
+}
+
 export interface Transport {
   readonly selfId: string;
+  readonly pass: RoomPass;
+  /** Everyone else who is signed in to the room, linked to us or not. */
+  readonly peers: readonly string[];
   /** False while the signaling server is out of reach. Open links keep working. */
   readonly online: boolean;
   /** Is this peer still signed in to the room, linked to us or not? */
@@ -33,8 +44,13 @@ export interface Transport {
   close(): void;
 }
 
-/** Finds rooms. Both reject with a message fit for the player. */
+/** The room is closed, or has forgotten this peer. */
+export class RoomGone extends Error {}
+
+/** Finds rooms. All reject with a message fit for the player. */
 export interface Rooms {
   create(): Promise<{ code: string; transport: Transport }>;
   join(code: string): Promise<{ code: string; hostId: string; transport: Transport }>;
+  /** Takes a seat back. hostId is who opened the room, maybe not who hosts now. Rejects with RoomGone when there is no way back. */
+  rejoin(pass: RoomPass): Promise<{ code: string; hostId: string; transport: Transport }>;
 }

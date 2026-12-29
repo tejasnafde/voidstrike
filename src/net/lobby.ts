@@ -1,8 +1,11 @@
 import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
+import { type SavedMatch, forgetMatch, saveMatch, savedMatch } from '../shared/saved-match';
 import type { GameSession, Lobby, LobbyPlayer, MatchConfig, Team } from '../shared/types';
+import { silent } from './log';
 import { type Control, type LobbyOptions, PROTOCOL, type PlayerPatch, type StartOptions, control, readControl } from './protocol';
+import { type Found, findMatch } from './rejoin';
 import { MatchSession, type SessionDeps } from './session';
-import type { Rooms, Transport } from './transport';
+import { RoomGone, type Rooms, type Transport } from './transport';
 import { CLASSES } from './wire';
 
 export interface LobbyDeps extends SessionDeps {
@@ -11,10 +14,16 @@ export interface LobbyDeps extends SessionDeps {
   newSeed(): number;
   /** Commit this game was built from. */
   build?: string;
+  /** Resolves after this many ms on the clock of now(). */
+  wait?(ms: number): Promise<void>;
 }
+
+const realWait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const NAME_LENGTH = 16;
 const WELCOME_TIMEOUT_MS = 10_000;
+/** A saved match is worth nothing this long after its clock must have run out. Hitches and changes of host make it run late. */
+const SAVED_GRACE_MS = 10 * 60_000;
 const HOST_ABSENT = 'The host is not in that room any more. Ask for a new code.';
 
 const cleanName = (name: unknown): string => {
@@ -162,14 +171,23 @@ class NetLobby implements Lobby {
 
   /** Once the match has started this does nothing: the session owns the connection then. */
   leave(): void {
-    if (this.done) return;
+    // A match found again after the player had stopped waiting: nobody plays it.
+    if (this.done && !(this.session && this.startCbs.length === 0)) return;
     this.done = true;
     this.transport.close();
   }
 
-  private begin(config: MatchConfig, order: string[]): void {
+  /** Back in a running match. */
+  resume({ config, order, seats }: Found): void {
+    this.roster.players = config.players.map((p) => ({ ...p, isHost: p.pilotId === order[0], ready: true }));
+    this.begin(config, order, seats);
+  }
+
+  private begin(config: MatchConfig, order: string[], seats?: Found['seats']): void {
     this.done = true;
-    const session = new MatchSession(config, order, this.transport, this.deps);
+    const { pass } = this.transport;
+    saveMatch({ ...pass, until: Date.now() + config.durationSec * 1000 + SAVED_GRACE_MS });
+    const session = new MatchSession(config, order, this.transport, { ...this.deps, onOver: () => forgetMatch(pass.id) }, seats);
     this.session = session;
     for (const cb of this.startCbs) cb(session);
   }
@@ -238,7 +256,31 @@ export async function hostLobby(playerName: string, deps: LobbyDeps): Promise<Lo
   return lobby;
 }
 
+const bare = (code: string): string => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Takes back the seat this player holds in a running match. The lobby it returns has started already. */
+async function rejoinMatch(saved: SavedMatch, deps: LobbyDeps): Promise<Lobby> {
+  const log = deps.log ?? silent;
+  let transport: Transport | undefined;
+  try {
+    log(`going back to a running match as ${saved.id}`);
+    const room = await deps.rooms.rejoin(saved);
+    transport = room.transport;
+    const lobby = new NetLobby(room.code, room.hostId, transport, deps);
+    await findMatch(transport, room.hostId, { now: deps.now, wait: deps.wait ?? realWait, log }, (found) => lobby.resume(found));
+    return lobby;
+  } catch (err) {
+    log(`rejoin failed: ${err instanceof Error ? err.message : String(err)}`);
+    if (err instanceof RoomGone) forgetMatch(saved.id);
+    transport?.close();
+    throw err;
+  }
+}
+
+/** With the code of a match this player was thrown out of, it goes back to it. */
 export async function joinLobby(typed: string, playerName: string, deps: LobbyDeps): Promise<Lobby> {
+  const saved = savedMatch();
+  if (saved && bare(saved.code) === bare(typed)) return rejoinMatch(saved, deps);
   const { code, hostId, transport } = await deps.rooms.join(typed);
   const lobby = new NetLobby(code, hostId, transport, deps);
   const welcome = new Promise<void>((resolve, reject) => {

@@ -1,5 +1,6 @@
 import { type Log, seconds, silent } from './log';
-import { CODE_ALPHABET, CODE_LENGTH, CODE_PATTERN, type FromServer, PING, PONG, type SignalErrorCode, type ToServer } from './signal-protocol';
+import { CODE_ALPHABET, CODE_LENGTH, CODE_PATTERN, type FromServer, PING, PONG, REPLACED, type SignalErrorCode, type ToServer } from './signal-protocol';
+import type { RoomPass } from './transport';
 
 const MESSAGES: Record<SignalErrorCode, string> = {
   'bad-code': 'That is not a room code. It looks like KX7-M2Q.',
@@ -68,6 +69,15 @@ export class SignalClient {
     return this.dial(create ? '?create=1' : '');
   }
 
+  /** Take back the seat an earlier run of the game held. */
+  reopen(id: string, token: string): Promise<void> {
+    return this.dial(`?${new URLSearchParams({ id, token })}`);
+  }
+
+  get pass(): RoomPass {
+    return { code: showCode(this.code), id: this.id, token: this.token };
+  }
+
   send(msg: ToServer): void {
     const text = JSON.stringify(msg);
     // A closing socket swallows data without a word, before its close event says so.
@@ -127,8 +137,9 @@ export class SignalClient {
         if (!wasMine || this.closed) return;
         clearInterval(this.pinger);
         this.online = false;
-        // Only a peer that was in the room once tries to come back.
-        if (this.token && !refused) this.redial();
+        // Only a peer that was in the room once tries to come back, and not when
+        // another window of this player has taken the seat: they would fight over it.
+        if (this.token && !refused && e.code !== REPLACED) this.redial();
       };
     });
   }

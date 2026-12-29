@@ -102,6 +102,24 @@ describe('network', () => {
     expect(log.join()).not.toContain(TOKEN);
   });
 
+  test('a restarted game asks for its old seat, and a window that lost the seat to another stays away', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const log: string[] = [];
+    const client = new SignalClient('ws://test', 'KX7M2Q', (l) => log.push(l));
+    client.reopen('me', TOKEN).catch(() => {});
+    const socket = FakeSocket.all.at(-1)!;
+    expect(socket.url).toBe(`ws://test/room/KX7M2Q?id=me&token=${TOKEN}`);
+    socket.say({ t: 'welcome', id: 'me', token: TOKEN, hostId: 'boss', peers: [] });
+    expect(client.pass).toEqual({ code: 'KX7-M2Q', id: 'me', token: TOKEN });
+    const dials = FakeSocket.all.length;
+    socket.close(4001);
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.all).toHaveLength(dials);
+    expect(log.join()).not.toContain(TOKEN);
+    vi.useRealTimers();
+  });
+
   test('a refused socket says why', () => {
     const log: string[] = [];
     vi.stubGlobal('WebSocket', FakeSocket);

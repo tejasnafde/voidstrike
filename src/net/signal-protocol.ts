@@ -13,6 +13,9 @@ export const MAX_SIGNAL_CHARS = 16_384;
 export const PING = 'ping';
 export const PONG = 'pong';
 
+/** Close code of a socket whose peer signed in again on a new one. */
+export const REPLACED = 4001;
+
 export type SignalErrorCode = 'bad-code' | 'taken' | 'not-found' | 'locked' | 'full' | 'expired' | 'flood';
 
 /** Opens a socket at /room/<code>?create=1, /room/<code>, or /room/<code>?id=<id>&token=<token> to come back. */
