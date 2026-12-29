@@ -116,7 +116,7 @@ jobs:
           ditto -xk release/*-mac-arm64.zip arm64
           libs='Voidstrike.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries'
           diff <(ls "arm64/$libs") <(ls "try/$libs")
-          lipo -archs "try/$libs"/*.dylib
+          for lib in "try/$libs"/*.dylib; do lipo "$lib" -verify_arch x86_64; done
           node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci --no-gl
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
