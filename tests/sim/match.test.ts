@@ -158,16 +158,18 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
   expect(median).toBeLessThan(0.5);
 });
 
-// Seed 42, 3600 ticks, botSkill 0.6. Recorded again on 2026-12-28 and 2026-12-29 for faster handling numbers, then for easier missile locks;
+// Seed 42, 3600 ticks, botSkill 0.6. Recorded again on 2026-12-28 and 2026-12-29 for faster handling numbers;
 // with the numbers before those, the same code still gave the hashes from before the CPU optimization pass.
+// Recorded once more on 2026-12-29 when the sim got its own sin, cos and friends (src/shared/dmath.ts):
+// since then one baseline must hold on every machine. Then again for easier missile locks.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
-    state: 'b1ba267ec250207786c21cfa90ef4b64f73ad64e956474e659126f009d70072d',
-    events: '4179424855b4a7da6c49ad9748090bd19644b640f99f73ea1a8895e62c59f567',
+    state: 'ea561a3ed1a08c9d3a9e915390345e15901a1e6fdb1606c3241f59710fd2a468',
+    events: 'd20922b3f39a257fd41d06c0b895f40a3f93eedb39862ad6cd4810182c0266c5',
   },
   dogfight: {
-    state: '93ec572b08b64f8e5609cdaf1aa07f66cfef7e2c86561dd0bd9736b58e43dd1d',
-    events: '25b0a4ded98dfbbbbc84ed46182b45878940ae66b4a1b13e3a0eb0cbc327ac84',
+    state: '03eda6dd9efc980a73f55c99c2ae88756b8165398bcbba54c7eedec871d61e62',
+    events: '5e3ea863dd86e7b77144c31043423985dc7a3aec0888325b827c6e1199c9aebf',
   },
 };
 
@@ -185,9 +187,5 @@ test.each<GameMode>(['fleet', 'dogfight'])('fixed-seed 3600-tick bots match (%s)
   }
   const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
   const eventsHash = await sha256Hex(evParts.join(''));
-  // ponytail: the baseline holds only where it was recorded (macOS arm64). Mac arm64, Linux x64 and
-  // Linux arm64 each give a different, repeatable result (see docs/TODO.md); elsewhere just print it.
-  const { platform, arch } = (globalThis as unknown as { process: { platform: string; arch: string } }).process;
-  if (`${platform}-${arch}` !== 'darwin-arm64') return console.log(`${mode} on ${platform}-${arch}: state ${stateHash}, events ${eventsHash}`);
   expect({ state: stateHash, events: eventsHash }).toEqual(BASELINE_HASH[mode]);
 });

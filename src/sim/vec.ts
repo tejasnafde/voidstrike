@@ -1,3 +1,4 @@
+import { asin, atan2, cos, sin } from '../shared/dmath';
 import type { Quat, Vec3 } from '../shared/types';
 
 // Small vector helpers. The sim writes into existing arrays instead of making new
@@ -68,8 +69,8 @@ export function forward(q: Quat, out: Vec3): Vec3 {
 export function spinLocal(q: Quat, ax: number, ay: number, az: number): void {
   const angle = Math.sqrt(ax * ax + ay * ay + az * az);
   if (angle < 1e-12) return;
-  const s = Math.sin(angle / 2) / angle;
-  mulInto(q, ax * s, ay * s, az * s, Math.cos(angle / 2));
+  const s = sin(angle / 2) / angle;
+  mulInto(q, ax * s, ay * s, az * s, cos(angle / 2));
 }
 
 /** Turn q in world space by up to maxAngle so that unit direction `from` moves toward unit `to`. */
@@ -78,7 +79,7 @@ export function turnToward(q: Quat, from: Vec3, to: Vec3, maxAngle: number): voi
   let cy = from[2] * to[0] - from[0] * to[2];
   let cz = from[0] * to[1] - from[1] * to[0];
   let s = Math.sqrt(cx * cx + cy * cy + cz * cz);
-  const angle = Math.min(maxAngle, Math.atan2(s, dot(from, to)));
+  const angle = Math.min(maxAngle, atan2(s, dot(from, to)));
   if (angle < 1e-6) return;
   if (s < 1e-6) {
     // Exactly opposite: any perpendicular axis will do.
@@ -87,11 +88,11 @@ export function turnToward(q: Quat, from: Vec3, to: Vec3, maxAngle: number): voi
     cz = Math.abs(from[1]) < 0.9 ? from[0] : -from[1];
     s = Math.sqrt(cx * cx + cy * cy + cz * cz);
   }
-  const h = Math.sin(angle / 2) / s;
+  const h = sin(angle / 2) / s;
   const ax = cx * h;
   const ay = cy * h;
   const az = cz * h;
-  const aw = Math.cos(angle / 2);
+  const aw = cos(angle / 2);
   const [bx, by, bz, bw] = q;
   q[0] = aw * bx + ax * bw + ay * bz - az * by;
   q[1] = aw * by - ax * bz + ay * bw + az * bx;
@@ -119,11 +120,11 @@ function renorm(q: Quat): void {
 
 /** Orientation that looks along unit direction d with world up kept up. */
 export function lookAlong(d: Vec3): Quat {
-  const yaw = Math.atan2(-d[0], -d[2]);
-  const pitch = Math.asin(clamp(d[1], -1, 1));
-  const sy = Math.sin(yaw / 2);
-  const cy = Math.cos(yaw / 2);
-  const sp = Math.sin(pitch / 2);
-  const cp = Math.cos(pitch / 2);
+  const yaw = atan2(-d[0], -d[2]);
+  const pitch = asin(clamp(d[1], -1, 1));
+  const sy = sin(yaw / 2);
+  const cy = cos(yaw / 2);
+  const sp = sin(pitch / 2);
+  const cp = cos(pitch / 2);
   return [cy * sp, sy * cp, -sy * sp, cy * cp];
 }

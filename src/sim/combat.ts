@@ -1,4 +1,5 @@
 import { TICK_DT } from '../shared/constants';
+import { acos, hypot, sin } from '../shared/dmath';
 import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR } from '../shared/map';
 import { FEEL, LASER, MISSILE, SHIP_STATS } from '../shared/ships';
 import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
@@ -230,9 +231,9 @@ function fireLaser(ctx: Ctx, ship: ShipState, assist: number): void {
   if (tp && dist(tp, ship.pos) < LASER.range) {
     leadPoint(ship.pos, tp, targetVel(ctx.state, ship.lockTargetId), LASER.speed, toT);
     for (let i = 0; i < 3; i++) toT[i]! -= ship.pos[i]!;
-    const d = Math.hypot(toT[0], toT[1], toT[2]);
+    const d = hypot(toT[0], toT[1], toT[2]);
     normalize(toT);
-    const off = Math.acos(clamp(dot(fwd, toT), -1, 1));
+    const off = acos(clamp(dot(fwd, toT), -1, 1));
     const cone = GUN_BEND.cone + (FEEL.assistCone - GUN_BEND.cone) * assist;
     const fade = GUN_BEND.fade + (Math.max(1e-3, FEEL.assistCone - FEEL.assistFull) - GUN_BEND.fade) * assist;
     const pull = 0.85 * clamp((cone - off) / fade, 0, 1);
@@ -293,7 +294,7 @@ function offNose(ship: ShipState, p: Vec3): number {
   const y = p[1] - ship.pos[1];
   const z = p[2] - ship.pos[2];
   const l = Math.sqrt(x * x + y * y + z * z);
-  return l < 1 ? 0 : Math.acos(clamp((x * fwd[0] + y * fwd[1] + z * fwd[2]) / l, -1, 1));
+  return l < 1 ? 0 : acos(clamp((x * fwd[0] + y * fwd[1] + z * fwd[2]) / l, -1, 1));
 }
 
 function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): void {
@@ -415,14 +416,14 @@ function steerMissile(ctx: Ctx, vel: Vec3, pos: Vec3, targetId: number): void {
   }
   normalize(want);
   const cos = clamp(dot(heading, want), -1, 1);
-  const angle = Math.acos(cos);
+  const angle = acos(cos);
   if (angle < 1e-4) return;
   const t = Math.min(1, (MISSILE.turnRate * DT) / angle);
   // Slerp between two unit vectors.
-  const s = Math.sin(angle);
+  const s = sin(angle);
   if (s < 1e-4) return;
-  const a = Math.sin((1 - t) * angle) / s;
-  const b = Math.sin(t * angle) / s;
+  const a = sin((1 - t) * angle) / s;
+  const b = sin(t * angle) / s;
   for (let i = 0; i < 3; i++) vel[i] = (heading[i]! * a + want[i]! * b) * MISSILE.speed;
 }
 

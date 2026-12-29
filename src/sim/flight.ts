@@ -1,4 +1,5 @@
 import { TICK_DT } from '../shared/constants';
+import { exp, sin } from '../shared/dmath';
 import { BOUNDARY } from '../shared/map';
 import { EVADE, FEEL, SHIP_STATS } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
@@ -83,7 +84,7 @@ export function stepFlight(ship: ShipState, cmd: InputCmd, assist: Readonly<Assi
       pullYaw = (-assist.pull * pullDir[0]) / flat;
     }
   }
-  const k = 1 - Math.exp(-FEEL.response * DT);
+  const k = 1 - exp(-FEEL.response * DT);
   av[0] += (cmd.pitch * st.pitchRate * FEEL.pitch * agility + pullPitch - av[0]) * k;
   av[1] += (-cmd.yaw * st.yawRate * FEEL.yaw * agility + pullYaw - av[1]) * k;
   av[2] += (-cmd.roll * st.rollRate * FEEL.roll - av[2]) * k;
@@ -96,7 +97,7 @@ export function stepFlight(ship: ShipState, cmd: InputCmd, assist: Readonly<Assi
   const want = ship.boosting ? st.boostSpeed : braking ? st.minSpeed * 0.6 : st.minSpeed + (st.maxSpeed - st.minSpeed) * cmd.throttle;
   along = dot(ship.vel, fwd);
   const v = ship.vel;
-  const keep = Math.exp(-st.grip * FEEL.grip * (ship.boosting ? 0.7 : 1) * DT);
+  const keep = exp(-st.grip * FEEL.grip * (ship.boosting ? 0.7 : 1) * DT);
   let dx = (v[0] - fwd[0] * along) * keep;
   let dy = (v[1] - fwd[1] * along) * keep;
   let dz = (v[2] - fwd[2] * along) * keep;
@@ -109,7 +110,7 @@ export function stepFlight(ship: ShipState, cmd: InputCmd, assist: Readonly<Assi
     side[0] = 1 - 2 * (y * y + z * z);
     side[1] = 2 * (x * y + w * z);
     side[2] = 2 * (x * z - w * y);
-    const goal = dir * EVADE.dash * Math.sin(Math.PI * (1 - left / EVADE.time));
+    const goal = dir * EVADE.dash * sin(Math.PI * (1 - left / EVADE.time));
     const gap = (goal - (dx * side[0] + dy * side[1] + dz * side[2])) * 0.25;
     dx += side[0] * gap;
     dy += side[1] * gap;
