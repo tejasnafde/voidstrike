@@ -1,6 +1,7 @@
 import type { FrameResult, GameMode, GameSession, InputCmd, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
 import { ClientCore } from './client';
 import { HostCore } from './host';
+import { type Log, seconds, silent as noLog } from './log';
 import { type Control, KIND, control, packet, readControl, readInputs } from './protocol';
 import { seatsOf } from './snapshot';
 import type { Transport, TransportListener } from './transport';
@@ -10,6 +11,7 @@ export interface SessionDeps {
   createSim(config: MatchConfig): Sim;
   /** Milliseconds, only ever compared with itself. */
   now(): number;
+  log?: Log;
 }
 
 /** A host that stays silent this long is lost, even if its link looks open. */
@@ -27,6 +29,7 @@ const CANDIDATE_MS = 12000;
 /** A host that is still signed in to the room gets this long to take us back before anyone else is asked. */
 const HOST_RETRY_MS = 5000;
 const REJOIN_EVERY_MS = 500;
+const STATS_EVERY_MS = 10_000;
 /** A window that draws no frames this long runs its match from network traffic instead. */
 const HIDDEN_AFTER_MS = 100;
 
@@ -93,6 +96,7 @@ export class MatchSession implements GameSession, TransportListener {
   private heardHost: number;
   private lastRun: number;
   private lastWatch: number;
+  private readonly startedAt: number;
   private gotSnapshot = false;
   private hidden = false;
   /** Peers that asked us to host before we knew the old host was gone. */
@@ -100,6 +104,11 @@ export class MatchSession implements GameSession, TransportListener {
   private disposed = false;
   /** The host's bot brains as last heard. */
   private bots: unknown;
+  private readonly log: Log;
+  private nextStats: number;
+  /** Since the last line of numbers: snapshots received, or sent by a host. */
+  private snapshots = 0;
+  private largest = 0;
 
   /** order: peer ids in join order, the host first. */
   constructor(
@@ -108,13 +117,15 @@ export class MatchSession implements GameSession, TransportListener {
     private readonly transport: Transport,
     private readonly deps: SessionDeps,
   ) {
+    this.log = deps.log ?? noLog;
+    this.nextStats = deps.now() + STATS_EVERY_MS;
     const sim = deps.createSim(config);
     this.template = sim.snapshot();
     for (const slot of config.players) {
       const shipId = sim.shipIdForPilot(slot.pilotId);
       if (shipId !== null) this.homes.set(slot.pilotId, { shipId, slot });
     }
-    this.heardHost = this.lastRun = this.lastWatch = deps.now();
+    this.startedAt = this.heardHost = this.lastRun = this.lastWatch = deps.now();
     this.lastFrame = { state: this.template, events: [] };
     const hostId = order[0] ?? transport.selfId;
     if (hostId === transport.selfId) {
@@ -129,6 +140,7 @@ export class MatchSession implements GameSession, TransportListener {
       const own = this.homes.get(transport.selfId)?.shipId ?? null;
       this.stage = { name: 'client', core: new ClientCore(sim, this.template, own, this.sendToAll, deps.now), hostId };
     }
+    this.log(`match start stage=${this.stage.name} self=${transport.selfId} host=${hostId} players=${order.length}`);
     transport.listen(this);
   }
 
@@ -176,6 +188,7 @@ export class MatchSession implements GameSession, TransportListener {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.log(`match left stage=${this.stage.name}`);
     this.transport.close();
   }
 
@@ -192,7 +205,7 @@ export class MatchSession implements GameSession, TransportListener {
     if (stage.name === 'host') {
       if (this.order.includes(peerId) && !stage.gather) this.playerLeft(stage.core, peerId);
     } else if (stage.name === 'client' && peerId === stage.hostId) {
-      this.hostLost();
+      this.hostLost('link closed');
     }
   }
 
@@ -227,7 +240,9 @@ export class MatchSession implements GameSession, TransportListener {
     if (stage.name !== 'client' || peerId !== stage.hostId) return;
     this.heardHost = this.deps.now();
     if (data[0] === KIND.snapshot) {
+      if (!this.gotSnapshot) this.log(`first snapshot after=${seconds(this.deps.now() - this.startedAt)} size=${data.length}B`);
       this.gotSnapshot = true;
+      this.count(data);
       stage.core.onSnapshot(data.subarray(1));
     } else if (data[0] === KIND.events) stage.core.onEvents(body);
     else if (data[0] === KIND.pong) stage.core.onPong(body.uint(4));
@@ -247,7 +262,7 @@ export class MatchSession implements GameSession, TransportListener {
       this.order = msg.order;
       stage.core.follow(msg.tick, msg.seats);
       this.heardHost = this.deps.now();
-      this.stage = { name: 'client', core: stage.core, hostId: peerId };
+      this.go({ name: 'client', core: stage.core, hostId: peerId });
     }
   }
 
@@ -256,14 +271,41 @@ export class MatchSession implements GameSession, TransportListener {
   private readonly sendToAll = (to: string | null, data: Uint8Array<ArrayBuffer>, reliable: boolean): void => {
     // A client talks only to its host, though links to former candidates may still be open.
     const { stage } = this;
+    if (data[0] === KIND.snapshot) this.count(data);
     this.transport.send(stage.name === 'client' ? stage.hostId : to, data, reliable);
   };
+
+  private count(snapshot: Uint8Array): void {
+    this.snapshots++;
+    if (snapshot.length > this.largest) this.largest = snapshot.length;
+  }
+
+  private go(stage: Stage): void {
+    const was = this.stage.name;
+    this.stage = stage;
+    let more = '';
+    if (stage.name === 'client') more = ` host=${stage.hostId}`;
+    else if (stage.name === 'moving') more = ` ask=${stage.candidate}${asksOldHost(stage) ? ' (same host)' : ''} for=${seconds(stage.until - this.deps.now())}`;
+    else if (stage.name === 'host' && stage.gather) more = ` waiting=${stage.gather.missing.size}`;
+    this.log(`stage ${was} -> ${stage.name}${more}`);
+  }
+
+  private stats(now: number): void {
+    this.nextStats = now + STATS_EVERY_MS;
+    const { stage } = this;
+    if (stage.name === 'client' || stage.name === 'host') {
+      const what = stage.name === 'client' ? `ping=${this.pingMs}ms received` : 'sent';
+      this.log(`stat ${stage.name} ${what}=${this.snapshots} largest=${this.largest}B waiting=${this.transport.waitingBytes}B`);
+    }
+    this.snapshots = this.largest = 0;
+  }
 
   private newHost(sim: Sim, latch?: ClientCore['latch']): HostCore {
     return new HostCore(sim, this.template, this.homes, this.transport.selfId, this.sendToAll, latch);
   }
 
   private playerLeft(core: HostCore, peerId: string): void {
+    this.log(`player ${peerId} left, a bot flies on`);
     core.removePlayer(peerId);
     this.order = this.order.filter((id) => id !== peerId);
     core.sendRoster(this.order);
@@ -288,7 +330,9 @@ export class MatchSession implements GameSession, TransportListener {
     const now = this.deps.now();
     const stalled = now - this.lastWatch;
     this.lastWatch = now;
+    if (now >= this.nextStats) this.stats(now);
     if (stalled > STALL_MS) {
+      this.log(`stood still for ${seconds(stalled)}`);
       // What arrived meanwhile may still wait to be read, so every clock starts from here.
       this.heardHost = now;
       if (stage.name === 'moving') stage.until += stalled;
@@ -296,7 +340,8 @@ export class MatchSession implements GameSession, TransportListener {
     }
     if (stage.name === 'client') {
       const silent = now - this.heardHost;
-      if (silent > (this.gotSnapshot ? HOST_SILENCE_MS : FIRST_SNAPSHOT_MS) || (silent > HOST_GONE_MS && this.transport.online && !this.transport.inRoom(stage.hostId))) this.hostLost();
+      if (silent > (this.gotSnapshot ? HOST_SILENCE_MS : FIRST_SNAPSHOT_MS)) this.hostLost(this.gotSnapshot ? 'silence' : 'no first snapshot');
+      else if (silent > HOST_GONE_MS && this.transport.online && !this.transport.inRoom(stage.hostId)) this.hostLost('left the room');
     } else if (stage.name === 'moving') {
       const { candidate } = stage;
       const linked = this.transport.linked(candidate);
@@ -314,10 +359,12 @@ export class MatchSession implements GameSession, TransportListener {
     }
   }
 
-  private hostLost(): void {
+  private hostLost(rule: string): void {
     const { stage } = this;
     if (stage.name !== 'client') return;
     const { core, hostId } = stage;
+    const { online } = this.transport;
+    this.log(`host lost rule="${rule}" silent=${Math.round(this.deps.now() - this.heardHost)}ms host=${hostId} inRoom=${this.transport.inRoom(hostId)} signal=${online ? 'online' : 'offline'}`);
     this.order = this.order.filter((id) => id !== hostId);
     this.transport.disconnect(hostId);
     if (core.latest.phase === 'ended') {
@@ -353,7 +400,7 @@ export class MatchSession implements GameSession, TransportListener {
   private ask(core: ClientCore, candidate: string, before: string[], ms: number): void {
     const now = this.deps.now();
     const stage: Moving = { name: 'moving', core, before, candidate, until: now + ms, nextTry: now, dialing: false, hostAlive: false };
-    this.stage = stage;
+    this.go(stage);
     if (!this.transport.linked(candidate)) this.dial(stage);
   }
 
@@ -379,7 +426,7 @@ export class MatchSession implements GameSession, TransportListener {
     const host = this.newHost(sim, core.latch);
     for (const s of sim.state.ships) if (s.pilotId !== null && !this.order.includes(s.pilotId)) host.removePlayer(s.pilotId);
     const missing = new Set(this.order.filter((id) => id !== this.transport.selfId));
-    this.stage = { name: 'host', core: host, gather: { until: this.deps.now() + GATHER_MS, missing, before, met: false } };
+    this.go({ name: 'host', core: host, gather: { until: this.deps.now() + GATHER_MS, missing, before, met: false } });
     for (const id of this.early) this.onRejoin(id);
     this.early.clear();
     this.watch();
@@ -401,6 +448,7 @@ export class MatchSession implements GameSession, TransportListener {
     }
     // Late, but welcome: the bot in its ship gives the seat back.
     if (stage.core.addClient(peerId)) {
+      this.log(`player ${peerId} is back`);
       if (!this.order.includes(peerId)) this.order.push(peerId);
       this.sendResume(peerId, stage.core);
       stage.core.sendRoster(this.order);
@@ -422,6 +470,7 @@ export class MatchSession implements GameSession, TransportListener {
     for (const id of others) stage.core.addClient(id);
     for (const id of others) this.sendResume(id, stage.core);
     this.lastRun = this.deps.now();
+    this.log(`match goes on as host tick=${stage.core.sim.state.tick} players=${this.order.length}`);
   }
 
   private sendResume(peerId: string, core: HostCore): void {
@@ -430,7 +479,7 @@ export class MatchSession implements GameSession, TransportListener {
   }
 
   private giveUp(): void {
-    this.stage = { name: 'lost' };
+    this.go({ name: 'lost' });
     this.transport.close();
   }
 }

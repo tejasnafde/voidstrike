@@ -1,6 +1,7 @@
 import type { NetApi } from '../shared/types';
 import { createSim } from '../sim';
 import { type LobbyDeps, hostLobby, joinLobby } from './lobby';
+import { consoleLog } from './log';
 import { createOfflineSession } from './session';
 import { webRtcRooms } from './webrtc';
 
@@ -13,7 +14,8 @@ const deps: LobbyDeps = {
   createSim,
   now: () => performance.now(),
   newSeed: () => crypto.getRandomValues(new Uint32Array(1))[0]!,
-  rooms: webRtcRooms({ signalUrl: SIGNAL_URL, stunUrls: STUN_URLS }),
+  rooms: webRtcRooms({ signalUrl: SIGNAL_URL, stunUrls: STUN_URLS, log: consoleLog }),
+  log: consoleLog,
 };
 
 export const net: NetApi = {

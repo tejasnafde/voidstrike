@@ -173,6 +173,7 @@ async function settle(): Promise<void> {
 
 export class LoopbackTransport implements Transport {
   online = true;
+  readonly waitingBytes = 0;
   /** @internal */
   dead = false;
   private readonly lanes = new Map<string, { last: number }>();

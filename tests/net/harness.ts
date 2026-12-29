@@ -38,6 +38,8 @@ export class World {
   readonly players: Player[] = [];
   /** Every sim ever created, newest last. */
   readonly sims: Sim[] = [];
+  /** What all of them would write to their logs. */
+  readonly log: string[] = [];
 
   constructor(quality: Partial<LinkQuality> = {}, seed = 1, simFor: (c: MatchConfig) => Sim = createFakeSim) {
     this.net = new LoopbackNetwork(quality, seed);
@@ -45,6 +47,7 @@ export class World {
       rooms: this.net,
       now: () => this.net.now,
       newSeed: () => 7,
+      log: (text) => this.log.push(text),
       createSim: (c) => {
         const sim = simFor(c);
         this.sims.push(sim);

@@ -176,6 +176,7 @@ class NetLobby implements Lobby {
     if (this.done) return;
     this.done = true;
     this.transport.close();
+    this.deps.log?.(`lobby failed: ${message}`);
     this.error = message;
     this.onRefused(message);
     for (const cb of this.errorCbs) cb(message);
@@ -244,6 +245,7 @@ export async function joinLobby(typed: string, playerName: string, deps: LobbyDe
     await Promise.race([welcome, late]);
     return lobby;
   } catch (err) {
+    deps.log?.(`join failed: ${err instanceof Error ? err.message : String(err)}`);
     lobby.leave();
     throw err;
   } finally {
