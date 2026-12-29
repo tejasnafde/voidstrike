@@ -172,8 +172,8 @@ const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
 };
 
 const BASELINE_HASH_X64: Record<GameMode, { state: string; events: string }> = {
-  fleet: { state: '1bb20c4d412a7c2427131e4a30ac1520339563cfc2be676af138cd7a3d3bd977', events: 'unknown' },
-  dogfight: { state: 'f24b4d8d921293756abc6b546e79a2d3d75c16e1c94efce2d3b73e128397e8bc', events: 'unknown' },
+  fleet: { state: '1bb20c4d412a7c2427131e4a30ac1520339563cfc2be676af138cd7a3d3bd977', events: '38df31102dd66266b62915c016fc654f73013ab0cbce210a1075f20667b93800' },
+  dogfight: { state: 'f24b4d8d921293756abc6b546e79a2d3d75c16e1c94efce2d3b73e128397e8bc', events: '6394b3cb22dbd4984db541b1386d1bcccc5625af97dc87e86fffcd65f86e5f34' },
 };
 
 async function sha256Hex(text: string): Promise<string> {
