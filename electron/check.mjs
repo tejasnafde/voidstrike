@@ -46,7 +46,9 @@ const readLog = () => {
 /** The first line of the app's log that matches; null when it does not come or the app is gone. */
 async function waitLog(re, ms) {
   for (const until = Date.now() + ms; ; await sleep(500)) {
-    const line = readLog().split('\n').find((l) => re.test(l));
+    const log = readLog();
+    if (/Failed to load 3D renderer/.test(log)) throw new Error('the game could not start its 3D renderer, see the log');
+    const line = log.split('\n').find((l) => re.test(l));
     if (line || Date.now() > until || child.exitCode !== null) return line ?? null;
   }
 }
@@ -82,7 +84,7 @@ setTimeout(() => {
   } finally {
     process.exit(1);
   }
-}, 8 * 60_000).unref();
+}, 11 * 60_000).unref();
 
 try {
   // Muted at the output only: the page still renders sound, and the shell can still tell.
@@ -230,7 +232,7 @@ try {
       };
     }, ci);
     await page.mouse.click(...(await itemAt('Launch')));
-    if (ci) await page.waitForFunction(() => window.__seen.state?.tick - window.__seen.first?.tick >= 180, null, { timeout: patience });
+    if (ci) await page.waitForFunction(() => window.__seen.state?.tick - window.__seen.first?.tick >= 180, null, { timeout: 300_000 });
     else {
       await wait(8000);
       await picture('match-early.png');

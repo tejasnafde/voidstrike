@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # For the checks on machines with no GPU at all, never in the packages. The first frames of a
+  # match can take 100 s in software, which Chromium's watchdog would take for a hung GPU.
+  SOFTWARE_GL: --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-watchdog
+
 jobs:
   package:
     strategy:
@@ -22,9 +27,6 @@ jobs:
     env:
       # Both builds are unsigned for now.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      # For the Linux checks only. The first frame of a match takes 20 s in software, which
-      # Chromium's watchdog would take for a hung GPU.
-      SOFTWARE_GL: --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-watchdog
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -82,6 +84,7 @@ jobs:
           if-no-files-found: ignore
 
   # Under Rosetta on the runner above it needs minutes for one frame, so it gets a real Intel Mac.
+  # That one has no GPU, so it checks the menu only.
   mac-intel:
     needs: package
     if: ${{ !cancelled() }}
@@ -101,7 +104,7 @@ jobs:
       - name: Start the macOS Intel package
         run: |
           ditto -xk release/*-mac-x64.zip try
-          node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci
+          node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci --menu-only -- $SOFTWARE_GL
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
