@@ -1,4 +1,5 @@
 import type { FrameResult, GameMode, GameSession, InputCmd, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
+import { checkedBrains } from './brains';
 import { ClientCore } from './client';
 import { HostCore } from './host';
 import { type Log, seconds, silent as noLog } from './log';
@@ -422,7 +423,9 @@ export class MatchSession implements GameSession, TransportListener {
 
   private takeOver(core: ClientCore, before: string[]): void {
     const sim = this.deps.createSim(this.config);
-    sim.restore({ ...core.latest, bots: this.bots });
+    const bots = checkedBrains(this.bots);
+    if (this.bots !== undefined && bots === undefined) this.log('bot brains from the old host are damaged, bots start afresh', true);
+    sim.restore({ ...core.latest, bots });
     const host = this.newHost(sim, core.latch);
     for (const s of sim.state.ships) if (s.pilotId !== null && !this.order.includes(s.pilotId)) host.removePlayer(s.pilotId);
     const missing = new Set(this.order.filter((id) => id !== this.transport.selfId));
