@@ -94,7 +94,7 @@ describe('brains from another machine', () => {
 
   test.each([
     ['a number', 5],
-    ['a route that does not exist', crew({ ...brain, mode: 'run', modeLeft: 9, route: [99, 0, 1] })],
+    ['a route that does not exist', Array.from({ length: 10 }, () => ({ ...brain, mode: 'run', modeLeft: 9, route: [99, 0, 1] }))],
   ])('a host that sends %s and leaves does not freeze the next one', async (_, bots) => {
     const w = new World({ latency: 40 }, 3, createSim);
     await w.start(1);
