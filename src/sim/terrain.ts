@@ -1,3 +1,4 @@
+import { atan2, cos, hypot, sin } from '../shared/dmath';
 import {
   ASTEROIDS,
   CANYON,
@@ -44,7 +45,7 @@ function compile(c: Collider, capitalId = -1): Solid {
       const r = c.radius;
       return {
         capitalId, x, y, z, r,
-        sdf: (px, py, pz) => Math.sqrt((px - x) ** 2 + (py - y) ** 2 + (pz - z) ** 2) - r,
+        sdf: (px, py, pz) => hypot(px - x, py - y, pz - z) - r,
       };
     }
     case 'capsule': {
@@ -71,7 +72,7 @@ function compile(c: Collider, capitalId = -1): Solid {
       const ey = rotate(c.rot, [0, 1, 0], [0, 0, 0]);
       const ez = rotate(c.rot, [0, 0, 1], [0, 0, 0]);
       return {
-        capitalId, x, y, z, r: Math.hypot(hx, hy, hz),
+        capitalId, x, y, z, r: hypot(hx, hy, hz),
         sdf(px, py, pz) {
           const dx = px - x;
           const dy = py - y;
@@ -92,10 +93,10 @@ function compile(c: Collider, capitalId = -1): Solid {
       const x = (c.a[0] + c.b[0]) / 2;
       const y = (c.a[1] + c.b[1]) / 2;
       const z = (c.a[2] + c.b[2]) / 2;
-      const half = Math.hypot(c.b[0] - x, c.b[1] - y, c.b[2] - z);
+      const half = hypot(c.b[0] - x, c.b[1] - y, c.b[2] - z);
       const n = normalize([c.b[0] - x, c.b[1] - y, c.b[2] - z]);
       return {
-        capitalId, x, y, z, r: Math.hypot(half, c.outer),
+        capitalId, x, y, z, r: hypot(half, c.outer),
         sdf(px, py, pz) {
           const dx = px - x;
           const dy = py - y;
@@ -110,10 +111,10 @@ function compile(c: Collider, capitalId = -1): Solid {
       const [x, y, z] = c.center;
       const half = c.sweep / 2;
       const mid = c.start + half;
-      const cm = Math.cos(mid);
-      const sm = Math.sin(mid);
-      const ce = Math.cos(half);
-      const se = Math.sin(half);
+      const cm = cos(mid);
+      const sm = sin(mid);
+      const ce = cos(half);
+      const se = sin(half);
       const R = c.ringRadius;
       return {
         capitalId, x, y, z, r: R + c.outer,
@@ -125,12 +126,12 @@ function compile(c: Collider, capitalId = -1): Solid {
           const a = dx * cm + dy * sm;
           const b = Math.abs(dy * cm - dx * sm);
           const rho = Math.sqrt(a * a + b * b);
-          const over = Math.atan2(b, a) - half;
-          if (over <= 0) return pipe(over * R, Math.hypot(rho - R, dz), c.outer, c.inner);
+          const over = atan2(b, a) - half;
+          if (over <= 0) return pipe(over * R, hypot(rho - R, dz), c.outer, c.inner);
           // Past the end: treat the end as the mouth of a straight pipe.
           const s = b * ce - a * se;
           const out = a * ce + b * se - R;
-          return pipe(s, Math.hypot(out, dz), c.outer, c.inner);
+          return pipe(s, hypot(out, dz), c.outer, c.inner);
         },
       };
     }
@@ -160,7 +161,7 @@ function buildGrid(): (readonly Solid[])[] {
   for (const part of STATION.parts) solids.push(compile(part.collider));
   for (const rock of ASTEROIDS) solids.push(compile({ shape: 'sphere', pos: rock.pos, radius: rock.radius }));
 
-  const cells: Solid[][] = new Array(SPAN ** 3);
+  const cells: Solid[][] = new Array(SPAN * SPAN * SPAN);
   const slack = (CELL * Math.sqrt(3)) / 2 + REACH;
   const cellOf = (v: number): number => Math.max(0, Math.min(SPAN - 1, Math.floor((v + HALF_SPAN) / CELL)));
   const mid = (i: number): number => (i + 0.5) * CELL - HALF_SPAN;

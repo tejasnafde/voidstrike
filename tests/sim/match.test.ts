@@ -160,14 +160,16 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
 
 // Seed 42, 3600 ticks, botSkill 0.6. Recorded again on 2026-12-28 and 2026-12-29 for faster handling numbers;
 // with the numbers before those, the same code still gave the hashes from before the CPU optimization pass.
+// Recorded once more on 2026-12-29 when the sim got its own sin, cos and friends (src/shared/dmath.ts):
+// since then one baseline must hold on every machine.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
-    state: '40ece14d1cf7545111d29afdb74a4ab7c7def5a9bd83228ff19302f1b5847516',
-    events: 'dbf06fbe1dc378cb37246d4482a60b0ac749a35330e385429546995349e54913',
+    state: 'c0ad2092ed66a7769f07840c15658e03f77ed2bbb483b84e05f04aa4a41307cd',
+    events: 'bfeb286fb615475feb1e134fd270142b9eb8cae8ec41895abae14e7e2015183d',
   },
   dogfight: {
-    state: 'e2d51dafd75f62ced9013370255e58c7143e8855f4eee534c56a5d83fe88abc9',
-    events: '7d4f4d8438684b8e15e970dc0283e040428ef5de7b591b11cf8abee869445ef7',
+    state: '4336290d37fcd6f1f02b2917ca22329f76eafba9410e13b448d9e8547dc92918',
+    events: '84b882c6f68cadeba92e4171ac6302edd9615fd68299fcf76cc555bfbbfdbeeb',
   },
 };
 
@@ -185,9 +187,5 @@ test.each<GameMode>(['fleet', 'dogfight'])('fixed-seed 3600-tick bots match (%s)
   }
   const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
   const eventsHash = await sha256Hex(evParts.join(''));
-  // ponytail: the baseline holds only where it was recorded (macOS arm64). Mac arm64, Linux x64 and
-  // Linux arm64 each give a different, repeatable result (see docs/TODO.md); elsewhere just print it.
-  const { platform, arch } = (globalThis as unknown as { process: { platform: string; arch: string } }).process;
-  if (`${platform}-${arch}` !== 'darwin-arm64') return console.log(`${mode} on ${platform}-${arch}: state ${stateHash}, events ${eventsHash}`);
   expect({ state: stateHash, events: eventsHash }).toEqual(BASELINE_HASH[mode]);
 });

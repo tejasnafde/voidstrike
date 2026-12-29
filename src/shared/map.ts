@@ -10,6 +10,7 @@
 // hangar opens straight at the station. The moon is below, the asteroid field is
 // out on -X. Everything is mirrored across z = 0, so neither team has better ground.
 
+import { cos, hypot, sin } from './dmath';
 import type { HardpointKind, Quat, Team, Vec3 } from './types';
 
 // ---------------------------------------------------------------- colliders
@@ -203,8 +204,8 @@ const arc = (id: string, startDeg: number, endDeg: number, outer: number, inner 
 });
 
 const spoke = (id: string, deg: number, from: number, to: number): StationPart => {
-  const c = Math.cos(deg * DEG);
-  const s = Math.sin(deg * DEG);
+  const c = cos(deg * DEG);
+  const s = sin(deg * DEG);
   return { id, kind: 'spoke', collider: { shape: 'capsule', a: [c * from, s * from, 0], b: [c * to, s * to, 0], radius: 20 } };
 };
 
@@ -215,7 +216,7 @@ const module = (id: string, deg: number, half: Vec3): StationPart => {
   return {
     id,
     kind: 'module',
-    collider: box([Math.cos(deg * DEG) * r, Math.sin(deg * DEG) * r, 0], half, [0, 0, Math.sin(a), Math.cos(a)]),
+    collider: box([cos(deg * DEG) * r, sin(deg * DEG) * r, 0], half, [0, 0, sin(a), cos(a)]),
   };
 };
 
@@ -271,11 +272,11 @@ function buildAsteroids(): Asteroid[] {
       const y = c[1] + (rnd() * 2 - 1) * ext[1];
       const z = radius + 45 + rnd() * ext[2];
       const variant = rnd();
-      if (Math.hypot(x, y, z) > 5300) continue;
+      if (hypot(x, y, z) > 5300) continue;
       // Leave room around the ring, the capital ships and the other rocks.
-      if (Math.abs(z) < 260 + radius && Math.hypot(x, y) < RING_RADIUS + 260 + radius) continue;
-      if (Math.hypot(x, y, z - 2100) < 900 + radius) continue;
-      if (rocks.some((o) => Math.hypot(o.pos[0] - x, o.pos[1] - y, o.pos[2] - z) < o.radius + radius + 70)) continue;
+      if (Math.abs(z) < 260 + radius && hypot(x, y) < RING_RADIUS + 260 + radius) continue;
+      if (hypot(x, y, z - 2100) < 900 + radius) continue;
+      if (rocks.some((o) => hypot(o.pos[0] - x, o.pos[1] - y, o.pos[2] - z) < o.radius + radius + 70)) continue;
       rocks.push({ pos: [x, y, z], radius, variant }, { pos: [x, y, -z], radius, variant: 1 - variant });
       placed++;
     }
@@ -300,7 +301,7 @@ export const MOON = {
   maxHeight: 75,
 } as const;
 
-const MOON_DIST = Math.hypot(MOON.center[0], MOON.center[1]);
+const MOON_DIST = hypot(MOON.center[0], MOON.center[1]);
 
 /**
  * Frame of the reachable ground: `pole` points from the moon's centre to the world
@@ -316,8 +317,8 @@ export const MOON_FRAME = {
 export const CANYON = { floorHalf: 80, rimHalf: 220, depth: 260, fadeStart: 5200, fadeEnd: 6800 } as const;
 
 /** Centre lines. 'long' runs along v; 'cross' runs along u, once on each side of v = 0. */
-export const canyonLongU = (v: number): number => -150 + 480 * Math.cos(v / 1050);
-export const canyonCrossV = (u: number): number => 1650 + 300 * Math.sin(u / 850);
+export const canyonLongU = (v: number): number => -150 + 480 * cos(v / 1050);
+export const canyonCrossV = (u: number): number => 1650 + 300 * sin(u / 850);
 
 /** Distance in metres from (u, v) to the nearest canyon centre line (measured along one axis). */
 export function canyonOffset(u: number, v: number): number {
@@ -344,7 +345,7 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 
 /** Ground height in metres relative to MOON.radius at surface coordinates (u, v) on the near side. */
 export function moonHeight(u: number, v: number): number {
   const av = Math.abs(v);
-  let h = 22 * Math.sin(u / 700 + 0.6) * Math.cos(v / 900) + 7 * Math.sin(u / 210) * Math.cos(v / 260);
+  let h = 22 * sin(u / 700 + 0.6) * cos(v / 900) + 7 * sin(u / 210) * cos(v / 260);
   for (const c of MOON_CRATERS) {
     const du = u - c.u;
     const dv = av - c.v;
