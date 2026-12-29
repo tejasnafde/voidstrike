@@ -13,6 +13,7 @@ export interface LobbyDeps extends SessionDeps {
 
 const NAME_LENGTH = 16;
 const WELCOME_TIMEOUT_MS = 10_000;
+const HOST_ABSENT = 'The host is not in that room any more. Ask for a new code.';
 
 const cleanName = (name: unknown): string => {
   // Control characters and runs of spaces have no place on a scoreboard.
@@ -237,7 +238,11 @@ export async function joinLobby(typed: string, playerName: string, deps: LobbyDe
   welcome.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await transport.connect(hostId);
+    if (!transport.inRoom(hostId)) throw new Error(HOST_ABSENT);
+    await transport.connect(hostId).catch((err: unknown) => {
+      // The host may have left while we were calling.
+      throw transport.inRoom(hostId) ? err : new Error(HOST_ABSENT);
+    });
     transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName }), true);
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('The host does not answer. Try again.')), WELCOME_TIMEOUT_MS);
