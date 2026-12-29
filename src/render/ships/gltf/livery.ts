@@ -19,7 +19,8 @@ export const liveryOf = (team: Team, cls?: ShipClassId): number => (team === 0 ?
 const PAINT = /* glsl */ `
 uniform int uLivery;
 float gLit = 0.0;
-const vec3 LIT = vec3(0.10, 0.80, 1.35);
+vec3 LIT = vec3(0.10, 0.80, 1.35);
+const vec3 GOLD = vec3(1.0, 0.54, 0.06);
 float cover(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0); }
 void paintHull(inout vec3 color, inout float rough, inout float metal, float d, float strip, float line, vec3 at) {
   float light = dot(color, vec3(0.3333)) / 0.44;
@@ -33,14 +34,20 @@ void paintHull(inout vec3 color, inout float rough, inout float metal, float d, 
   gold = min(gold, 1.0);
   vec3 c = vec3(0.54, 0.56, 0.59) * tone;
   c = mix(c, vec3(0.009, 0.021, 0.066) * (0.4 + 0.8 * light), navy);
-  c = mix(c, vec3(0.80, 0.44, 0.085) * (0.35 + 0.65 * tone), gold);
+  c = mix(c, GOLD * (0.35 + 0.65 * tone), gold);
   color = mix(color, c, paint * smoothstep(0.04, 0.16, light));
   // A carrier's flat sides would turn pale in the sun if its navy shone like a fighter's.
-  rough = mix(rough, mix(rough * 0.8, (uLivery == 4 ? 0.55 : 0.3) + 0.25 * rough, max(navy, gold)), paint);
-  metal = mix(metal, 0.55, gold * paint);
+  rough = mix(rough, mix(rough * 0.8, (uLivery == 4 ? 0.55 : 0.3) + 0.25 * rough, navy), paint);
+  // No smoother than this, or the sun in it blooms. The carrier's flat bands catch all of it at once.
+  rough = mix(rough, (uLivery == 4 ? 0.50 : 0.28) + 0.2 * rough, gold * paint);
+  metal = mix(metal, 0.78, gold * paint);
   // A surface that runs along a strip would light up as a blob, so only one that crosses it is lit.
   float slope = length(vec2(dFdx(strip), dFdy(strip))) / max(length(vec2(length(dFdx(at)), length(dFdy(at)))), 1e-5);
   gLit = cover(abs(strip) - line * 0.45) * paint * smoothstep(0.3, 0.5, slope);
+  // Metal is black where it has nothing to reflect: a little warmth keeps the gold gold in shade.
+  float lift = 0.075 * gold * paint * (1.0 - gLit);
+  LIT = LIT * gLit + GOLD * lift;
+  gLit = 1.0;
 }`;
 
 /** Needs vPaint: the place on the ship at rest, in metres. */
