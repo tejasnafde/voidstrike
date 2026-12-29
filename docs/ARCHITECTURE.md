@@ -43,8 +43,9 @@ the sim runs.
 - **Host migration:** every client keeps the latest full snapshot. When the
   host is lost, the next peer in a fixed order (lobby join order) calls
   `sim.restore(snapshot)`, becomes host, and the others reconnect to it through
-  the same room. Players see a short "Host left, resuming" pause. Bots may
-  re-pick targets after a migration; scores and positions carry over.
+  the same room. Players see a short "Host left, resuming" pause. Scores,
+  positions, the random stream and projectile ids carry over; bots go on with
+  brains at most about 2 seconds old, and turrets start ready.
 
 ## Game modes
 - **Fleet Assault:** two fleets of 5 fighters (humans first, bots fill the
