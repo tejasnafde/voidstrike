@@ -10,7 +10,11 @@ const env = import.meta.env as { readonly VITE_SIGNAL_URL?: string };
 const SIGNAL_URL = env.VITE_SIGNAL_URL ?? 'ws://localhost:8787';
 const STUN_URLS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 
+/** Set by vite.config.ts, as in dist/build-info.json. */
+declare const __APP_COMMIT__: string;
+
 const deps: LobbyDeps = {
+  build: __APP_COMMIT__,
   createSim,
   now: () => performance.now(),
   newSeed: () => crypto.getRandomValues(new Uint32Array(1))[0]!,

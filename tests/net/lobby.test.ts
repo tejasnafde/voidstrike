@@ -74,7 +74,7 @@ describe('lobby', () => {
   });
 
   test('another game version is turned away', async () => {
-    expect(PROTOCOL).toBe(6);
+    expect(PROTOCOL).toBe(7);
     for (const bad of [4, PROTOCOL + 1]) {
       const w = new World();
       const host = await w.host();
@@ -88,6 +88,27 @@ describe('lobby', () => {
       expect(got.join()).toContain('different versions');
       expect(host.players).toHaveLength(1);
     }
+  });
+
+  test('another build of the same version may play, and the host logs it', async () => {
+    const warned: string[] = [];
+    const w = new World();
+    w.deps.log = (text, warn) => warn && warned.push(text);
+    w.deps.build = 'a21eff7';
+    const host = await w.host();
+    const join = async (name: string, build: string): Promise<void> => {
+      const { transport } = await w.net.join(host.code);
+      void transport.connect(host.selfId);
+      await w.net.advance(10);
+      transport.send(host.selfId, control({ t: 'hello', protocol: PROTOCOL, name, build }), true);
+      await w.net.advance(10);
+    };
+    // The same commit, shortened less by a larger clone.
+    await join('Bo', 'a21eff7d0');
+    expect(warned).toEqual([]);
+    await join('Cy', '61acd47');
+    expect(warned).toEqual(['build mismatch: player p3 has 61acd47, this game is a21eff7']);
+    expect(host.players.map((p) => p.name)).toEqual(['Host', 'Bo', 'Cy']);
   });
 
   test('only the host starts; everyone gets the same match; nobody joins late', async () => {

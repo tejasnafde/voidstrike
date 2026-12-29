@@ -9,6 +9,8 @@ export interface LobbyDeps extends SessionDeps {
   rooms: Rooms;
   /** Seed for the match. */
   newSeed(): number;
+  /** Commit this game was built from. */
+  build?: string;
 }
 
 const NAME_LENGTH = 16;
@@ -20,6 +22,11 @@ const cleanName = (name: unknown): string => {
   const text = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim() : '';
   return [...text].slice(0, NAME_LENGTH).join('').trim() || 'Pilot';
 };
+
+/** Git shortens a commit to more characters in one clone than in another. */
+const sameBuild = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
+/** For the log: this text comes from another machine. */
+const cleanBuild = (build: string | undefined): string => (build !== undefined && /^[\w.-]{1,40}$/.test(build) ? build : 'unknown');
 
 const onTeam = (players: readonly LobbyPlayer[], team: Team): number => players.filter((p) => p.team === team).length;
 
@@ -212,7 +219,11 @@ class NetLobby implements Lobby {
   private greet(from: string, msg: Extract<Control, { t: 'hello' }>): void {
     if (msg.protocol !== PROTOCOL) {
       this.transport.send(from, control({ t: 'reject', reason: 'You and the host have different versions of the game. Update both.' }), true);
+      this.deps.log?.(`player ${from} refused: protocol ${msg.protocol}, ours ${PROTOCOL}`);
     } else if (this.roster.add(from, msg.name, false)) {
+      const [theirs, ours] = [cleanBuild(msg.build), cleanBuild(this.deps.build)];
+      if (sameBuild(theirs, ours)) this.deps.log?.(`player ${from} joined build=${theirs}`);
+      else this.deps.log?.(`build mismatch: player ${from} has ${theirs}, this game is ${ours}`, true);
       this.changed(true);
     } else {
       this.transport.send(from, control({ t: 'reject', reason: 'That room is full.' }), true);
@@ -243,7 +254,7 @@ export async function joinLobby(typed: string, playerName: string, deps: LobbyDe
       // The host may have left while we were calling.
       throw transport.inRoom(hostId) ? err : new Error(HOST_ABSENT);
     });
-    transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName }), true);
+    transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName, build: deps.build }), true);
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('The host does not answer. Try again.')), WELCOME_TIMEOUT_MS);
     });

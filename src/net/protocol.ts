@@ -4,7 +4,7 @@ import type { Seat } from './snapshot';
 import { CLASSES, INPUT, Reader, Writer } from './wire';
 
 /** Raise on any change to the wire format or to how ships fly: peers with another number are turned away. */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 
 /** First byte of every packet between peers. */
 export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, pong: 5 } as const;
@@ -17,7 +17,8 @@ export type LobbyOptions = { mode: GameMode; durationSec: number; botSkill: numb
 /** Reliable JSON messages. */
 export type Control =
   // Lobby, client to host
-  | { t: 'hello'; protocol: number; name: string }
+  /** build: commit the game was built from, for the log only. */
+  | { t: 'hello'; protocol: number; name: string; build?: string }
   | { t: 'set'; patch: PlayerPatch }
   // Lobby, host to client
   | { t: 'reject'; reason: string }
@@ -72,7 +73,7 @@ const seats = list(shape({ shipId: (v) => Number.isInteger(v) && (v as number) >
 
 /** What each message must look like: they come from other machines. A new kind of message does not compile without its line. */
 const CONTROL: { readonly [T in Control['t']]: Check } = {
-  hello: shape({ protocol: finite, name: text }),
+  hello: shape({ protocol: finite, name: text, build: optional(text) }),
   // Roster.patch() looks at each field by itself.
   set: shape({ patch: shape({}) }),
   reject: shape({ reason: text }),
