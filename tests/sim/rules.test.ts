@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { ASTEROIDS, CAPITALS } from '../../src/shared/map';
-import { SHIP_STATS } from '../../src/shared/ships';
+import { FEEL, SHIP_STATS } from '../../src/shared/ships';
 import type { Sim, SimEvent, Vec3 } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
 import { turnFactor } from '../../src/sim/flight';
+import { dot, forward } from '../../src/sim/vec';
 import { HARDPOINTS } from '../../src/sim/world';
 import { duel, human, input, inputs, place, run } from './helpers';
 
@@ -39,20 +40,29 @@ describe('flight', () => {
     expect(after({ roll: 1 })[2]).toBeLessThan(-0.1);
   });
 
-  test('turning is slower at idle, and tighter on the brake', () => {
+  test('turning is as quick at idle, flat out and in boost, and tighter on the brake', () => {
     const { sim, a } = duel(3000);
     const rate = (patch: object): number => {
       place(a, [0, 2500, 2000]);
       run(sim, 90, inputs([0, input({ pitch: 1, ...patch })]));
       return a.angVel![0];
     };
-    expect(rate({ throttle: 0.5 })).toBeGreaterThan(rate({ throttle: 0 }) * 1.1);
+    for (const patch of [{ throttle: 0 }, { throttle: 1 }, { boost: true }]) expect(rate(patch)).toBeCloseTo(SHIP_STATS.fighter.pitchRate, 2);
     expect(rate({ throttle: 0, brake: true })).toBeGreaterThan(rate({ throttle: 0 }) * 1.1);
   });
 
-  test('no speed costs more than 15 percent of the turn rate, boost included', () => {
+  test('a pilot in a fighter turns right round in about a second, and flies the new way', () => {
+    const { sim, a } = duel(3000);
+    run(sim, 60, inputs([0, input({ pitch: 1 })]));
+    run(sim, 12, inputs([0, hold]));
+    // It set off along -Z.
+    expect(a.vel[2] / Math.hypot(...a.vel)).toBeGreaterThan(0.85);
+  });
+
+  test('the turn rate drops off either side of mid throttle only when there is a floor', () => {
     for (const st of Object.values(SHIP_STATS)) {
-      const at = (v: number): number => turnFactor(v, st.minSpeed, st.maxSpeed);
+      expect(turnFactor(st.boostSpeed, st.minSpeed, st.maxSpeed)).toBe(1);
+      const at = (v: number): number => turnFactor(v, st.minSpeed, st.maxSpeed, 0.85);
       expect(at((st.minSpeed + st.maxSpeed) / 2)).toBe(1);
       for (const v of [0, st.minSpeed, st.maxSpeed, st.boostSpeed]) expect(at(v)).toBeCloseTo(0.85);
       expect(at(st.minSpeed + (st.maxSpeed - st.minSpeed) * 0.75)).toBeCloseTo(0.925);
@@ -60,9 +70,9 @@ describe('flight', () => {
     }
   });
 
-  test('the ship reaches most of its turn rate in 0.2 s', () => {
+  test('the ship reaches most of its turn rate in 0.1 s', () => {
     const { sim, a } = duel(3000);
-    run(sim, 12, inputs([0, input({ yaw: 1 })]));
+    run(sim, 6, inputs([0, input({ yaw: 1 })]));
     expect(-a.angVel![1]).toBeGreaterThan(SHIP_STATS.fighter.yawRate * 0.85);
   });
 
@@ -125,21 +135,21 @@ describe('flight', () => {
 });
 
 describe('aim assist', () => {
-  /** Yaw rate after 0.1 s of a light touch, starting with the nose `off` radians above the locked target. */
+  /** Yaw rate one tick into a light touch, before the pull has anything to do, starting with the nose `off` radians above the locked target. */
   const turn = (cmd: object, off: number, gap = 600, prepare?: (d: ReturnType<typeof duel>) => void): number => {
     const d = duel(gap);
     d.a.lockTargetId = 5;
     d.a.rot = [Math.sin(off / 2), 0, 0, Math.cos(off / 2)];
     prepare?.(d);
-    run(d.sim, 6, inputs([0, input({ yaw: 0.2, ...cmd })], [5, hold]));
+    run(d.sim, 1, inputs([0, input({ yaw: 0.2, ...cmd })], [5, hold]));
     return -d.a.angVel![1];
   };
 
   test('a controller pilot turns slower near a locked target, a mouse pilot does not', () => {
     const mouse = turn({}, 0);
     const pad = turn({ assist: 1 }, 0);
-    expect(pad).toBeLessThan(mouse * 0.65);
-    expect(pad).toBeGreaterThan(mouse * 0.5);
+    expect(pad).toBeLessThan(mouse * 0.5);
+    expect(pad).toBeGreaterThan(mouse * 0.35);
     const low = turn({ assist: 0.5 }, 0);
     expect(low).toBeGreaterThan(pad);
     expect(low).toBeLessThan(mouse);
@@ -156,6 +166,54 @@ describe('aim assist', () => {
       place(d.b, [rock.pos[0], rock.pos[1], rock.pos[2] - rock.radius - 300]);
     };
     expect(turn({ assist: 1 }, 0, 600, hidden)).toBe(turn({}, 0, 600, hidden));
+  });
+
+  /** Radians between the nose and the target after `ticks`, starting `off` above it. */
+  const offAfter = (cmd: object, off: number, ticks: number): number => {
+    const { sim, a, b } = duel(600);
+    a.lockTargetId = 5;
+    a.rot = [Math.sin(off / 2), 0, 0, Math.cos(off / 2)];
+    run(sim, ticks, inputs([0, input(cmd)], [5, hold]));
+    const to = [b.pos[0] - a.pos[0], b.pos[1] - a.pos[1], b.pos[2] - a.pos[2]] as const;
+    const nose = forward(a.rot, [0, 0, 0]);
+    return Math.acos(Math.min(1, dot(nose, [...to]) / Math.hypot(...to)));
+  };
+
+  test('the nose settles on a target in the cone, for a controller pilot only', () => {
+    expect(offAfter({ assist: 1 }, 0.15, 60)).toBeLessThan(0.02);
+    expect(offAfter({}, 0.15, 60)).toBeGreaterThan(0.1);
+    // Low is weaker, and outside the cone nothing happens.
+    expect(offAfter({ assist: 0.5 }, 0.15, 12)).toBeGreaterThan(offAfter({ assist: 1 }, 0.15, 12));
+    expect(offAfter({ assist: 1 }, 0.3, 60)).toBe(offAfter({}, 0.3, 60));
+  });
+
+  test('the pull never holds back a full stick', () => {
+    const rate = (pull: number): number => {
+      const before = FEEL.assistPull;
+      FEEL.assistPull = pull;
+      try {
+        return offAfter({ assist: 1, pitch: 1 }, 0.1, 6);
+      } finally {
+        FEEL.assistPull = before;
+      }
+    };
+    expect(rate(0.9)).toBe(rate(0));
+    // And most of the stick is enough to leave the target quickly.
+    expect(offAfter({ assist: 1, pitch: 0.6 }, 0, 30)).toBeGreaterThan(FEEL.assistCone);
+  });
+
+  test('bots turn no faster than before the ships got quicker', () => {
+    const sim = createSim({ seed: 7, mode: 'dogfight', players: [], durationSec: 600, botSkill: 1 });
+    let top = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      sim.step(new Map());
+      for (const s of sim.state.ships) {
+        // No input yet while the countdown runs.
+        if (s.alive && s.lastInput) top = Math.max(top, Math.abs(s.lastInput.pitch), Math.abs(s.lastInput.yaw));
+      }
+    }
+    expect(top).toBeGreaterThan(0.5);
+    expect(top).toBeLessThanOrEqual(1 / 1.75 + 1e-9);
   });
 
   test('the guns bend from further out for a controller pilot only', () => {

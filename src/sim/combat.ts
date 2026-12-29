@@ -2,6 +2,7 @@ import { TICK_DT } from '../shared/constants';
 import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR } from '../shared/map';
 import { FEEL, LASER, MISSILE, SHIP_STATS } from '../shared/ships';
 import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
+import { type Assist, NO_ASSIST } from './flight';
 import { capitalAt, clearSight, segmentHit } from './terrain';
 import { clamp, dist, dot, forward, normalize, rotate, lookAlong } from './vec';
 import { type Ctx, HARDPOINTS, enemyOf, hardpointOpen, isTarget, leadPoint, rand, shipById, targetPos, targetVel } from './world';
@@ -255,20 +256,35 @@ function fireLaser(ctx: Ctx, ship: ShipState, assist: number): void {
   addProjectile(ctx, 'laser', ship.id, ship.team, muzzle, aim, LASER.speed, LASER.range / LASER.speed, st.laserDamage, st.capitalDamage, -1);
 }
 
+/** The pull fades out between these stick outputs (0..1 after the curve): about 70% and 90% of the stick's travel. */
+const PULL_FADE = { from: 0.48, to: 0.9 } as const;
+/** Pull per radian off the lead point, so it eases in and does not swing past. */
+const PULL_GAIN = 10;
+const assistOut: Assist = { slow: 1, pull: 0, to: [0, 0, 0] };
+
 /**
- * Share of the turn rate that aim assist leaves this tick, 1 for none: near the
- * lead point of the locked target the ship turns slower, so the crosshair stays on it.
+ * Aim assist on the turn, for a pilot whose input asks for it. Near the lead point
+ * of the locked target the ship turns slower, so the crosshair stays on it, and the
+ * nose follows the point by itself unless the stick is pushed far over.
  */
-export function aimSlowdown(ctx: Ctx, ship: ShipState, cmd: InputCmd): number {
-  if (!cmd.assist || ship.lockTargetId < 0) return 1;
+export function aimAssist(ctx: Ctx, ship: ShipState, cmd: InputCmd): Readonly<Assist> {
+  if (!cmd.assist || ship.lockTargetId < 0) return NO_ASSIST;
   const tp = targetPos(ctx.state, ship.lockTargetId);
-  if (!tp || !isTarget(ctx, ship.team, ship.lockTargetId) || dist(tp, ship.pos) > LASER.range) return 1;
+  if (!tp || !isTarget(ctx, ship.team, ship.lockTargetId) || dist(tp, ship.pos) > LASER.range) return NO_ASSIST;
   forward(ship.rot, fwd);
   leadPoint(ship.pos, tp, targetVel(ctx.state, ship.lockTargetId), LASER.speed, toT);
-  const x = clamp(1 - offNose(ship, toT) / FEEL.assistCone, 0, 1);
-  if (x === 0 || !sightTo(ship.pos, tp)) return 1;
+  const off = offNose(ship, toT);
+  const x = clamp(1 - off / FEEL.assistCone, 0, 1);
+  if (x === 0 || !sightTo(ship.pos, tp)) return NO_ASSIST;
   // Eased at both ends: no jolt at the edge, and a wide sticky middle.
-  return 1 - (1 - FEEL.assistSlow) * cmd.assist * x * x * (3 - 2 * x);
+  const near = cmd.assist * x * x * (3 - 2 * x);
+  const stick = Math.sqrt(cmd.pitch * cmd.pitch + cmd.yaw * cmd.yaw);
+  const free = clamp((PULL_FADE.to - stick) / (PULL_FADE.to - PULL_FADE.from), 0, 1);
+  assistOut.slow = 1 - (1 - FEEL.assistSlow) * near;
+  assistOut.pull = Math.min(FEEL.assistPull * near, off * PULL_GAIN) * free;
+  for (let i = 0; i < 3; i++) assistOut.to[i] = toT[i]! - ship.pos[i]!;
+  normalize(assistOut.to);
+  return assistOut;
 }
 
 /** Angle between the nose (fwd) and a point. */

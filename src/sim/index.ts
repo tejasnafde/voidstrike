@@ -3,7 +3,7 @@ import { CAPITALS, CAPITAL_HARDPOINTS } from '../shared/map';
 import { SHIP_STATS } from '../shared/ships';
 import type { CapitalState, InputCmd, MatchConfig, PlayerSlot, ShipClassId, ShipState, Sim, SimEvent, Team, Vec3, WorldState } from '../shared/types';
 import { type BotBrain, CALL_SIGNS, newBrain, thinkBot } from './bots';
-import { CAPITAL_HULL_HP, aimSlowdown, breakLocks, damageShip, launch, stepProjectiles, stepTurrets, stepWeapons } from './combat';
+import { CAPITAL_HULL_HP, aimAssist, breakLocks, damageShip, launch, stepProjectiles, stepTurrets, stepWeapons } from './combat';
 import { bounce, collideTerrain, stepFlight } from './flight';
 import { clamp, dist, normalize } from './vec';
 import { type Ctx, NEUTRAL } from './world';
@@ -238,7 +238,7 @@ export function createSim(config: MatchConfig): Sim {
         }
         continue;
       }
-      if (stepFlight(s, cmd, aimSlowdown(ctx, s, cmd))) {
+      if (stepFlight(s, cmd, aimAssist(ctx, s, cmd))) {
         breakLocks(ctx, s);
         ctx.events.push({ type: 'evade', shipId: s.id, dir: cmd.evade as -1 | 1 });
       }

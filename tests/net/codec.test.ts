@@ -40,7 +40,7 @@ const full: Required<ShipState> = {
   respawnIn: 0,
   kills: 11,
   deaths: 300,
-  angVel: [1.75, -1.3, 3.6],
+  angVel: [6.3, -5.7, 3.6],
   evadeTime: 0.4,
   evadeDir: -1,
   evadeCooldown: 3.5,

@@ -3,7 +3,7 @@ import { BOUNDARY } from '../shared/map';
 import { EVADE, FEEL, SHIP_STATS } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
 import { worldDistance, worldNormal } from './terrain';
-import { clamp, dot, forward, len, normalize, spinLocal, turnToward } from './vec';
+import { clamp, dot, forward, len, normalize, spinLocal, turnToward, unrotate } from './vec';
 
 // Moves one ship by one tick from its own state and one input. No randomness and
 // no look at other ships, so a client can replay it exactly.
@@ -14,11 +14,23 @@ const fwd: Vec3 = [0, 0, 0];
 const side: Vec3 = [0, 0, 0];
 const normal: Vec3 = [0, 0, 0];
 const slide: Vec3 = [0, 0, 0];
+const pullDir: Vec3 = [0, 0, 0];
 
-/** Share of the full turn rate at a speed: best at mid throttle, down to FEEL.turnFloor when slow, flat out or in boost. */
-export function turnFactor(speed: number, min: number, max: number): number {
+/** What aim assist does to the turn this tick. */
+export interface Assist {
+  /** Share of the pilot's own turn rate that is left. */
+  slow: number;
+  /** Radians per second to turn toward `to` on top of that. */
+  pull: number;
+  /** Unit direction to the lead point, in the world. */
+  to: Vec3;
+}
+export const NO_ASSIST: Readonly<Assist> = { slow: 1, pull: 0, to: [0, 0, 0] };
+
+/** Share of the full turn rate at a speed: best at mid throttle, down to `floor` when slow, flat out or in boost. */
+export function turnFactor(speed: number, min: number, max: number, floor = FEEL.turnFloor): number {
   const s = (speed - min) / (max - min);
-  return 1 - (1 - FEEL.turnFloor) * Math.min(1, Math.abs(s - 0.5) * 2);
+  return 1 - (1 - floor) * Math.min(1, Math.abs(s - 0.5) * 2);
 }
 
 /** Total roll of an evade, 0..1 of a turn, at t seconds before its end. */
@@ -27,8 +39,8 @@ function evadeRoll(left: number): number {
   return p * p * (3 - 2 * p);
 }
 
-/** slow: share of the pitch and yaw rate that aim assist leaves (1 = no assist). Returns true on the tick an evade starts. */
-export function stepFlight(ship: ShipState, cmd: InputCmd, slow = 1): boolean {
+/** Returns true on the tick an evade starts. */
+export function stepFlight(ship: ShipState, cmd: InputCmd, assist: Readonly<Assist> = NO_ASSIST): boolean {
   const st = SHIP_STATS[ship.cls];
   const av = (ship.angVel ??= [0, 0, 0]);
 
@@ -60,10 +72,20 @@ export function stepFlight(ship: ShipState, cmd: InputCmd, slow = 1): boolean {
   forward(ship.rot, fwd);
   let along = dot(ship.vel, fwd);
 
-  const agility = turnFactor(along, st.minSpeed, st.maxSpeed) * (braking ? 1.3 : 1) * slow;
+  const agility = turnFactor(along, st.minSpeed, st.maxSpeed) * (braking ? 1.3 : 1) * assist.slow;
+  let pullPitch = 0;
+  let pullYaw = 0;
+  if (assist.pull > 0) {
+    unrotate(ship.rot, assist.to, pullDir);
+    const flat = Math.sqrt(pullDir[0] * pullDir[0] + pullDir[1] * pullDir[1]);
+    if (flat > 1e-6) {
+      pullPitch = (assist.pull * pullDir[1]) / flat;
+      pullYaw = (-assist.pull * pullDir[0]) / flat;
+    }
+  }
   const k = 1 - Math.exp(-FEEL.response * DT);
-  av[0] += (cmd.pitch * st.pitchRate * FEEL.pitch * agility - av[0]) * k;
-  av[1] += (-cmd.yaw * st.yawRate * FEEL.yaw * agility - av[1]) * k;
+  av[0] += (cmd.pitch * st.pitchRate * FEEL.pitch * agility + pullPitch - av[0]) * k;
+  av[1] += (-cmd.yaw * st.yawRate * FEEL.yaw * agility + pullYaw - av[1]) * k;
   av[2] += (-cmd.roll * st.rollRate * FEEL.roll - av[2]) * k;
   spinLocal(ship.rot, av[0] * DT, av[1] * DT, av[2] * DT);
 

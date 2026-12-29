@@ -3,14 +3,22 @@ import { ASTEROIDS, CAPITALS, MOON, MOON_FRAME, STATION, canyonCrossV, canyonLon
 import { LASER, SHIP_STATS } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
 import { sightTo } from './combat';
+import { turnFactor } from './flight';
 import { capitalPoint, freePath } from './terrain';
 import { clamp, dist, dot, forward, len, normalize, rotate, unrotate } from './vec';
 import { type Ctx, HARDPOINTS, NEUTRAL, enemyOf, hardpointState, isTarget, leadPoint, rand, shipById, targetPos } from './world';
 
-// Bots fly through the same InputCmd as people: no hidden speed, no hidden turn
-// rate. What makes one better is aim error, reaction time and nerve.
+// Bots fly through the same InputCmd as people: no hidden speed, and less of the
+// turn rate. What makes one better is aim error, reaction time and nerve.
 
 const DT = TICK_DT;
+
+/**
+ * Share of the stick a bot uses. The ships turn 1.75 times as fast as when the bots
+ * were tuned, and no longer slower at idle or in boost; this keeps bots at the old
+ * rates, so the faster ships are the players' gain. Change it with SHIP_STATS.
+ */
+const BOT_TURN = { share: 1 / 1.75, floor: 0.85 } as const;
 
 export const CALL_SIGNS = [
   ['Marrow', 'Tinder', 'Oriole', 'Pascal', 'Quill', 'Saffron', 'Brisket', 'Juniper'],
@@ -652,6 +660,9 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
   if (b.mode !== 'launch') keepApart(ctx, ship);
 
   const off = steer(ship, dir, cmd);
+  const share = BOT_TURN.share * turnFactor(dot(ship.vel, nose), st.minSpeed, st.maxSpeed, BOT_TURN.floor);
+  cmd.pitch *= share;
+  cmd.yaw *= share;
   cmd.throttle = off > 0.9 ? Math.min(throttle, 0.5) : throttle;
   cmd.boost = boost;
   if (aiming && tp) shoot(ctx, ship, b, cmd, tp, range, foe);

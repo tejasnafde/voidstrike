@@ -92,6 +92,7 @@ slider('tuning', 'Aim centre slope', 0.1, 1, () => TUNING.aim.centre, (v) => (TU
 slider('tuning', 'Left stick deadzone', 0, 0.4, () => TUNING.lever.inner, (v) => (TUNING.lever.inner = v));
 slider('tuning', 'Throttle speed', 0.4, 3, () => TUNING.throttleRate, (v) => (TUNING.throttleRate = v));
 slider('tuning', 'Mouse recentre', 0, 8, () => TUNING.mouse.recentre, (v) => (TUNING.mouse.recentre = v));
+slider('tuning', 'Mouse centre slope', 0.1, 1, () => TUNING.mouse.centre, (v) => (TUNING.mouse.centre = v));
 slider('tuning', 'Sensitivity', 0.5, 2, () => getSettings().sensitivity, (v) => void saveSettings({ sensitivity: v }));
 
 const feel = (name: string, key: keyof typeof FEEL, min: number, max: number): void =>
@@ -100,11 +101,12 @@ feel('Pitch rate x', 'pitch', 0.4, 2);
 feel('Yaw rate x', 'yaw', 0.4, 2);
 feel('Roll rate x', 'roll', 0.4, 2);
 feel('Grip x', 'grip', 0.3, 3);
-feel('Stick response', 'response', 3, 30);
+feel('Stick response', 'response', 3, 60);
 feel('Turn rate floor', 'turnFloor', 0.3, 1);
 feel('Assist cone, rad', 'assistCone', 0.08, 0.35);
 feel('Full gun bend, rad', 'assistFull', 0, 0.2);
 feel('Turn rate on target', 'assistSlow', 0.2, 1);
+feel('Pull to target, rad/s', 'assistPull', 0, 2.5);
 
 const assist = $<HTMLSelectElement>('assist');
 assist.value = getSettings().aimAssist;
@@ -116,7 +118,7 @@ function snippet(): string {
   const rates = Object.fromEntries(Object.entries(SHIP_STATS).map(([cls, s]) => [
     cls, { pitchRate: r(s.pitchRate * FEEL.pitch), yawRate: r(s.yawRate * FEEL.yaw), rollRate: r(s.rollRate * FEEL.roll), grip: r(s.grip * FEEL.grip) },
   ]));
-  const stick = { aim: TUNING.aim, lever: TUNING.lever, throttleMode: TUNING.throttleMode, throttleRate: TUNING.throttleRate, mouseRecentre: TUNING.mouse.recentre };
+  const stick = { aim: TUNING.aim, lever: TUNING.lever, throttleMode: TUNING.throttleMode, throttleRate: TUNING.throttleRate, mouseRecentre: TUNING.mouse.recentre, mouseCentre: TUNING.mouse.centre };
   const { sensitivity, aimAssist } = getSettings();
   return `Voidstrike feel\nFEEL = ${JSON.stringify(FEEL)}\nTUNING = ${JSON.stringify(stick)}\nsettings = ${JSON.stringify({ sensitivity, aimAssist })}\nresulting rates = ${JSON.stringify(rates)}`;
 }

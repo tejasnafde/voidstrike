@@ -20,7 +20,7 @@ export interface ShipStats {
   boostSpeed: number;
   /** Metres per second squared toward the wanted speed. */
   accel: number;
-  /** Turn rates at the best speed (near mid throttle), radians per second. */
+  /** Turn rates at full stick, radians per second. Braking adds to them. */
   pitchRate: number;
   yawRate: number;
   rollRate: number;
@@ -61,10 +61,10 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     maxSpeed: 215,
     boostSpeed: 390,
     accel: 150,
-    pitchRate: 2.36,
-    yawRate: 2.12,
+    pitchRate: 4.13,
+    yawRate: 3.71,
     rollRate: 3.6,
-    grip: 5.75,
+    grip: 11.5,
     boostDrain: 0.26,
     boostRegen: 0.13,
     evadeCooldown: 3.5,
@@ -94,10 +94,10 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     maxSpeed: 185,
     boostSpeed: 330,
     accel: 125,
-    pitchRate: 2.02,
-    yawRate: 1.82,
+    pitchRate: 3.54,
+    yawRate: 3.19,
     rollRate: 3.1,
-    grip: 5,
+    grip: 10,
     boostDrain: 0.24,
     boostRegen: 0.11,
     evadeCooldown: 4,
@@ -127,10 +127,10 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     maxSpeed: 155,
     boostSpeed: 265,
     accel: 90,
-    pitchRate: 1.51,
-    yawRate: 1.36,
+    pitchRate: 2.64,
+    yawRate: 2.38,
     rollRate: 2.3,
-    grip: 4,
+    grip: 8,
     boostDrain: 0.22,
     boostRegen: 0.1,
     evadeCooldown: 5.5,
@@ -161,16 +161,18 @@ export const FEEL = {
   yaw: 1,
   roll: 1,
   grip: 1,
-  /** How fast turn rates follow the stick, per second. 14 reaches 94% in 0.2 s. */
-  response: 14,
-  /** Share of the turn rate left at the worst speeds: idle, full throttle and boost. */
-  turnFloor: 0.85,
+  /** How fast turn rates follow the stick, per second. 30 reaches 95% in 0.1 s. */
+  response: 30,
+  /** Share of the turn rate left at the worst speeds: idle, full throttle and boost. 1 is no penalty. */
+  turnFloor: 1,
   /** Aim assist: it starts when the nose is this close to the lead point, radians. */
-  assistCone: 0.14,
+  assistCone: 0.24,
   /** The guns bend fully inside this angle. */
-  assistFull: 0.07,
+  assistFull: 0.12,
   /** Share of the turn rate left with the nose right on the lead point. */
-  assistSlow: 0.55,
+  assistSlow: 0.4,
+  /** Radians per second at most that assist turns the nose toward the lead point by itself. */
+  assistPull: 0.9,
 };
 
 /** The same for every class, so one lead formula works for all: aim at pos + vel * distance / speed. */
