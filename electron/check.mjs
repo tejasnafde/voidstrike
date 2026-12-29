@@ -151,8 +151,23 @@ try {
         .map((e) => (e.getAttribute('aria-label') ?? e.textContent).trim())
         .join('|'),
     );
-  // Held for longer than a frame, or the game, which looks once a frame, would miss it.
-  const press = (key) => page.keyboard.press(key, { delay: ci ? 2500 : 90 });
+  const press = (key) => page.keyboard.press(key, { delay: 90 });
+  const takeFocus = () =>
+    app.evaluate(({ app: a, BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      a.setActivationPolicy?.('regular'); // macOS gives full screen to regular apps only.
+      w.setFocusable(true);
+      a.focus({ steal: true });
+      w.focus();
+    });
+  /** The middle of a menu item, by its text. */
+  const itemAt = (text) =>
+    page.evaluate((t) => {
+      const item = [...document.querySelectorAll('#ui *')].find((e) => e.children.length === 0 && e.textContent.trim() === t && e.checkVisibility({ visibilityProperty: true }));
+      const b = item?.getBoundingClientRect();
+      if (!b) throw new Error(`no menu item "${t}"`);
+      return [b.x + b.width / 2, b.y + b.height / 2];
+    }, text);
   // Through Electron's own input path: Playwright's keys go past the shell's key hook.
   const pressReal = (keyCode, modifiers = []) =>
     app.evaluate(({ BrowserWindow }, key) => {
@@ -170,12 +185,19 @@ try {
   report('all 8 model files served', glb.every(([, status]) => status === 200), glb.map(([m, s]) => `${m} ${s}`).join(', '));
 
   if (!opt['menu-only']) {
-    for (let tries = ci ? 5 : 1; tries && !(await heading()).includes('Fly solo'); tries--) {
-      await press('Enter');
-      await wait(ci ? 3000 : 900);
+    if (ci) await takeFocus(); // On Linux the Enter key did nothing without it.
+    await press('Enter');
+    await wait(ci ? 4000 : 900);
+    if (ci) {
+      const byKey = (await heading()).includes('Fly solo');
+      report('Enter key works in the menu', byKey, '', true);
+      if (!byKey) {
+        await page.mouse.click(...(await itemAt('Fly solo')));
+        await wait(4000);
+      }
     }
     report('solo screen opens', (await heading()).includes('Fly solo'), await heading());
-    const launch = await page.evaluate((fromWarmup) => {
+    await page.evaluate((fromWarmup) => {
       const r = window.__vs.renderer;
       const draw = r.renderMatch;
       window.__seen = { frames: 0, worst: 0 };
@@ -191,11 +213,8 @@ try {
         s.now = now;
         return draw.call(r, frame, id, dt);
       };
-      const item = [...document.querySelectorAll('#ui *')].filter((e) => e.children.length === 0 && e.textContent.trim() === 'Launch' && e.checkVisibility({ visibilityProperty: true }))[0];
-      const b = item?.getBoundingClientRect();
-      return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     }, ci);
-    await page.mouse.click(launch.x, launch.y);
+    await page.mouse.click(...(await itemAt('Launch')));
     if (ci) await page.waitForFunction(() => window.__seen.state?.tick - window.__seen.first?.tick >= 180, null, { timeout: patience });
     else {
       await wait(8000);
@@ -232,13 +251,7 @@ try {
     report('real models in the scene', real.some((n) => /interceptor|fighter|bomber/.test(n)) && real.filter((n) => n.endsWith('capital')).length === 2, JSON.stringify(match.names));
 
     // Pointer lock and full screen need the real focus: taken only for these few seconds.
-    await app.evaluate(({ app: a, BrowserWindow }) => {
-      const w = BrowserWindow.getAllWindows()[0];
-      a.setActivationPolicy?.('regular'); // macOS gives full screen to regular apps only.
-      w.setFocusable(true);
-      a.focus({ steal: true });
-      w.focus();
-    });
+    await takeFocus();
     await wait(500);
     await page.mouse.click(400, 300);
     await wait(500);

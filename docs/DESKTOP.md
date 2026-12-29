@@ -40,9 +40,9 @@ fails on a console error, a failed request, silent audio, or stand-in ships in
 place of the `.glb` models. It also takes screenshots and keeps `voidstrike.log`: look at them.
 
 The workflow runs the same check with `--ci`, for machines with no GPU, sound or player: it waits
-longer, plays 3 s of game time, skips the sound, and prints NOTE instead of FAIL for pointer lock,
-the pause menu, F3 and full screen. The AppImage and the Intel Mac app (under Rosetta) stop after
-the menu (`--menu-only`). The app's log is in the job output; the log and the screenshots are in the
+longer, plays 3 s of game time, skips the sound, and prints NOTE instead of FAIL for the Enter key, pointer lock,
+the pause menu, F3 and full screen. The AppImage stops after the menu (`--menu-only`), and the
+Intel Mac app gets its own job on an Intel machine. The app's log is in the job output; the log and the screenshots are in the
 `check-<system>` artifact. Linux draws with SwiftShader, Windows with its Basic Render Driver, macOS
 with the virtual machine's Metal device, so frame rates there say nothing about a real GPU.
 

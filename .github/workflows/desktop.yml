@@ -53,15 +53,11 @@ jobs:
         run: |
           mkdir try && 7z x -bso0 -otry release/*-win-x64.zip
           node electron/check.mjs try/Voidstrike.exe shots/zip --ci
-      - name: Start the macOS packages
+      - name: Start the macOS Apple silicon package
         if: matrix.name == 'macos'
         run: |
           ditto -xk release/*-mac-arm64.zip try/arm64
-          ditto -xk release/*-mac-x64.zip try/x64
           node electron/check.mjs try/arm64/Voidstrike.app/Contents/MacOS/Voidstrike shots/arm64 --ci
-      - name: Start the macOS Intel package under Rosetta
-        if: matrix.name == 'macos' && !cancelled()
-        run: node electron/check.mjs try/x64/Voidstrike.app/Contents/MacOS/Voidstrike shots/x64 --ci --menu-only
       # The sandbox helper is set up as README-linux.txt tells players to.
       - name: Start the Linux tar.gz
         if: matrix.name == 'linux'
@@ -79,5 +75,33 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: check-${{ matrix.name }}
+          path: shots
+          if-no-files-found: ignore
+
+  # Under Rosetta on the runner above it needs minutes for one frame, so it gets a real Intel Mac.
+  mac-intel:
+    needs: package
+    if: ${{ !cancelled() }}
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Only Playwright is needed here, not Electron itself.
+      - run: npm --prefix electron ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: voidstrike-macos
+          path: release
+      - name: Start the macOS Intel package
+        run: |
+          ditto -xk release/*-mac-x64.zip try
+          node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check-macos-intel
           path: shots
           if-no-files-found: ignore
