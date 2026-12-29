@@ -3,6 +3,7 @@
 //   --ci         for build machines: no GPU, no sound, no one at the screen. Waits longer, plays
 //                a few seconds only, and what needs real hardware or focus is a NOTE, not a FAIL.
 //   --menu-only  stops after the menu
+//   --low        plays the match at low quality, after the menu was checked at the default one
 //   --sandbox    Linux: keep Chromium's sandbox, which Playwright turns off
 //   -- <flags>   passed on to the app
 import { execFileSync } from 'node:child_process';
@@ -19,7 +20,7 @@ const flags = argv.slice(cut + 1);
 const { values: opt, positionals: [exe, shots = 'shots'] } = parseArgs({
   args: argv.slice(0, cut),
   allowPositionals: true,
-  options: { ci: { type: 'boolean' }, 'menu-only': { type: 'boolean' }, sandbox: { type: 'boolean' } },
+  options: { ci: { type: 'boolean' }, 'menu-only': { type: 'boolean' }, low: { type: 'boolean' }, sandbox: { type: 'boolean' } },
 });
 const { ci } = opt;
 if (!exe) throw new Error('Give the path to the packaged executable');
@@ -187,6 +188,18 @@ try {
   report('all 8 model files served', glb.every(([, status]) => status === 200), glb.map(([m, s]) => `${m} ${s}`).join(', '));
 
   if (!opt['menu-only']) {
+    if (opt.low) {
+      // The way the player's own choice is kept: src/shared/settings.ts.
+      await page.evaluate(() => {
+        const key = 'voidstrike.settings';
+        localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key) ?? '{}'), quality: 'low' }));
+      });
+      const loads = () => readLog().split('[vs] models gltf=').length;
+      const before = loads();
+      await page.reload();
+      for (const until = Date.now() + patience; loads() === before && Date.now() < until; ) await sleep(500);
+      report('models loaded again at low quality', loads() > before);
+    }
     await press('Enter');
     await wait(ci ? 4000 : 900);
     // The menu drops a key when a frame takes over half a second, as it can without a GPU.

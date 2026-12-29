@@ -41,7 +41,8 @@ place of the `.glb` models. It also takes screenshots and keeps `voidstrike.log`
 
 The workflow runs the same check with `--ci`, for machines with no GPU, sound or player: it waits
 longer, plays 3 s of game time, skips the sound, and prints NOTE instead of FAIL for the Enter key, pointer lock,
-the pause menu, F3 and full screen. The AppImage stops after the menu (`--menu-only`), and the
+the pause menu, F3 and full screen. Linux plays its
+match at low quality, because the default draws a frame every 5 s there. The AppImage stops after the menu (`--menu-only`), and the
 Intel Mac app gets its own job on an Intel machine. The app's log is in the job output; the log and the screenshots are in the
 `check-<system>` artifact. Linux draws with SwiftShader, Windows with its Basic Render Driver, macOS
 with the virtual machine's Metal device, so frame rates there say nothing about a real GPU.

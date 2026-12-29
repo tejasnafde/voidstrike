@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir try && tar -xzf release/*.tar.gz -C try --strip-components=1
           sudo chown root:root try/chrome-sandbox && sudo chmod 4755 try/chrome-sandbox
-          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs try/voidstrike shots/tar --ci --sandbox -- $SOFTWARE_GL
+          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs try/voidstrike shots/tar --ci --low --sandbox -- $SOFTWARE_GL
       - name: Start the Linux AppImage
         if: matrix.name == 'linux' && !cancelled()
         run: |
