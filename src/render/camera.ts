@@ -104,7 +104,8 @@ export class CameraRig {
       this.cut();
     }
     this.wreck.copy(this.a);
-    this.follow(s, 6.5, dt);
+    // The lag is turn rate over this: at full stick the nose must stay in the frame.
+    this.follow(s, 11.4, dt);
 
     const accel = dt > 0 ? (speed - this.speed) / dt : 0;
     this.speed += (speed - this.speed) * ease(9, dt);
