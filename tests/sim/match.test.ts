@@ -161,15 +161,15 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
 // Seed 42, 3600 ticks, botSkill 0.6. Recorded again on 2026-12-28 and 2026-12-29 for faster handling numbers;
 // with the numbers before those, the same code still gave the hashes from before the CPU optimization pass.
 // Recorded once more on 2026-12-29 when the sim got its own sin, cos and friends (src/shared/dmath.ts):
-// since then one baseline must hold on every machine.
+// since then one baseline must hold on every machine. Then again for easier missile locks.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
-    state: 'c0ad2092ed66a7769f07840c15658e03f77ed2bbb483b84e05f04aa4a41307cd',
-    events: 'bfeb286fb615475feb1e134fd270142b9eb8cae8ec41895abae14e7e2015183d',
+    state: 'ea561a3ed1a08c9d3a9e915390345e15901a1e6fdb1606c3241f59710fd2a468',
+    events: 'd20922b3f39a257fd41d06c0b895f40a3f93eedb39862ad6cd4810182c0266c5',
   },
   dogfight: {
-    state: '4336290d37fcd6f1f02b2917ca22329f76eafba9410e13b448d9e8547dc92918',
-    events: '84b882c6f68cadeba92e4171ac6302edd9615fd68299fcf76cc555bfbbfdbeeb',
+    state: '03eda6dd9efc980a73f55c99c2ae88756b8165398bcbba54c7eedec871d61e62',
+    events: '5e3ea863dd86e7b77144c31043423985dc7a3aec0888325b827c6e1199c9aebf',
   },
 };
 

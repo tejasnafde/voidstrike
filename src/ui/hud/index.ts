@@ -10,7 +10,7 @@ import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
 import { labelFor } from '../labels';
 import { FLAGSHIP_BOXES, FLAGSHIP_MARKS } from '../plans';
-import { clamp, clock, dist, leadPointInto, metres, radarPointInto, rotateInto, screenAngle, toLocalInto } from './math';
+import { clamp, clock, dist, leadPointInto, metres, type MissileRefusal, missileRefusal, radarPointInto, rotateInto, screenAngle, toLocalInto } from './math';
 import { isOccluded } from './occlusion';
 import { DANGER, INK, Pen, sideOf } from './pen';
 
@@ -19,6 +19,7 @@ const TAN = Math.SQRT2 - 1; // tan(22.5 deg), half the side of an octagon with i
 const FEED_LIFE = 7;
 const FEED_MAX = 5;
 const HIT_LIFE = 0.9;
+const REFUSED_LIFE = 1;
 const RADAR_RANGE = 3200;
 
 const POINT_NAMES: Readonly<Record<HardpointKind, string>> = { turret: 'Turret', shieldgen: 'Shield generator', engine: 'Engine', bridge: 'Bridge' };
@@ -109,6 +110,10 @@ export class Hud {
   private killMark = 9;
   private say: { text: string; color: string; age: number } | null = null;
   private downBy = '';
+  /** Why the last missile press did nothing, shown under the sight for a moment. */
+  private refused: MissileRefusal | null = null;
+  private refusedAge = 0;
+  private missileHeld = false;
   /** Damage shows as a pale stretch that drains after the bar has moved. */
   private ghost = { hull: 1, shield: 1 };
   private sightY = 0;
@@ -279,6 +284,8 @@ export class Hud {
     this.hits.length = 0;
     this.say = null;
     this.downBy = '';
+    this.refused = null;
+    this.missileHeld = false;
     this.hitMark = this.killMark = 9;
     this.ghost.hull = 1;
     this.ghost.shield = 1;
@@ -426,6 +433,8 @@ export class Hud {
 
     if (this.say && (this.say.age += dt) > 2.6) this.say = null;
 
+    this.noteMissilePress(state, me, dt);
+
     pen.c.clearRect(0, 0, this.w, this.hgt);
     this.dirty = true;
     const cx = this.w / 2;
@@ -482,6 +491,24 @@ export class Hud {
       pen.text(text, cx, this.sightY - (RING + 34) * u, 19, color, 'center', 'strong', clamp((2.6 - age) * 3, 0, 1));
     }
     if (session.notice) this.drawNotice(session.notice.text, cx);
+  }
+
+  /** A fresh press that cannot launch says why. The hint goes early once its reason is gone. */
+  private noteMissilePress(state: WorldState, me: ShipState | undefined, dt: number): void {
+    const held = !!me?.lastInput?.fireSecondary;
+    const pressed = held && !this.missileHeld;
+    this.missileHeld = held;
+    this.refusedAge += dt;
+    if (!me?.alive || state.phase !== 'battle') {
+      this.refused = null;
+      return;
+    }
+    if (!pressed && !this.refused) return;
+    const why = missileRefusal(me);
+    if (pressed) {
+      this.refused = why;
+      this.refusedAge = 0;
+    } else if (why !== this.refused || this.refusedAge > REFUSED_LIFE) this.refused = null;
   }
 
   // -------------------------------------------------------- score, flagships
@@ -924,6 +951,7 @@ export class Hud {
       pen.line(hot ? DANGER : INK, 3.4);
       if (me.overheated) pen.text('Guns too hot', x, by + 21 * u, 15, DANGER, 'center');
     }
+    if (this.refused) pen.text(this.refused, x, y + (me.overheated ? 82 : 66) * u, 19, DANGER, 'center', 'strong', clamp((REFUSED_LIFE - this.refusedAge) * 4, 0, 1));
     this.drawFlash(x, y, this.hitMark, 0.18, 8, 7, 2.2);
     this.drawFlash(x, y, this.killMark, 0.55, 13, 13, 4);
   }
@@ -1140,7 +1168,8 @@ export class Hud {
     const x = p.x + s * (r + 12 * u);
     const align = flip ? 'right' : 'left';
     pen.text(t.name, x, p.y - 7 * u, 17, color, align, 'strong', alpha);
-    pen.text(locked ? `Locked, ${metres(d)}` : `${t.sub}, ${metres(d)}`, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95 * alpha);
+    const status = locked ? 'Locked' : lock > 0 ? `Lock ${Math.floor(lock * 100)}%` : t.sub;
+    pen.text(`${status}, ${metres(d)}`, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95 * alpha);
     const l = 62 * u * s;
     if (t.shield !== null) {
       const sy = p.y + 20 * u;

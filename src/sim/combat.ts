@@ -335,7 +335,7 @@ function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): v
   const target = shipById(state, ship.lockTargetId);
   const seen = offNose(ship, p) < MISSILE.lockCone && dist(p, ship.pos) < MISSILE.lockRange && !((target?.evadeTime ?? 0) > 0) && sightTo(ship.pos, p);
   if (seen) ship.lockProgress = Math.min(1, was + DT / lockTime);
-  else ship.lockProgress = Math.max(0, was - DT * 1.5);
+  else ship.lockProgress = Math.max(0, was - DT * MISSILE.lockDecay);
   if (ship.lockProgress >= 1 && was < 1) ctx.events.push({ type: 'lock', shipId: ship.id, targetId: ship.lockTargetId });
 }
 

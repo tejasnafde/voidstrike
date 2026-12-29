@@ -291,6 +291,24 @@ describe('guns, shields, missiles', () => {
     expect(a.missiles).toBe(4);
   });
 
+  test('a lock builds on a target well off the nose, and fades slower than it built', () => {
+    const { sim, a, b } = duel(700);
+    const swing = (rad: number): void => {
+      a.pos = [0, 2500, 0];
+      b.pos = [Math.sin(rad) * 700, 2500, -Math.cos(rad) * 700];
+    };
+    const fly = (rad: number, ticks: number): void => {
+      for (let i = 0; i < ticks; i++) {
+        swing(rad);
+        run(sim, 1, inputs([0, hold], [5, hold]));
+      }
+    };
+    fly(0.37, 60);
+    expect(a.lockProgress).toBe(1);
+    fly(0.43, 30);
+    expect(a.lockProgress).toBeCloseTo(0.5, 1);
+  });
+
   test('an evade shakes off a close missile and clears the lock', () => {
     const { sim, a, b } = duel(700);
     run(sim, 85, inputs([0, input({ fireSecondary: true })], [5, hold]));
