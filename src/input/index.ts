@@ -50,7 +50,7 @@ const browserEnv = (): InputEnv => ({
 });
 
 /** Keys the browser would scroll or move focus with while you fly. */
-const FLIGHT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'KeyT', 'KeyQ', 'KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const FLIGHT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'KeyF', 'KeyG', 'KeyT', 'KeyQ', 'KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
 
 const isTextField = (t: EventTarget | null): boolean => {
   const el = t as { tagName?: string; isContentEditable?: boolean; type?: string } | null;
@@ -320,6 +320,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     device = 'keyboard';
     if (!text) keys.add(e.code);
     switch (e.code) {
+      case 'KeyF': latch.fire.press(); break;
+      case 'KeyG': latch.missile.press(); break;
       case 'KeyQ': latch.left.press(); break;
       case 'KeyE': latch.right.press(); break;
       case 'KeyT': latch.cycle.press(); break;
@@ -444,8 +446,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         cmd.pitch = Math.max(-1, Math.min(1, pitchFrom(stickOut[1] - keyPitch, invertY)));
         cmd.roll = keyRoll;
         throttle = stepThrottle(throttle, (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), dtSec, 'hold');
-        held.fire = mouseButtons.has(0);
-        held.missile = mouseButtons.has(2);
+        held.fire = mouseButtons.has(0) || keys.has('KeyF');
+        held.missile = mouseButtons.has(2) || keys.has('KeyG');
         cmd.boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
         cmd.brake = keys.has('Space');
       }

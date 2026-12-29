@@ -11,7 +11,7 @@ export type FlightAction =
 export type BindingLabels = Readonly<Record<FlightAction, string>>;
 
 const KEYBOARD: BindingLabels = {
-  steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click', fireSecondary: 'Right click',
+  steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click / F', fireSecondary: 'Right click / G',
   boost: 'Shift', brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', cycleTarget: 'T', scoreboard: 'Tab', pause: 'Esc',
   menuAccept: 'Enter', menuBack: 'Esc',
 };
