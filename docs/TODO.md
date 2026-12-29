@@ -7,7 +7,6 @@ when it is done. Work in progress lives in branches, not here.
 
 - Sign the packages. Windows SmartScreen and macOS Gatekeeper warn on the unsigned
   builds.
-- Replace the default Electron icon.
 
 ## Planned: self-updating
 
@@ -47,6 +46,6 @@ releasing, and a GitHub environment for macOS signing. Keep Voidstrike ready for
 
 ## Never tested
 
-- A real controller, an Intel Mac, Linux, and a match between two machines over a
+- A real Intel Mac, Linux on a real GPU (CI only starts the packages, with
+  software drawing), installing with the Windows setup.exe, and a match between two machines over a
   real network.
-- The signaling Worker has never been deployed.
