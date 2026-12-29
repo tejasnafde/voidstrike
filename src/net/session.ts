@@ -99,6 +99,7 @@ export class MatchSession implements GameSession, TransportListener {
   private lastWatch: number;
   private readonly startedAt: number;
   private gotSnapshot = false;
+  private sawDamage = false;
   private hidden = false;
   /** Peers that asked us to host before we knew the old host was gone. */
   private readonly early = new Set<string>();
@@ -216,6 +217,11 @@ export class MatchSession implements GameSession, TransportListener {
       if (data[0] === KIND.control) {
         const msg = readControl(data);
         if (msg) this.onControl(peerId, msg);
+        else if (!this.sawDamage) {
+          // Once is enough: the next ones may come in thousands.
+          this.sawDamage = true;
+          this.log(`damaged control message from ${peerId} dropped`, true);
+        }
       } else {
         this.onPacket(peerId, data);
       }

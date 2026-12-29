@@ -204,7 +204,7 @@ class NetLobby implements Lobby {
       this.changed(true);
     } else if (msg.t === 'reject') {
       this.fail(msg.reason);
-    } else if (msg.t === 'start') {
+    } else if (msg.t === 'start' && msg.order[0] === this.hostId) {
       this.begin(msg.config, msg.order);
     }
   }
