@@ -58,7 +58,9 @@ let child = null;
 function finish() {
   const log = readLog();
   writeFileSync(path.join(shots, 'voidstrike.log'), log);
-  console.log(`--- voidstrike.log\n${log || '(the app wrote no log)'}\n--- end of voidstrike.log`);
+  // A fault that comes back every frame fills the log: the file next to the screenshots has it all.
+  const lines = log.trimEnd().split('\n');
+  console.log(`--- voidstrike.log\n${lines.slice(0, 200).join('\n') || '(the app wrote no log)'}\n--- ${lines.length > 200 ? `${lines.length - 200} more lines in the file` : 'end of voidstrike.log'}`);
   if (child && child.exitCode === null) {
     // On Windows the child is the shell Playwright started, not the app.
     try {
@@ -185,9 +187,9 @@ try {
   report('all 8 model files served', glb.every(([, status]) => status === 200), glb.map(([m, s]) => `${m} ${s}`).join(', '));
 
   if (!opt['menu-only']) {
-    if (ci) await takeFocus(); // On Linux the Enter key did nothing without it.
     await press('Enter');
     await wait(ci ? 4000 : 900);
+    // The menu drops a key when a frame takes over half a second, as it can without a GPU.
     if (ci) {
       const byKey = (await heading()).includes('Fly solo');
       report('Enter key works in the menu', byKey, '', true);

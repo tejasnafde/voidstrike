@@ -22,6 +22,9 @@ jobs:
     env:
       # Both builds are unsigned for now.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # For the Linux checks only. The first frame of a match takes 20 s in software, which
+      # Chromium's watchdog would take for a hung GPU.
+      SOFTWARE_GL: --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-watchdog
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,13 +67,13 @@ jobs:
         run: |
           mkdir try && tar -xzf release/*.tar.gz -C try --strip-components=1
           sudo chown root:root try/chrome-sandbox && sudo chmod 4755 try/chrome-sandbox
-          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs try/voidstrike shots/tar --ci --sandbox -- --use-angle=swiftshader --enable-unsafe-swiftshader
+          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs try/voidstrike shots/tar --ci --sandbox -- $SOFTWARE_GL
       - name: Start the Linux AppImage
         if: matrix.name == 'linux' && !cancelled()
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2t64
           chmod +x release/*.AppImage
-          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs release/*.AppImage shots/appimage --ci --menu-only -- --use-angle=swiftshader --enable-unsafe-swiftshader
+          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs release/*.AppImage shots/appimage --ci --menu-only -- $SOFTWARE_GL
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
