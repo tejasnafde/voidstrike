@@ -5,6 +5,7 @@ import type { CapitalModel, ShipModel } from '../index';
 import { buildCapitalFrom } from './capital';
 import { buildFx, type EngineSpec, type LampSpec } from './fx';
 import { hullMaterial, pickHits } from './hull';
+import { liveryOf } from './livery';
 
 export { gallerySpecs } from './capital';
 
@@ -98,6 +99,11 @@ function prepare(scene: THREE.Group): void {
     const m = o.material as THREE.MeshStandardMaterial;
     for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap, m.emissiveMap]) if (t) t.anisotropy = 8;
     const g = o.geometry as THREE.BufferGeometry;
+    // A moving part is stored around its own hinge: the paint needs its place on the ship.
+    if (o.position.lengthSq() > 0) {
+      const { x, y, z } = o.position;
+      g.setAttribute('aNode', new THREE.BufferAttribute(Float32Array.from({ length: g.getAttribute('position').count * 3 }, (_, i) => [x, y, z][i % 3]!), 3));
+    }
     // Hit points are picked from the far mesh: that one keeps its corners in memory.
     let far = false;
     for (let p: THREE.Object3D | null = o; p; p = p.parent) far ||= p.name === 'lod1';
@@ -171,7 +177,7 @@ export function buildShipModelGltf(cls: ShipClassId, team: Team): ShipModel {
   // The flames the model names burn out of real holes.
   fires.slice(0, 2).forEach((f, i) => hits[i * 2 + 1]!.set(f.x, f.y, f.z, hits[i * 2 + 1]!.w));
   const source = meshes[0]!.material as THREE.MeshStandardMaterial;
-  const { material, uniforms } = hullMaterial(source, tint, engines.map((e) => new THREE.Vector4(e.pos.x, e.pos.y, e.pos.z, e.radius)), hits);
+  const { material, uniforms } = hullMaterial(source, tint, engines.map((e) => new THREE.Vector4(e.pos.x, e.pos.y, e.pos.z, e.radius)), hits, liveryOf(team, cls));
   for (const m of meshes) {
     m.material = material;
     m.castShadow = m.receiveShadow = true;
