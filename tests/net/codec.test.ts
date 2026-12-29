@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { SNAPSHOT_RATE } from '../../src/shared/constants';
 import type { MatchConfig, Quat, ShipState, SimEvent, WorldState } from '../../src/shared/types';
 import { readEvents, writeEvents } from '../../src/net/events';
-import { SnapshotDecoder, SnapshotEncoder, seatsOf } from '../../src/net/snapshot';
+import { MAX_SHOTS, SnapshotDecoder, SnapshotEncoder, seatsOf } from '../../src/net/snapshot';
 import { InputLatch, Smoother } from '../../src/net/view';
 import { INPUT, ROT, Reader, Writer, asSent } from '../../src/net/wire';
 import { createFakeSim } from './fake-sim';
@@ -151,6 +151,41 @@ describe('snapshot codec', () => {
     expect(() => dec.decode(second.subarray(0, 60))).toThrow(RangeError);
     expect(dec.decode(second)?.tick).toBe(2);
     expect(dec.decode(first)).toBeNull();
+  });
+
+  test('counts and ids that cannot be true are refused before anything is reserved for them', () => {
+    const sim = createFakeSim(config(1));
+    const template = sim.snapshot();
+    const dec = new SnapshotDecoder(template);
+    const claim = (body: (o: Writer) => void): Uint8Array => {
+      const o = new Writer();
+      body(o);
+      return o.done();
+    };
+    const ships = (count: number): Uint8Array =>
+      claim((o) => {
+        o.uint(5, 4);
+        o.u8(1);
+        o.f32(100);
+        o.varint(0);
+        o.varint(0);
+        o.varint(count);
+      });
+    for (const count of [0, 9, 11, 30_000_000]) expect(() => dec.decode(ships(count))).toThrow('wrong number of ships');
+
+    const state = { ...template, tick: 5, projectiles: [] };
+    const good = new SnapshotEncoder(template).encode(state);
+    // Without shots a snapshot ends in two zero counts: new shots, ended shots.
+    expect([...good.subarray(-2)]).toEqual([0, 0]);
+    const ending = (...counts: number[]): Uint8Array => new Uint8Array([...good.subarray(0, -2), ...claim((o) => counts.forEach((c) => o.varint(c)))]);
+    expect(() => dec.decode(ending(30_000_000))).toThrow('too many shots');
+    expect(() => dec.decode(ending(0, 30_000_000))).toThrow('too many ended shots');
+    expect(() => dec.decode(ending(MAX_SHOTS))).toThrow('packet too short');
+
+    const swapped = { ...state, ships: [template.ships[1]!, template.ships[0]!, ...template.ships.slice(2)] };
+    expect(() => dec.decode(new SnapshotEncoder(template).encode(swapped))).toThrow('out of order');
+    // None of them counted: the good one still does.
+    expect(dec.decode(good)?.tick).toBe(5);
   });
 
   test('ten human ships in a firefight stay small', () => {

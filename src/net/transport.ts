@@ -16,6 +16,8 @@ export interface Transport {
   /** Is this peer still signed in to the room, linked to us or not? */
   inRoom(peerId: string): boolean;
   linked(peerId: string): boolean;
+  /** Reliable data not sent yet, on the link where most is waiting. */
+  readonly waitingBytes: number;
   /** Open a link. Rejects with a message fit for the player. */
   connect(peerId: string): Promise<void>;
   disconnect(peerId: string): void;

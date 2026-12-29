@@ -74,7 +74,7 @@ describe('lobby', () => {
   });
 
   test('another game version is turned away', async () => {
-    expect(PROTOCOL).toBe(6);
+    expect(PROTOCOL).toBe(7);
     for (const bad of [4, PROTOCOL + 1]) {
       const w = new World();
       const host = await w.host();
@@ -90,6 +90,27 @@ describe('lobby', () => {
     }
   });
 
+  test('another build of the same version may play, and the host logs it', async () => {
+    const warned: string[] = [];
+    const w = new World();
+    w.deps.log = (text, warn) => warn && warned.push(text);
+    w.deps.build = 'a21eff7';
+    const host = await w.host();
+    const join = async (name: string, build: string): Promise<void> => {
+      const { transport } = await w.net.join(host.code);
+      void transport.connect(host.selfId);
+      await w.net.advance(10);
+      transport.send(host.selfId, control({ t: 'hello', protocol: PROTOCOL, name, build }), true);
+      await w.net.advance(10);
+    };
+    // The same commit, shortened less by a larger clone.
+    await join('Bo', 'a21eff7d0');
+    expect(warned).toEqual([]);
+    await join('Cy', '61acd47');
+    expect(warned).toEqual(['build mismatch: player p3 has 61acd47, this game is a21eff7']);
+    expect(host.players.map((p) => p.name)).toEqual(['Host', 'Bo', 'Cy']);
+  });
+
   test('only the host starts; everyone gets the same match; nobody joins late', async () => {
     const w = new World({ latency: 20 });
     const host = await w.host();
@@ -103,6 +124,26 @@ describe('lobby', () => {
     await w.net.advance(200);
     expect(roles).toEqual(['host', 'client']);
     await expect(w.join(host.code, 'Late')).rejects.toThrow('already started');
+  });
+
+  test('a guest is told when the host is not in the room, before or during the call', async () => {
+    const w = new World({ latency: 100 });
+    const host = await w.host();
+    const during = w.join(host.code, 'Bo');
+    during.catch(() => {});
+    w.net.kill(host.selfId, { signalLag: 50 });
+    await expect(during).rejects.toThrow('host is not in that room');
+    await expect(w.join(host.code, 'Cy')).rejects.toThrow('host is not in that room');
+  });
+
+  test('a host that is there but out of reach gives the network message', async () => {
+    const w = new World({ latency: 30 });
+    const host = await w.host();
+    w.net.pause('p1', 'p2', Infinity);
+    const joining = w.join(host.code, 'Bo');
+    joining.catch(() => {});
+    await w.net.advance(16_000);
+    await expect(joining).rejects.toThrow('Cannot connect to that player');
   });
 
   test('a client hears when the host closes the room; the host just loses a player', async () => {

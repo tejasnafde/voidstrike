@@ -1,3 +1,4 @@
+import { type Log, seconds, silent } from './log';
 import { CODE_ALPHABET, CODE_LENGTH, CODE_PATTERN, type FromServer, PING, PONG, type SignalErrorCode, type ToServer } from './signal-protocol';
 
 const MESSAGES: Record<SignalErrorCode, string> = {
@@ -60,6 +61,7 @@ export class SignalClient {
   constructor(
     private readonly baseUrl: string,
     readonly code: string,
+    private readonly log: Log = silent,
   ) {}
 
   open(create: boolean): Promise<void> {
@@ -98,6 +100,7 @@ export class SignalClient {
         return;
       }
       this.socket = socket;
+      const dialed = performance.now();
       const timer = setTimeout(() => socket.close(), OPEN_TIMEOUT_MS);
       let refused: SignalErrorCode | null = null;
       socket.onmessage = (e) => {
@@ -110,14 +113,16 @@ export class SignalClient {
         } else if (msg.t === 'welcome') {
           clearTimeout(timer);
           this.welcome(socket, msg);
+          this.log(`signal open room=${showCode(this.code)} self=${this.id} host=${this.hostId} peers=${this.peers.size} after=${Math.round(performance.now() - dialed)}ms`);
           resolve();
         } else {
           this.onMessage(msg);
         }
       };
-      socket.onclose = () => {
+      socket.onclose = (e) => {
         clearTimeout(timer);
         const wasMine = this.socket === socket;
+        this.log(`signal close room=${showCode(this.code)} code=${e.code} refused=${refused ?? 'no'} after=${seconds(performance.now() - dialed)}`);
         reject(new SignalError(refused ?? 'unreachable'));
         if (!wasMine || this.closed) return;
         clearInterval(this.pinger);

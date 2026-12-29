@@ -1,9 +1,10 @@
+import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
 import type { GameMode, InputCmd, LobbyPlayer, MatchConfig } from '../shared/types';
 import type { Seat } from './snapshot';
-import { INPUT, Reader, Writer } from './wire';
+import { CLASSES, INPUT, Reader, Writer } from './wire';
 
 /** Raise on any change to the wire format or to how ships fly: peers with another number are turned away. */
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 
 /** First byte of every packet between peers. */
 export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, pong: 5 } as const;
@@ -16,7 +17,8 @@ export type LobbyOptions = { mode: GameMode; durationSec: number; botSkill: numb
 /** Reliable JSON messages. */
 export type Control =
   // Lobby, client to host
-  | { t: 'hello'; protocol: number; name: string }
+  /** build: commit the game was built from, for the log only. */
+  | { t: 'hello'; protocol: number; name: string; build?: string }
   | { t: 'set'; patch: PlayerPatch }
   // Lobby, host to client
   | { t: 'reject'; reason: string }
@@ -49,12 +51,56 @@ const rounded = (_: string, v: unknown): unknown => (typeof v === 'number' ? Mat
 /** Rounded: raw floats would make it two thirds bigger. */
 export const minds = (bots: unknown): Uint8Array<ArrayBuffer> => control({ t: 'minds', bots: JSON.parse(JSON.stringify(bots, rounded)) });
 
-/** Null for anything that is not a control message. */
+type Fields = Readonly<Record<string, unknown>>;
+type Check = (v: unknown) => boolean;
+
+const text: Check = (v) => typeof v === 'string';
+const flag: Check = (v) => typeof v === 'boolean';
+const finite: Check = (v) => Number.isFinite(v);
+const optional = (ok: Check): Check => (v) => v === undefined || ok(v);
+const oneOf = (...list: readonly unknown[]): Check => (v) => list.includes(v);
+const shape = (fields: Record<string, Check>): Check => {
+  const all = Object.entries(fields);
+  return (v) => typeof v === 'object' && v !== null && !Array.isArray(v) && all.every(([key, ok]) => ok((v as Fields)[key]));
+};
+const list = (ok: Check, min: number, max: number): Check => (v) => Array.isArray(v) && v.length >= min && v.length <= max && v.every(ok);
+
+const SHIPS = TEAM_SIZE * 2;
+const mode = oneOf('fleet', 'dogfight');
+const slot = { pilotId: text, name: text, team: oneOf(0, 1), cls: oneOf(...CLASSES) };
+const order: Check = (v) => list(text, 1, MAX_PLAYERS)(v) && new Set(v as string[]).size === (v as string[]).length;
+const seats = list(shape({ shipId: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < SHIPS, pilotId: (v) => v === null || text(v), name: text }), 0, SHIPS);
+
+/** What each message must look like: they come from other machines. A new kind of message does not compile without its line. */
+const CONTROL: { readonly [T in Control['t']]: Check } = {
+  hello: shape({ protocol: finite, name: text, build: optional(text) }),
+  // Roster.patch() looks at each field by itself.
+  set: shape({ patch: shape({}) }),
+  reject: shape({ reason: text }),
+  lobby: shape({
+    players: list(shape({ ...slot, isHost: flag, ready: flag }), 0, MAX_PLAYERS),
+    options: optional(shape({ mode, durationSec: finite, botSkill: finite, killLimit: optional(finite) })),
+  }),
+  start: shape({
+    config: shape({ seed: finite, mode: optional(mode), killLimit: optional(finite), players: list(shape(slot), 1, MAX_PLAYERS), durationSec: finite, botSkill: finite }),
+    order,
+  }),
+  roster: shape({ order, seats }),
+  resume: shape({ tick: (v) => Number.isInteger(v) && (v as number) >= 0, order, seats }),
+  // Checked in brains.ts when they are needed.
+  minds: () => true,
+  'host-alive': () => true,
+  rejoin: () => true,
+};
+
+/** Null for anything that is not a complete control message. */
 export function readControl(data: Uint8Array): Control | null {
   if (data[0] !== KIND.control) return null;
   try {
     const msg: unknown = JSON.parse(new Reader(data.subarray(1)).text());
-    return typeof msg === 'object' && msg !== null && 't' in msg ? (msg as Control) : null;
+    if (typeof msg !== 'object' || msg === null) return null;
+    const { t } = msg as Fields;
+    return typeof t === 'string' && Object.hasOwn(CONTROL, t) && CONTROL[t as Control['t']](msg) ? (msg as Control) : null;
   } catch {
     return null;
   }

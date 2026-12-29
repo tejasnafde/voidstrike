@@ -9,16 +9,24 @@ export interface LobbyDeps extends SessionDeps {
   rooms: Rooms;
   /** Seed for the match. */
   newSeed(): number;
+  /** Commit this game was built from. */
+  build?: string;
 }
 
 const NAME_LENGTH = 16;
 const WELCOME_TIMEOUT_MS = 10_000;
+const HOST_ABSENT = 'The host is not in that room any more. Ask for a new code.';
 
 const cleanName = (name: unknown): string => {
   // Control characters and runs of spaces have no place on a scoreboard.
   const text = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim() : '';
   return [...text].slice(0, NAME_LENGTH).join('').trim() || 'Pilot';
 };
+
+/** Git shortens a commit to more characters in one clone than in another. */
+const sameBuild = (a: string, b: string): boolean => a.startsWith(b) || b.startsWith(a);
+/** For the log: this text comes from another machine. */
+const cleanBuild = (build: string | undefined): string => (build !== undefined && /^[\w.-]{1,40}$/.test(build) ? build : 'unknown');
 
 const onTeam = (players: readonly LobbyPlayer[], team: Team): number => players.filter((p) => p.team === team).length;
 
@@ -176,6 +184,7 @@ class NetLobby implements Lobby {
     if (this.done) return;
     this.done = true;
     this.transport.close();
+    this.deps.log?.(`lobby failed: ${message}`);
     this.error = message;
     this.onRefused(message);
     for (const cb of this.errorCbs) cb(message);
@@ -202,7 +211,7 @@ class NetLobby implements Lobby {
       this.changed(true);
     } else if (msg.t === 'reject') {
       this.fail(msg.reason);
-    } else if (msg.t === 'start') {
+    } else if (msg.t === 'start' && msg.order[0] === this.hostId) {
       this.begin(msg.config, msg.order);
     }
   }
@@ -210,7 +219,11 @@ class NetLobby implements Lobby {
   private greet(from: string, msg: Extract<Control, { t: 'hello' }>): void {
     if (msg.protocol !== PROTOCOL) {
       this.transport.send(from, control({ t: 'reject', reason: 'You and the host have different versions of the game. Update both.' }), true);
+      this.deps.log?.(`player ${from} refused: protocol ${msg.protocol}, ours ${PROTOCOL}`);
     } else if (this.roster.add(from, msg.name, false)) {
+      const [theirs, ours] = [cleanBuild(msg.build), cleanBuild(this.deps.build)];
+      if (sameBuild(theirs, ours)) this.deps.log?.(`player ${from} joined build=${theirs}`);
+      else this.deps.log?.(`build mismatch: player ${from} has ${theirs}, this game is ${ours}`, true);
       this.changed(true);
     } else {
       this.transport.send(from, control({ t: 'reject', reason: 'That room is full.' }), true);
@@ -236,14 +249,19 @@ export async function joinLobby(typed: string, playerName: string, deps: LobbyDe
   welcome.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await transport.connect(hostId);
-    transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName }), true);
+    if (!transport.inRoom(hostId)) throw new Error(HOST_ABSENT);
+    await transport.connect(hostId).catch((err: unknown) => {
+      // The host may have left while we were calling.
+      throw transport.inRoom(hostId) ? err : new Error(HOST_ABSENT);
+    });
+    transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName, build: deps.build }), true);
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('The host does not answer. Try again.')), WELCOME_TIMEOUT_MS);
     });
     await Promise.race([welcome, late]);
     return lobby;
   } catch (err) {
+    deps.log?.(`join failed: ${err instanceof Error ? err.message : String(err)}`);
     lobby.leave();
     throw err;
   } finally {
