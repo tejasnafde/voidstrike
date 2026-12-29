@@ -2,15 +2,15 @@
 
 import { LOCAL_PILOT_ID } from '../shared/constants';
 import { getSettings, saveSettings } from '../shared/settings';
-import type { BindingAction, GameSession, Lobby, LobbyPlayer, MatchConfig, MenuNav, UIDeps, WorldState } from '../shared/types';
+import type { BindingAction, GameSession, Lobby, LobbyPlayer, MatchConfig, MenuNav, PadBinder, PadControl, UIDeps, WorldState } from '../shared/types';
 import { createBoard } from './board';
 import { action, choice, type Dir, type Item, keyGrid, shipRow, shipStats, slider } from './controls';
 import { h, setText } from './dom';
-import { hintKey, keycap } from './labels';
+import { hintKey, keycap, padCap } from './labels';
 import { SLANT } from './style';
 import { LENGTHS, LIMITS, loadSetup, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
 
-export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pause' | 'end' | 'lost';
+export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pad' | 'pause' | 'end' | 'lost';
 
 /** What electron/preload.cjs offers. */
 interface DesktopDisplay {
@@ -96,6 +96,7 @@ export class Menus {
       lobby: this.lobbyScreen(),
       settings: this.settings(),
       name: this.nameScreen(),
+      pad: this.padScreen(),
       pause: this.pause(),
       end: this.end(),
       lost: this.lost(),
@@ -118,7 +119,7 @@ export class Menus {
     this.current = id;
     this.root.classList.toggle('closed', id === null);
     if (id === null) return;
-    if (id === 'settings' && was && was !== 'name') this.from = was;
+    if (id === 'settings' && was && was !== 'name' && was !== 'pad') this.from = was;
     const s = this.screens[id];
     for (const it of s.items) it.el.classList.remove('sel');
     s.el.classList.add('show');
@@ -172,6 +173,7 @@ export class Menus {
       );
       if (this.current === 'settings' || this.current === 'pause') this.refresh();
     }
+    if (this.current === 'pad' && this.padChanged()) return;
     // A letter typed into the code is not also "down" or "back".
     if (this.typed) {
       this.typed = false;
@@ -567,6 +569,14 @@ export class Menus {
       accept: () => this.openName(),
       refresh: () => setText(nameText, g().playerName),
     };
+    const padText = h('b');
+    const controller: Item = {
+      el: h('div.row', { onclick: () => controller.accept!() }, h('span.lab', null, 'Controller'), padText),
+      help: () => 'Change what its buttons, sticks and triggers do.',
+      accept: () => this.deps.input.binder && this.open('pad'),
+      off: () => !this.deps.input.binder,
+      refresh: () => setText(padText, (this.deps.input.binder && this.deps.input.gamepadName) || 'Not connected'),
+    };
     const items = [
       name,
       volume('Volume', 'masterVolume'),
@@ -579,6 +589,7 @@ export class Menus {
         if (rumble) this.deps.input.rumble(0.4, 0.6, 160);
       }),
       choice('Aim assist', [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'standard', label: 'Standard' }] as const, () => g().aimAssist, (aimAssist) => save({ aimAssist }), () => 'Controller only: near a locked target the nose follows it, turns slow down, and shots bend to it.'),
+      controller,
       ...this.display(),
       choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality })),
       choice('Frame rate limit', [{ value: 0, label: 'Display' }, { value: 60, label: '60' }, { value: 120, label: '120' }, { value: 144, label: '144' }, { value: 240, label: '240' }] as const, () => g().fpsCap, (fpsCap) => save({ fpsCap })),
@@ -611,7 +622,7 @@ export class Menus {
     const list = h('ol');
     const title = h('h2');
     const card = h('section.slab.card', null, h('header', null, title), list);
-    const el = h('main.screen', null, h('h1', null, 'Settings'), h('div.form', { style: 'top:16rem;--w:52rem' }, ...items.map((i) => i.el)), card);
+    const el = h('main.screen', null, h('h1', null, 'Settings'), h(`div.form${items.length > 12 ? '.tight' : ''}` as 'div', { style: 'top:16rem;--w:52rem' }, ...items.map((i) => i.el)), card);
     return this.screen(84, el, items, {
       back: () => this.open(this.from, this.from === 'title' ? 3 : this.from === 'pause' ? 1 : 0),
       refresh: () => {
@@ -620,6 +631,79 @@ export class Menus {
         list.replaceChildren(...CONTROLS.map(([a, text], i) => h('li', { style: `--i:${i}` }, h('span', null, text), keycap(input, a))));
       },
     });
+  }
+
+  // One row for each control. A press on a row listens for the next thing moved on the pad.
+  private padScreen(): Screen {
+    const binder = (): PadBinder | null | undefined => this.deps.input.binder;
+    const help = (own: string) => (): string => {
+      const waiting = binder()?.waiting;
+      if (!waiting) return own;
+      const ask = PAD_CONTROLS.find(([c]) => c === waiting.control)![2] ?? 'Press a button or pull a trigger.';
+      return `${ask} Esc cancels, or wait ${Math.ceil(waiting.left)} s.`;
+    };
+    const rows = PAD_CONTROLS.map(([control, label]): Item => {
+      const value = h('div.bound');
+      let shown = '';
+      const item: Item = {
+        el: h('div.row', { onclick: () => item.accept!() }, h('span.lab', null, label), value),
+        help: () => {
+          const swap = this.deps.input.padFamily === 'switch';
+          const menu = control === 'boost' ? !swap : control === 'brake' ? swap : null;
+          return help(menu === null ? '' : menu ? 'Also Select in menus.' : 'Also Back in menus.')();
+        },
+        accept: () => {
+          const b = binder();
+          if (b?.waiting?.control === control) b.cancel();
+          else b?.bind(control);
+          this.refresh();
+        },
+        refresh: () => {
+          const b = binder();
+          const text = !b ? '' : b.waiting?.control === control ? 'Waiting' : b.labels[control];
+          if (text === shown) return;
+          shown = text;
+          value.replaceChildren(text === 'Waiting' || text === 'Not set' ? h('b', null, text) : padCap(text));
+        },
+      };
+      return item;
+    });
+    const reset = action('Reset to default', () => {
+      binder()?.reset();
+      this.hintsFor = '';
+      this.refresh();
+    }, help(''), () => !binder()?.custom);
+    reset.el.classList.add('small');
+    const el = h(
+      'main.screen', null, h('h1', null, 'Controller'),
+      h('div.form.tight', { style: 'top:16rem;--w:52rem' }, ...rows.map((i) => i.el)),
+      h('div.list', { style: 'top:71.4rem' }, reset.el),
+    );
+    return this.screen(84, el, [...rows, reset], {
+      back: () => this.closePad(),
+    });
+  }
+
+  private closePad(): void {
+    this.deps.input.binder?.cancel();
+    this.open('settings', Math.max(0, this.screens.settings.items.findIndex((i) => i.el.textContent?.startsWith('Controller'))));
+  }
+
+  private listening = false;
+
+  /** Follows the binder from frame to frame. True when the pad is gone and the screen with it. */
+  private padChanged(): boolean {
+    const { binder } = this.deps.input;
+    if (!binder) {
+      this.closePad();
+      return true;
+    }
+    const listening = !!binder.waiting;
+    if (listening || this.listening) this.refresh();
+    // The hints name the buttons too, and one of them may just have moved.
+    if (this.listening && !listening) this.hintsFor = '';
+    this.listening = listening;
+    return false;
   }
 
   /** Full screen or a window. The desktop shell owns and remembers it; a browser has its own key for this. */
@@ -771,6 +855,23 @@ const CONTROLS: readonly [BindingAction, string][] = [
   ['steer', 'Steer'],
   ['throttle', 'Throttle'],
   ['roll', 'Roll'],
+  ['firePrimary', 'Fire guns'],
+  ['fireSecondary', 'Launch missile'],
+  ['cycleTarget', 'Next target'],
+  ['boost', 'Boost'],
+  ['brake', 'Brake'],
+  ['evadeLeft', 'Evade left'],
+  ['evadeRight', 'Evade right'],
+  ['scoreboard', 'Scoreboard'],
+  ['pause', 'Menu'],
+];
+
+/** The last part is what to ask for, where it is not a button or a trigger. */
+const PAD_CONTROLS: readonly [PadControl, string, string?][] = [
+  ['steerX', 'Turn', 'Push the stick right.'],
+  ['steerY', 'Climb', 'Push the stick up.'],
+  ['throttle', 'Throttle', 'Push the stick up.'],
+  ['roll', 'Roll', 'Push the stick right.'],
   ['firePrimary', 'Fire guns'],
   ['fireSecondary', 'Launch missile'],
   ['cycleTarget', 'Next target'],

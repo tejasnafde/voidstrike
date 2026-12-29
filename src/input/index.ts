@@ -1,10 +1,11 @@
 import { getSettings } from '../shared/settings';
-import type { InputCmd, InputDevice, InputSource, MenuNav } from '../shared/types';
-import { bindingLabels, type BindingLabels } from './labels';
+import type { InputCmd, InputDevice, InputSource, MenuNav, PadBinder, PadControl } from '../shared/types';
+import { Capture, CONTROL_SLOT, PadMaps, rebind, RELEASED } from './bindings';
+import { acceptSlot, bindingLabels, padLabels, type BindingLabels } from './labels';
 import {
   approach, hysteresis, NavRepeat, pitchFrom, PressLatch, shapeAxis, shapeMouseInto, shapeStickInto, stepMouseStickInto, stepThrottle, TUNING,
 } from './mapping';
-import { choosePad, IDLE_PAD, padActive, padFamily, padName, readPad, type PadCandidate, type PadFamily, type PadState } from './pads';
+import { choosePad, IDLE_PAD, padActive, padFamily, padName, readPad, readSource, type PadCandidate, type PadFamily, type PadMap, type PadState, type Source } from './pads';
 
 export { bindingLabels, type BindingLabels, type FlightAction } from './labels';
 export { rumbleFor, type Rumble } from './rumble';
@@ -63,6 +64,8 @@ const ASSIST = { off: 0, low: 0.5, standard: 1 } as const;
 const FLIGHT_TIMEOUT = 0.3;
 /** Seconds a pad may still rumble after the mouse took over; a pad on the desk must not buzz. */
 const RUMBLE_GRACE = 10;
+/** Seconds the rebind screen waits. The way out for a pad alone, where any button could be the answer. */
+const CAPTURE_TIME = 6;
 
 // target is the element that receives mouse and pointer-lock events.
 export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): PilotInput {
@@ -144,6 +147,59 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     }
   }
 
+  const maps = new PadMaps();
+  let capture: { control: PadControl; until: number; watch: Capture } | null = null;
+  /** Held while the map changed under it: until it is let go, the pad does not work the menu. */
+  let settling: Source | null = null;
+  let named: { pad: string; mapping: string; map: PadMap; labels: ReturnType<typeof padLabels> } | null = null;
+
+  function labelsOf(p: Gamepad): ReturnType<typeof padLabels> {
+    const map = maps.get(p);
+    if (named?.pad !== p.id || named.map !== map || named.mapping !== p.mapping) named = { pad: p.id, mapping: p.mapping, map, labels: padLabels(p, map) };
+    return named.labels;
+  }
+
+  function stepCapture(p: Gamepad, now: number): void {
+    if (!capture) return;
+    const source = capture.watch.step(p, now);
+    if (source) {
+      const map = maps.get(p);
+      const next = rebind(map, capture.watch.slot, source);
+      // Pressing what is already there changes nothing, so it does not make the pad a custom one.
+      if (JSON.stringify(next) !== JSON.stringify(map)) maps.set(p.id, next);
+      settling = source;
+    }
+    if (source || now >= capture.until) capture = null;
+  }
+
+  const binder: PadBinder = {
+    get labels() {
+      return labelsOf(pad!);
+    },
+    get custom() {
+      return !!pad && maps.has(pad.id);
+    },
+    get waiting() {
+      return capture && { control: capture.control, left: Math.max(0, capture.until - env.now()) };
+    },
+    bind(control) {
+      if (!pad) return;
+      const map = maps.get(pad);
+      settling = null;
+      capture = { control, until: env.now() + CAPTURE_TIME, watch: new Capture(CONTROL_SLOT[control], map, map[acceptSlot(padFamily(pad.id))]) };
+    },
+    cancel() {
+      capture = null;
+    },
+    reset() {
+      if (!pad) return;
+      capture = null;
+      // The press that asked for this may mean "back" in the default map.
+      settling = maps.get(pad)[acceptSlot(padFamily(pad.id))] ?? null;
+      maps.set(pad.id, null);
+    },
+  };
+
   const padEntries: PadCandidate[] = [];
   const connectedPads: Gamepad[] = [];
   const padStates = new Map<number, PadState>();
@@ -173,6 +229,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     if (connectedPads.length === 0) {
       padIndex = null;
       pad = null;
+      capture = settling = null;
       padState = IDLE_PAD;
       lastConnectedCount = 0;
       lastPadLog = '';
@@ -189,12 +246,14 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     padEntries.length = 0;
     for (let i = 0; i < connectedPads.length; i++) {
       const p = connectedPads[i]!;
-      const st = readPad(p);
+      const st = readPad(p, maps.get(p));
       padStates.set(p.index, st);
-      padEntries.push({ index: p.index, active: padActive(st), standard: p.mapping === 'standard' });
+      padEntries.push({ index: p.index, active: padActive(st), standard: p.mapping === 'standard' || maps.has(p.id) });
     }
-    const next = choosePad(padIndex, padEntries);
+    // The pad being bound keeps its seat, whatever another one reports.
+    const next = capture && padStates.has(padIndex!) ? padIndex : choosePad(padIndex, padEntries);
     const switched = next !== padIndex;
+    if (switched) capture = settling = null;
     padIndex = next;
     pad = null;
     for (let i = 0; i < connectedPads.length; i++) {
@@ -237,12 +296,16 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       padUsedAt = env.now();
     }
 
+    const resting = capture !== null || settling !== null;
+    stepCapture(pad, now);
+    if (settling && Math.abs(readSource(pad, settling)) <= RELEASED) settling = null;
+    if (resting) return;
+
     if (padState.lb && !before.lb) latch.left.press();
     if (padState.rb && !before.rb) latch.right.press();
     if ((padState.west && !before.west) || (padState.r3 && !before.r3)) latch.cycle.press();
-    const swap = padFamily(pad.id) === 'switch';
-    const acceptKey = swap ? 'east' : 'south';
-    const backKey = swap ? 'south' : 'east';
+    const acceptKey = acceptSlot(padFamily(pad.id));
+    const backKey = acceptKey === 'east' ? 'south' : 'east';
     if (padState[acceptKey] && !before[acceptKey]) nav.accept = true;
     if (padState[backKey] && !before[backKey]) nav.back = true;
     if (padState.start && !before.start) nav.pause = true;
@@ -320,7 +383,10 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       return pad ? padFamily(pad.id) : null;
     },
     get labels() {
-      return bindingLabels(device, pad ? padFamily(pad.id) : 'xbox');
+      return device === 'gamepad' && pad ? labelsOf(pad) : bindingLabels(device);
+    },
+    get binder() {
+      return pad && binder;
     },
     get pad() {
       return padState;
@@ -374,7 +440,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       } else {
         shapeMouseInto(mouseStick, stickOut);
         cmd.yaw = Math.max(-1, Math.min(1, stickOut[0] + keyYaw));
-        cmd.pitch = Math.max(-1, Math.min(1, pitchFrom(stickOut[1], invertY) + keyPitch));
+        // The arrows add to the mouse, up to full deflection, and follow the same pitch setting.
+        cmd.pitch = Math.max(-1, Math.min(1, pitchFrom(stickOut[1] - keyPitch, invertY)));
         cmd.roll = keyRoll;
         throttle = stepThrottle(throttle, (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0), dtSec, 'hold');
         held.fire = mouseButtons.has(0);
@@ -408,7 +475,14 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         nav.accept = nav.back = false;
         keyNav.up = keyNav.down = keyNav.left = keyNav.right = false;
       }
-      const s = padState;
+      if (capture) {
+        // Only Esc and Backspace get here: the pad's own presses are being caught.
+        if (nav.back) capture = null;
+        nav.accept = nav.back = nav.pause = false;
+        keyNav.up = keyNav.down = keyNav.left = keyNav.right = false;
+        return { up: false, down: false, left: false, right: false, accept: false, back: false, pause: false, scoreboard: false };
+      }
+      const s = settling ? IDLE_PAD : padState;
       const tapUp = keyNav.up; keyNav.up = false;
       const tapDown = keyNav.down; keyNav.down = false;
       const tapLeft = keyNav.left; keyNav.left = false;

@@ -80,6 +80,9 @@ html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
   transform: translateX(-101%); transition: transform .16s var(--go);
 }
 #vs .row.sel::before { transform: none; }
+#vs .tight .row { min-height: 4.2rem; }
+#vs .tight .row::before { clip-path: polygon(0 0, 100% 0, calc(100% - 4.2rem * var(--slant)) 100%, 0 100%); }
+#vs .bound { margin-left: 3.6rem; }
 #vs .opts { display: flex; gap: .4rem; margin-left: -1.2rem; }
 #vs .opt { padding: 0 1.2rem; font: 1.8rem/3.4rem var(--text); color: var(--dim); }
 #vs .opt:hover { color: var(--ink); }
