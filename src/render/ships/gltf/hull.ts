@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ZERO } from '../../glsl';
+import { SHIP_LIVERY } from './livery';
 
 // The baked hull material plus what a texture cannot hold: fine grain for close
 // views, light from the burners inside the nozzles, and battle damage.
@@ -164,7 +165,7 @@ export function pickHits(mesh: THREE.Mesh, radius: number, count: number, seed: 
 }
 
 /** One material per ship, so damage and throttle differ; all share one compiled program. */
-export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Color, engines: THREE.Vector4[], hits: THREE.Vector4[], detail = 70): { material: THREE.MeshStandardMaterial; uniforms: HullUniforms } {
+export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Color, engines: THREE.Vector4[], hits: THREE.Vector4[], livery: number, detail = 70): { material: THREE.MeshStandardMaterial; uniforms: HullUniforms } {
   const material = source.clone();
   const list = engines.slice(0, 4);
   while (list.length < 4) list.push(new THREE.Vector4(0, 0, 1e6, 0.001));
@@ -175,13 +176,13 @@ export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Col
     uEngineTint: { value: tint },
     uEngines: { value: list },
   };
-  const extra = { uGrain: { value: grainTexture() }, uDetail: { value: detail }, uHits: { value: hits }, uScale: { value: 1 } };
+  const extra = { uGrain: { value: grainTexture() }, uDetail: { value: detail }, uHits: { value: hits }, uScale: { value: 1 }, uLivery: { value: livery } };
   material.envMapIntensity = 1;
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, extra);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = position;');
+      .replace('#include <common>', '#include <common>\nattribute vec3 aNode;\nvarying vec3 vHull;\nvarying vec3 vPaint;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = position;\nvPaint = position + aNode;');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
@@ -193,7 +194,8 @@ uniform vec4 uEngines[4];
 uniform sampler2D uGrain;
 vec3 gGrain = vec3(0.0);
 ${NOISE}
-${DAMAGE}`,
+${DAMAGE}
+${SHIP_LIVERY}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -201,11 +203,16 @@ ${DAMAGE}`,
 {
   gGrain = texture2D(uGrain, vMapUv * uDetail).xyz - vec3(0.5);
   diffuseColor.rgb *= 1.0 + gGrain.z * 0.16;
-  diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gGrain.z * 0.22 + gScorch * 0.35 - gRim * 0.4, 0.05, 1.0);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor * (1.0 - gScorch * 0.8), 0.9, gRim * 0.7);')
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+livery(diffuseColor.rgb, roughnessFactor, metalnessFactor);
+diffuseColor.rgb = battleDamage(diffuseColor.rgb);
+roughnessFactor = clamp(roughnessFactor + gGrain.z * 0.22 + gScorch * 0.35 - gRim * 0.4, 0.05, 1.0);
+metalnessFactor = mix(metalnessFactor * (1.0 - gScorch * 0.8), 0.9, gRim * 0.7);`,
+      )
       .replace(
         'mapN.xy *= normalScale;',
         'mapN.xy *= normalScale;\nmapN.xy += gGrain.xy * 0.16;',
@@ -224,6 +231,7 @@ for (int i = 0; i < 4 + uZero; i++) {
   float inside = smoothstep(1.13, 1.02, q) * smoothstep(-0.9 * r, -0.2 * r, d.z);
   totalEmissiveRadiance += mix(uEngineTint, vec3(1.0), 0.25 * exp(-max(d.z, 0.0) / r * 2.0)) * inside * exp(-max(d.z, 0.0) / r * 1.5) * uPower * 1.7 * (0.3 + diffuseColor.r);
 }
+totalEmissiveRadiance += LIT * gLit * (0.55 + 0.45 * uPower) * (1.0 - gScorch);
 totalEmissiveRadiance = totalEmissiveRadiance * (1.0 - gHole) + gGlow;`,
       );
   };

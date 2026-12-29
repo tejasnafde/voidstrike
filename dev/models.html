@@ -34,7 +34,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import * as models from '../src/render/ships/gltf/index.ts';
 
 // Query options for screenshots: ship, az, el, dist (degrees, metres), at=x,y,z,
-// tex, throttle, boost, damage, fov, solid=1 (black silhouette), shot=1 (no UI, still).
+// tex, throttle, boost, damage, fov, with=<ship> beside it at gap metres, solid=1 (black silhouette), shot=1 (no UI, still).
 const q = new URLSearchParams(location.search);
 const num = (k, d) => (q.has(k) ? Number(q.get(k)) : d);
 const shot = q.has('shot');
@@ -126,7 +126,7 @@ for (const team of [0, 1]) {
 }
 for (const [n] of list) $('pick').add(new Option(n, n));
 
-let model = null, holder = new THREE.Group();
+let model = null, second = null, holder = new THREE.Group();
 scene.add(holder);
 // tex=1024: redraw every map at that size, to compare texture sizes in one light.
 const shrunk = new Map();
@@ -158,10 +158,18 @@ function show(name) {
   $('pick').value = entry[0];
   model = entry[1]();
   holder.add(model.root);
+  if (q.has('with')) {
+    // Side by side as the camera sees them, turned the same way.
+    second ??= list.find((e) => e[0] === q.get('with'))[1]();
+    const a = THREE.MathUtils.degToRad(num('az', 215)), half = num('gap', 18) / 2;
+    model.root.position.set(-Math.cos(a) * half, 0, Math.sin(a) * half);
+    second.root.position.copy(model.root.position).negate();
+    holder.add(second.root);
+  }
   if (q.has('tex')) shrink(model.root, num('tex', 1024));
   const box = new THREE.Box3().setFromObject(model.root.children[0]);
   const size = box.getSize(new THREE.Vector3());
-  const R = size.length() / 2;
+  const R = size.length() / 2 + (q.has('with') ? num('gap', 18) / 2 : 0);
   controls.target.set(...(q.get('at')?.split(',').map(Number) ?? [0, 0, 0]));
   const d = num('dist', R * 2.55), az = THREE.MathUtils.degToRad(num('az', 215)), el = THREE.MathUtils.degToRad(num('el', 18));
   // az 0 looks at the tail, 180 at the nose.
@@ -192,6 +200,7 @@ addEventListener('resize', () => {
 function step(dt) {
   const s = { throttle: +$('throttle').value, boosting: $('boost').checked, hullFrac: 1 - +$('damage').value, shielded: +$('damage').value === 0 };
   model.update(dt, s);
+  second?.update(dt, s);
   for (const k of ['throttle', 'damage']) $(k).previousElementSibling.value = (+$(k).value).toFixed(2);
   if ($('spin').checked) holder.rotation.y += dt * 0.25;
 }

@@ -4,6 +4,7 @@ import type { HardpointState, Team } from '../../../shared/types';
 import type { CapitalModel } from '../index';
 import { buildFx, type LampSpec, type ShipFx } from './fx';
 import { DAMAGE, grainTexture, NOISE, pickHits } from './hull';
+import { CAPITAL_LIVERY, liveryOf } from './livery';
 import { mergeParts, type Part } from './parts';
 
 // A capital ship: one hull mesh, one mesh for all hardpoints, effects. The hull shader
@@ -41,7 +42,7 @@ function dark(): THREE.DataTexture {
   return black;
 }
 
-function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[]): THREE.MeshStandardMaterial {
+function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[], livery: number): THREE.MeshStandardMaterial {
   const m = source.clone();
   // Only one of the two sheets glows. With a black one for the other they share a shader.
   m.emissiveMap ??= dark();
@@ -51,6 +52,7 @@ function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared:
       uHits: { value: hits },
       uScale: { value: 14 },
       uTint: { value: tint },
+      uLivery: { value: livery },
       uLight: { value: light },
       uRole: { value: ROLES.indexOf(role) },
       uBay: { value: new THREE.Vector3(...HANGAR.half) },
@@ -72,7 +74,8 @@ uniform vec3 uTint, uLight, uBay, uBayAt;
 uniform vec2 uBurner;
 uniform sampler2D uGrain;
 ${NOISE}
-${DAMAGE}`,
+${DAMAGE}
+${CAPITAL_LIVERY}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -83,10 +86,15 @@ ${DAMAGE}`,
   diffuseColor.rgb *= 1.0 + g * 0.2;
   // Broad fading, so the tiling sheet never reads as a repeat from far away.
   diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vHull * vec3(0.021, 0.034, 0.013) + 3.0);
-  if (uRole == 1) diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);')
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+livery(diffuseColor.rgb, roughnessFactor, metalnessFactor);
+if (uRole == 1) diffuseColor.rgb = battleDamage(diffuseColor.rgb);
+roughnessFactor = clamp(roughnessFactor + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);`,
+      )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -111,6 +119,7 @@ ${DAMAGE}`,
     float core = smoothstep(10.5, 9.0, length(vHull.xz)) * smoothstep(-8.0, -6.0, vHull.y) * smoothstep(14.5, 13.0, vHull.y);
     totalEmissiveRadiance = totalEmissiveRadiance * 0.4 + uTint * core * uShield * (1.1 + 0.35 * sin(vHull.y * 1.4 - uTime * 5.0));
   }
+  totalEmissiveRadiance += LIT * gLit * (1.0 - gScorch) * (1.0 - gHole);
   totalEmissiveRadiance += gGlow;
 }`,
       );
@@ -133,7 +142,7 @@ export function buildCapitalFrom(template: THREE.Group, team: Team, tint: THREE.
   const materialFor = (source: THREE.MeshStandardMaterial, role: Role): THREE.MeshStandardMaterial => {
     const key = `${role}:${source.name}`;
     let m = materials.get(key);
-    if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team], hits)));
+    if (!m) materials.set(key, (m = capitalMaterial(source, role, shared, tint, HANGAR_LIGHT[team], hits, liveryOf(team))));
     return m;
   };
   const paint = (o: THREE.Object3D, role: Role): void =>
