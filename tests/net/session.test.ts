@@ -233,6 +233,20 @@ describe('host migration', () => {
     expect(s.score[0]).toBe(Math.floor(s.tick / SCORE_EVERY));
   });
 
+  test('everyone sees a player who comes back during the change of host in its seat', async () => {
+    const w = new World({ latency: 30 });
+    await w.start(3);
+    const [host, a, b, c] = w.players as [Player, Player, Player, Player];
+    await w.run(2);
+    const ship = c.session.localShipId!;
+    // The old host gives c's ship to a bot, then dies while c is still trying to get back in.
+    w.net.cut(c.id, host.id);
+    await w.run(1);
+    w.kill(host);
+    await w.run(4);
+    for (const p of [a, b, c]) expect(p.frame.state.ships[ship]).toMatchObject({ pilotId: c.id, name: 'Client 3' });
+  });
+
   test('a client whose own link broke does not split the match', async () => {
     const w = new World({ latency: 30 });
     await w.start(3);

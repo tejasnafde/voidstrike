@@ -3,7 +3,7 @@ import type { Seat } from './snapshot';
 import { INPUT, Reader, Writer } from './wire';
 
 /** Raise on any change to the wire format or to how ships fly: peers with another number are turned away. */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 /** First byte of every packet between peers. */
 export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, pong: 5 } as const;
@@ -26,6 +26,8 @@ export type Control =
   // Match, host to client
   | { t: 'roster'; order: string[]; seats: Seat[] }
   | { t: 'resume'; tick: number; order: string[]; seats: Seat[] }
+  /** Bot brains (WorldState.bots), so whoever takes over goes on with the same bots. */
+  | { t: 'minds'; bots: unknown }
   /** Answer to a rejoin while the old host is still fine from here. */
   | { t: 'host-alive' }
   // Match, client to the peer it expects to be the new host
@@ -41,6 +43,11 @@ export const packet = (kind: number, body: (o: Writer) => void): Uint8Array<Arra
 };
 
 export const control = (msg: Control): Uint8Array<ArrayBuffer> => packet(KIND.control, (o) => o.text(JSON.stringify(msg)));
+
+const rounded = (_: string, v: unknown): unknown => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
+
+/** Rounded: raw floats would make it two thirds bigger. */
+export const minds = (bots: unknown): Uint8Array<ArrayBuffer> => control({ t: 'minds', bots: JSON.parse(JSON.stringify(bots, rounded)) });
 
 /** Null for anything that is not a control message. */
 export function readControl(data: Uint8Array): Control | null {
