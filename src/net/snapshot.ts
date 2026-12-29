@@ -12,7 +12,7 @@ import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader,
 //
 // What never changes in a match (hardpoint layout, maximum hp) comes from the
 // template: the first state of a sim built from the same MatchConfig. Names and
-// pilots come from the reliable roster message.
+// pilots come from the reliable roster message, bot brains from the 'minds' one.
 
 type OptionalKey<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T];
 
@@ -354,7 +354,16 @@ export class SnapshotEncoder {
     const o = this.writer;
     o.reset();
     o.uint(state.tick, 4);
-    o.u8(PHASES.indexOf(state.phase) | ((state.winner === null ? 0 : state.winner + 1) << 2));
+    const { rng, nextProjectileId } = state;
+    o.u8(
+      PHASES.indexOf(state.phase) |
+        ((state.winner === null ? 0 : state.winner + 1) << 2) |
+        (rng !== undefined ? 16 : 0) |
+        (nextProjectileId !== undefined ? 32 : 0),
+    );
+    // For a takeover: both must belong to exactly this tick.
+    if (rng !== undefined) o.uint(rng, 4);
+    if (nextProjectileId !== undefined) COUNT.write(o, nextProjectileId);
     o.f32(state.timeLeft);
     COUNT.write(o, state.score[0]);
     COUNT.write(o, state.score[1]);
@@ -449,6 +458,8 @@ export class SnapshotDecoder {
     const tick = i.uint(4);
     if (tick <= this.last) return null;
     const b = i.u8();
+    const rng = b & 16 ? i.uint(4) : undefined;
+    const nextProjectileId = b & 32 ? COUNT.read(i) : undefined;
     const timeLeft = i.f32();
     const score: [number, number] = [COUNT.read(i), COUNT.read(i)];
     const shipCount = i.varint();
@@ -484,6 +495,8 @@ export class SnapshotDecoder {
       ships,
       projectiles: this.shotsAt(tick),
       capitals,
+      rng,
+      nextProjectileId,
     };
   }
 

@@ -1,13 +1,15 @@
 import { SNAPSHOT_RATE, TICK_DT, TICK_RATE } from '../shared/constants';
 import type { FrameResult, InputCmd, PlayerSlot, Sim, SimEvent, WorldState } from '../shared/types';
 import { type TimedEvent, writeEvents } from './events';
-import { KIND, control, framed, packet } from './protocol';
+import { KIND, control, framed, minds, packet } from './protocol';
 import { SnapshotEncoder, seatsOf } from './snapshot';
 import { InputLatch, Smoother } from './view';
 
 export type Send = (to: string | null, data: Uint8Array<ArrayBuffer>, reliable: boolean) => void;
 
 const TICKS_PER_SNAPSHOT = Math.round(TICK_RATE / SNAPSHOT_RATE);
+/** Only a takeover needs the bot brains, and bots carry on well from slightly old ones. */
+const TICKS_PER_MINDS = 2 * TICK_RATE;
 /** Most time one call may simulate; a longer hitch slows the match instead of jumping it. */
 const MAX_CATCH_UP = 0.25;
 /** Events kept for a host whose window is hidden. */
@@ -73,6 +75,8 @@ export class HostCore {
   private readonly given = new Map<number, InputCmd>();
   private outbox: TimedEvent[] = [];
   private batch = 0;
+  /** A seat changed hands or its ship a life: the brains sent last are wrong for it. */
+  private mindsDue = false;
   private localA: SimEvent[] = [];
   private localB: SimEvent[] = [];
   private useA = true;
@@ -111,6 +115,7 @@ export class HostCore {
       this.encoder.observe(this.sim.state);
     }
     this.encoder.resend();
+    this.mindsDue = true;
     return true;
   }
 
@@ -119,6 +124,7 @@ export class HostCore {
     this.clients.delete(peerId);
     const shipId = this.sim.shipIdForPilot(peerId);
     if (shipId !== null) this.sim.setPilot(shipId, null);
+    this.mindsDue = true;
   }
 
   takeInputs(peerId: string, cmds: readonly InputCmd[]): void {
@@ -166,7 +172,14 @@ export class HostCore {
 
     this.encoder.observe(sim.state);
     const { tick } = sim.state;
-    for (let i = 0; i < events.length; i++) this.outbox.push({ tick, event: events[i]! });
+    for (let i = 0; i < events.length; i++) {
+      this.outbox.push({ tick, event: events[i]! });
+      if (events[i]!.type === 'spawn') this.mindsDue = true;
+    }
+    if (sim.state.bots !== undefined && (this.mindsDue || tick % TICKS_PER_MINDS === 0)) {
+      this.mindsDue = false;
+      this.send(null, minds(sim.state.bots), true);
+    }
     if (tick % TICKS_PER_SNAPSHOT !== 0) return;
     if (this.outbox.length > 0) {
       const list = this.outbox;

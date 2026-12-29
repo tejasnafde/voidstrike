@@ -75,6 +75,8 @@ export class MatchSession implements GameSession, TransportListener {
   /** Peers that asked us to host before we knew the old host was gone. */
   private readonly early = new Set<string>();
   private disposed = false;
+  /** The host's bot brains as last heard. */
+  private bots: unknown;
 
   /** order: peer ids in join order, the host first. */
   constructor(
@@ -211,6 +213,8 @@ export class MatchSession implements GameSession, TransportListener {
     if (msg.t === 'roster' && stage.name === 'client' && peerId === stage.hostId) {
       this.order = msg.order;
       stage.core.setSeats(msg.seats);
+    } else if (msg.t === 'minds' && stage.name === 'client' && peerId === stage.hostId) {
+      this.bots = msg.bots;
     } else if (msg.t === 'host-alive' && stage.name === 'moving' && peerId === stage.candidate) {
       stage.hostAlive = true;
     } else if (msg.t === 'resume' && stage.name === 'moving' && peerId === stage.candidate) {
@@ -309,7 +313,7 @@ export class MatchSession implements GameSession, TransportListener {
 
   private takeOver(core: ClientCore, oldHost: string): void {
     const sim = this.deps.createSim(this.config);
-    sim.restore(core.latest);
+    sim.restore({ ...core.latest, bots: this.bots });
     const host = this.newHost(sim, core.latch);
     for (const s of sim.state.ships) if (s.pilotId !== null && !this.order.includes(s.pilotId)) host.removePlayer(s.pilotId);
     const missing = new Set(this.order.filter((id) => id !== this.transport.selfId));

@@ -1,0 +1,169 @@
+import { expect, test } from 'vitest';
+import type { ShipState, Vec3, WorldState } from '../../src/shared/types';
+import { createSim } from '../../src/sim';
+import type { BotBrain } from '../../src/sim/bots';
+import { minds, readControl } from '../../src/net/protocol';
+import { SnapshotDecoder, SnapshotEncoder } from '../../src/net/snapshot';
+import { type Player, World, input } from './harness';
+
+// The same netcode on the real sim: what the fake one cannot show.
+
+const dist = (a: Vec3, b: Vec3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Distance from p to the line between a and b. */
+function offPath(p: Vec3, a: Vec3, b: Vec3): number {
+  const ab: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const l2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1] + (p[2] - a[2]) * ab[2]) / l2));
+  return dist(p, [a[0] + ab[0] * t, a[1] + ab[1] * t, a[2] + ab[2] * t]);
+}
+
+const dogfighter = (phase: number) => (t: number) =>
+  input({
+    pitch: Math.sin(t * 0.7 + phase) * 0.6,
+    yaw: Math.sin(t * 1.3 + phase) * 0.7,
+    roll: Math.sin(t * 0.9) * 0.5,
+    throttle: 0.7 + 0.3 * Math.sin(t * 0.5),
+    boost: Math.sin(t + phase) > 0.6,
+    brake: Math.sin(t + phase) < -0.9,
+    firePrimary: Math.sin(t * 2) > 0,
+    evade: Math.sin(t * 1.1 + phase) > 0.97 ? 1 : 0,
+  });
+
+test('prediction on the real sim stays close to the host under latency, jitter and loss', async () => {
+  const w = new World({ latency: 60, jitter: 40, loss: 0.1, repeat: 0.05 }, 3, createSim);
+  await w.start(2);
+  const client = w.players[1]!;
+  w.players.forEach((p, n) => (p.steer = dogfighter(n)));
+  const id = client.session.localShipId!;
+  /** Where the host really had the ship after each of the client's inputs. */
+  const truth = new Map<number, ShipState>();
+  const shown: ShipState[] = [];
+  await w.run(6);
+  await w.run(25, () => {
+    const real = w.sims[0]!.state.ships[id]!;
+    if (real.lastInput) truth.set(real.lastInput.seq, structuredClone(real));
+    shown.push(structuredClone(client.frame.state.ships[id]!));
+  });
+  const errors: number[] = [];
+  for (const s of shown) {
+    const seq = s.lastInput?.seq ?? -1;
+    const a = truth.get(seq - 1);
+    const b = truth.get(seq);
+    if (a?.alive && b?.alive && s.alive && dist(a.pos, b.pos) < 20) errors.push(offPath(s.pos, a.pos, b.pos));
+  }
+  errors.sort((x, y) => x - y);
+  const at = (q: number): number => errors[Math.floor((errors.length - 1) * q)]!;
+  console.log(`prediction error in m over ${errors.length} frames: median ${at(0.5).toFixed(3)}, p99 ${at(0.99).toFixed(2)}, max ${at(1).toFixed(2)}`);
+  expect(errors.length).toBeGreaterThan(600);
+  expect(at(0.5)).toBeLessThan(0.5);
+  expect(at(0.99)).toBeLessThan(8);
+}, 60_000);
+
+test('a takeover on the real sim goes on from the state the old host had', async () => {
+  const w = new World({ latency: 40, jitter: 20, loss: 0.05 }, 3, createSim);
+  await w.start(2);
+  const [host, a, b] = w.players as [Player, Player, Player];
+  w.players.forEach((p, n) => (p.steer = dogfighter(n)));
+  const old = w.sims[0]!;
+  const past = new Map<number, WorldState>();
+  const record = (): void => void past.set(old.state.tick, old.snapshot());
+  for (let n = 0; n < 90 && old.state.score[0] + old.state.score[1] === 0; n++) await w.run(1, record);
+  await w.run(1, record);
+  expect(old.state.score[0] + old.state.score[1]).toBeGreaterThan(0);
+  const hostShip = host.session.localShipId!;
+  w.kill(host);
+
+  let taken: WorldState | null = null;
+  await w.run(4, () => {
+    if (!taken && a.session.role === 'host') taken = w.sims.at(-1)!.snapshot();
+  });
+  const got = taken as WorldState | null;
+  if (!got) throw new Error('nobody took over');
+  const want = past.get(got.tick)!;
+  expect(old.state.tick - got.tick).toBeLessThan(15);
+  expect(got.score).toEqual(want.score);
+  expect(got.rng).toBe(want.rng);
+  expect(got.nextProjectileId).toBe(want.nextProjectileId);
+  expect(got.projectiles.map((p) => p.id).sort()).toEqual(want.projectiles.map((p) => p.id).sort());
+  for (const s of want.ships) {
+    const g = got.ships[s.id]!;
+    expect(dist(g.pos, s.pos)).toBeLessThan(0.01);
+    expect(dist(g.vel, s.vel)).toBeLessThan(0.05);
+    expect(g).toMatchObject({ kills: s.kills, deaths: s.deaths, alive: s.alive, cls: s.cls, missiles: s.missiles });
+  }
+  want.capitals.forEach((c, n) => expect(Math.abs(c.hull - got.capitals[n]!.hull)).toBeLessThan(0.01));
+
+  // Brains are the ones the old host had at most 2 seconds before, each still in its own life.
+  const brains = got.bots as (BotBrain | null)[];
+  const now = want.bots as (BotBrain | null)[];
+  expect(brains[hostShip]).toBeNull();
+  expect(brains.filter(Boolean).length).toBeGreaterThan(5);
+  brains.forEach((m, id) => {
+    if (m) expect(m.nerve, `nerve of bot ${id}`).toBeCloseTo(now[id]!.nerve, 3);
+  });
+
+  expect([a, b].map((p) => p.session.role)).toEqual(['host', 'client']);
+  expect(b.session.notice).toBeNull();
+  expect(b.frame.state.tick).toBeGreaterThan(got.tick + 60);
+  for (const k of [0, 1] as const) expect(b.frame.state.score[k]).toBeGreaterThanOrEqual(want.score[k]);
+}, 60_000);
+
+test('a respawned bot does not get the brain of its last life', async () => {
+  const w = new World({ latency: 40 }, 3, createSim);
+  await w.start(1);
+  const [host, a] = w.players as [Player, Player];
+  const old = w.sims[0]!;
+  await w.run(9);
+  // Just after the periodic message, so the next one is almost 2 seconds away.
+  while (old.state.tick % 120 !== 10) await w.run(1 / 60);
+  const bot = old.state.ships.find((s) => s.pilotId === null && s.alive)!;
+  const before = (old.state.bots as BotBrain[])[bot.id]!.nerve;
+  Object.assign(bot, { alive: false, respawnIn: 0.1 });
+  await w.run(0.5);
+  const after = (old.state.bots as BotBrain[])[bot.id]!.nerve;
+  expect(after).not.toBeCloseTo(before, 3);
+  w.kill(host);
+  while (a.session.role !== 'host') await w.run(1 / 60);
+  const brain = (w.sims.at(-1)!.state.bots as (BotBrain | null)[])[bot.id];
+  expect(brain?.nerve ?? null).not.toBeCloseTo(before, 3);
+}, 60_000);
+
+test('real snapshot size with bots', () => {
+  const sim = createSim({ seed: 5, durationSec: 300, botSkill: 0.7, players: [0, 1].map((n) => ({ pilotId: `p${n}`, name: 'P', team: n as 0 | 1, cls: 'fighter' as const })) });
+  const template = sim.snapshot();
+  const enc = new SnapshotEncoder(template);
+  const dec = new SnapshotDecoder(template);
+  const sizes: number[] = [];
+  const mindSizes: number[] = [];
+  let added = 0;
+  let spawns = 0;
+  for (let tick = 1; tick <= 3600; tick++) {
+    const spawned = sim.step(new Map()).some((e) => e.type === 'spawn');
+    enc.observe(sim.state);
+    if (tick > 600 && (spawned || tick % 120 === 0)) {
+      if (spawned) spawns++;
+      const bytes = minds(sim.state.bots);
+      mindSizes.push(bytes.length);
+      expect(readControl(bytes)).toMatchObject({ t: 'minds' });
+    }
+    if (tick % 3) continue;
+    const bytes = enc.encode(sim.state);
+    if (tick > 600) {
+      sizes.push(bytes.length);
+      const { rng: _r, nextProjectileId: _n, ...without } = sim.state;
+      const fresh = (s: WorldState): number => new SnapshotEncoder(template).encode(s).length;
+      added += fresh(sim.state) - fresh(without);
+    }
+    const got = dec.decode(bytes)!;
+    expect(got.projectiles.length).toBe(sim.state.projectiles.length);
+    expect(got).toMatchObject({ rng: sim.state.rng, nextProjectileId: sim.state.nextProjectileId });
+  }
+  const sum = (list: number[]): number => list.reduce((x, y) => x + y, 0);
+  const mean = sum(sizes) / sizes.length;
+  console.log(
+    `real sim snapshot: mean ${Math.round(mean)} B, max ${Math.max(...sizes)} B; rng and projectile id add ${(added / sizes.length).toFixed(1)} B each, ${Math.round(added / 50)} B/s; ` +
+      `minds: mean ${Math.round(sum(mindSizes) / mindSizes.length)} B, ${Math.round(sum(mindSizes) / 50)} B/s per client, ${spawns} of ${mindSizes.length} for a spawn; raw ${JSON.stringify(sim.state.bots).length} B`,
+  );
+  expect(mean).toBeLessThan(1400);
+});
