@@ -79,7 +79,7 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     missiles: 2,
     missileDamage: 60,
     missileReload: 16,
-    lockTime: 1.3,
+    lockTime: 1,
     capitalDamage: 0.7,
   },
   fighter: {
@@ -112,7 +112,7 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     missiles: 4,
     missileDamage: 70,
     missileReload: 14,
-    lockTime: 1.2,
+    lockTime: 0.9,
     capitalDamage: 1,
   },
   bomber: {
@@ -145,7 +145,7 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     missiles: 8,
     missileDamage: 85,
     missileReload: 9,
-    lockTime: 1,
+    lockTime: 0.75,
     capitalDamage: 2.4,
   },
 };
@@ -185,7 +185,9 @@ export const MISSILE = {
   life: 8,
   /** Lock needs the target inside this range and half-angle, in clear sight. */
   lockRange: 2000,
-  lockCone: 0.32,
+  lockCone: 0.4,
+  /** Lock lost per second while the target is out of that view. */
+  lockDecay: 1,
   /** An evade shakes off missiles closer than this. */
   evadeRange: 650,
 } as const;
