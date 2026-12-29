@@ -35,7 +35,8 @@ void paintHull(inout vec3 color, inout float rough, inout float metal, float d, 
   c = mix(c, vec3(0.009, 0.021, 0.066) * (0.4 + 0.8 * light), navy);
   c = mix(c, vec3(0.80, 0.44, 0.085) * (0.35 + 0.65 * tone), gold);
   color = mix(color, c, paint * smoothstep(0.04, 0.16, light));
-  rough = mix(rough, mix(rough * 0.8, 0.3 + 0.25 * rough, max(navy, gold)), paint);
+  // A carrier's flat sides would turn pale in the sun if its navy shone like a fighter's.
+  rough = mix(rough, mix(rough * 0.8, (uLivery == 4 ? 0.55 : 0.3) + 0.25 * rough, max(navy, gold)), paint);
   metal = mix(metal, 0.55, gold * paint);
   // A surface that runs along a strip would light up as a blob, so only one that crosses it is lit.
   float slope = length(vec2(dFdx(strip), dFdy(strip))) / max(length(vec2(length(dFdx(at)), length(dFdy(at)))), 1e-5);
@@ -100,18 +101,30 @@ ${PAINT}
 void livery(inout vec3 color, inout float rough, inout float metal) {
   if (uLivery == 0) return;
   float x = abs(vHull.x), y = vHull.y, h = abs(vHull.y), z = vHull.z;
-  float d = 1e3, belt = 1e3;
+  float d = 1e3, strip = 1e3;
   if (uRole == 1) {
     // Prow, a collar on the fore hull, engine housings.
     d = min(z + 345.0, min(max(abs(z + 198.0) - 22.0, h - 52.0), max(326.0 - z, h - 40.0)));
     // Belts of decks along the hangar block and the aft hull: their windows glow out of the dark.
-    belt = max(max(abs(h - 45.0) - 6.5, 88.0 - x), abs(z + 40.0) - 98.0);
+    float belt = max(max(abs(h - 45.0) - 6.5, 88.0 - x), abs(z + 40.0) - 98.0);
     belt = min(belt, max(max(abs(y + 5.0) - 22.0, abs(x - 90.0) - 11.0), 91.0 - z));
+    // Around the hangar mouths up to the roof, and a chevron across it.
+    // 36.5 is just off the hangar deck (36), so its edge gets the gold line as a sill.
+    float roof = abs(z - 2.0 + 0.45 * x) - 19.0;
+    d = min(d, max(max(82.0 - x, 36.5 - h), max(abs(z + 40.0) - 98.0, h - 74.0)));
+    // The aft hull back to the engines, cut on a slant that rises from the deck belt.
+    float aft = 190.0 + 1.4 * max(h - 17.0, 0.0) - z;
+    d = min(d, min(belt, min(max(roof, max(60.0 - h, abs(z + 40.0) - 96.0)), max(aft, max(x - 98.0, h - 66.0)))));
+    // Only the cuts are lit, not the limits that keep a block on its own part of the ship.
+    strip = belt + 3.0;
+    if (h > 60.0 && x < 82.0 && z < 56.0 && abs(roof + 4.0) < abs(strip)) strip = roof + 4.0;
+    if (h > 19.0 && h < 66.0 && x < 98.0 && abs(aft + 4.0) < abs(strip)) strip = aft + 4.0;
     // Wing ends, tower shaft.
     d = min(d, max(152.0 - x, h - 30.0));
     d = min(d, max(abs(y - 118.0) - 26.0, x - 40.0));
   } else if (abs(vRole - 2.0) < 0.5) {
-    d = abs(z + 22.0) - 12.0;
+    // The engine bells, all but the hot rim.
+    d = z - 20.0;
   }
-  paintHull(color, rough, metal, min(d, belt), belt + 3.0, 1.1, vHull);
+  paintHull(color, rough, metal, d, strip, 1.1, vHull);
 }`;
