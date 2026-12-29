@@ -14,6 +14,10 @@ export interface SessionDeps {
 
 /** A host that stays silent this long is lost, even if its link looks open. */
 const HOST_SILENCE_MS = 3000;
+/** Until the first snapshot: a slow machine may build its shaders for many seconds before its first match frame. */
+const FIRST_SNAPSHOT_MS = 15000;
+/** This program itself stood still for longer than this: that time says nothing about the others. */
+const STALL_MS = 1000;
 /** Shorter when the signaling server has also seen it go. */
 const HOST_GONE_MS = 1000;
 /** The new host waits this long for the others before bots take their seats. */
@@ -88,6 +92,8 @@ export class MatchSession implements GameSession, TransportListener {
   private lastFrame: FrameResult;
   private heardHost: number;
   private lastRun: number;
+  private lastWatch: number;
+  private gotSnapshot = false;
   private hidden = false;
   /** Peers that asked us to host before we knew the old host was gone. */
   private readonly early = new Set<string>();
@@ -108,7 +114,7 @@ export class MatchSession implements GameSession, TransportListener {
       const shipId = sim.shipIdForPilot(slot.pilotId);
       if (shipId !== null) this.homes.set(slot.pilotId, { shipId, slot });
     }
-    this.heardHost = this.lastRun = deps.now();
+    this.heardHost = this.lastRun = this.lastWatch = deps.now();
     this.lastFrame = { state: this.template, events: [] };
     const hostId = order[0] ?? transport.selfId;
     if (hostId === transport.selfId) {
@@ -220,8 +226,10 @@ export class MatchSession implements GameSession, TransportListener {
     }
     if (stage.name !== 'client' || peerId !== stage.hostId) return;
     this.heardHost = this.deps.now();
-    if (data[0] === KIND.snapshot) stage.core.onSnapshot(data.subarray(1));
-    else if (data[0] === KIND.events) stage.core.onEvents(body);
+    if (data[0] === KIND.snapshot) {
+      this.gotSnapshot = true;
+      stage.core.onSnapshot(data.subarray(1));
+    } else if (data[0] === KIND.events) stage.core.onEvents(body);
     else if (data[0] === KIND.pong) stage.core.onPong(body.uint(4));
   }
 
@@ -278,9 +286,17 @@ export class MatchSession implements GameSession, TransportListener {
   private watch(): void {
     const { stage } = this;
     const now = this.deps.now();
+    const stalled = now - this.lastWatch;
+    this.lastWatch = now;
+    if (stalled > STALL_MS) {
+      // What arrived meanwhile may still wait to be read, so every clock starts from here.
+      this.heardHost = now;
+      if (stage.name === 'moving') stage.until += stalled;
+      else if (stage.name === 'host' && stage.gather) stage.gather.until += stalled;
+    }
     if (stage.name === 'client') {
       const silent = now - this.heardHost;
-      if (silent > HOST_SILENCE_MS || (silent > HOST_GONE_MS && this.transport.online && !this.transport.inRoom(stage.hostId))) this.hostLost();
+      if (silent > (this.gotSnapshot ? HOST_SILENCE_MS : FIRST_SNAPSHOT_MS) || (silent > HOST_GONE_MS && this.transport.online && !this.transport.inRoom(stage.hostId))) this.hostLost();
     } else if (stage.name === 'moving') {
       const { candidate } = stage;
       const linked = this.transport.linked(candidate);

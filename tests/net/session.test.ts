@@ -330,6 +330,45 @@ describe('host migration', () => {
     expect(a.frame.state.ships.filter((s) => s.pilotId !== null)).toHaveLength(1);
   });
 
+  test.each([6, 12])('a host whose first match frame takes %i s keeps its guests', async (sec) => {
+    const w = new World({ latency: 40 });
+    await w.start(2);
+    const [host, a, b] = w.players as [Player, Player, Player];
+    w.net.freeze(host.id, sec * 1000);
+    let noticed = false;
+    await w.run(sec + 1, () => (noticed ||= !!a.session.notice || !!b.session.notice));
+    expect(noticed).toBe(false);
+    await together(w, host, [a, b]);
+  });
+
+  test('a host that never sends a snapshot is given up in the end', async () => {
+    const w = new World({ latency: 40 });
+    await w.start(1);
+    const [host, a] = w.players as [Player, Player];
+    w.kill(host, { silent: true });
+    await w.run(14);
+    expect(a.session.notice).toBeNull();
+    await w.run(7);
+    expect(a.session.notice).toEqual({ text: 'Connection lost', fatal: true });
+  });
+
+  test('a guest that hangs for 8 s does not blame the host', async () => {
+    const w = new World({ latency: 40 });
+    await w.start(1);
+    const [host, a] = w.players as [Player, Player];
+    await w.run(2);
+    w.net.freeze(a.id, 8000);
+    await w.run(7.9);
+    // Its first frame runs before the packets that came meanwhile are read.
+    expect(w.net.frozen(a.id)).toBe(true);
+    a.session.update(8, input());
+    expect(a.session.notice).toBeNull();
+    let noticed = false;
+    await w.run(2, () => (noticed ||= !!a.session.notice));
+    expect(noticed).toBe(false);
+    await together(w, host, [a]);
+  });
+
   test('two guests who cannot reach each other do not end up in two matches', async () => {
     const w = new World({ latency: 40 });
     await w.start(2);
