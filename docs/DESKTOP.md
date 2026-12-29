@@ -49,7 +49,7 @@ screenshots are in the `check-<system>` artifact.
 | Windows zip | Microsoft Basic Render Driver | Menu and match |
 | Windows setup.exe | - | Built only, never installed |
 | macOS Apple silicon | The virtual machine's Metal device | Menu and match |
-| macOS Intel | SwiftShader, on an Intel Mac | Menu only |
+| macOS Intel | Nothing: GitHub's Intel Macs cannot do WebGL | Starts, has its files, quits. Drawing is not checked |
 | Linux tar.gz | SwiftShader | Menu, then a match at low quality |
 | Linux AppImage | SwiftShader | Menu only |
 

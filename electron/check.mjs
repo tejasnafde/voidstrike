@@ -3,6 +3,8 @@
 //   --ci         for build machines: no GPU, no sound, no one at the screen. Waits longer, plays
 //                a few seconds only, and what needs real hardware or focus is a NOTE, not a FAIL.
 //   --menu-only  stops after the menu
+//   --no-gl      for a machine that cannot do WebGL at all: only that the app starts, its page and
+//                files are there, and it quits. Nothing drawn is checked.
 //   --low        plays the match at low quality, after the menu was checked at the default one
 //   --sandbox    Linux: keep Chromium's sandbox, which Playwright turns off
 //   -- <flags>   passed on to the app
@@ -20,7 +22,7 @@ const flags = argv.slice(cut + 1);
 const { values: opt, positionals: [exe, shots = 'shots'] } = parseArgs({
   args: argv.slice(0, cut),
   allowPositionals: true,
-  options: { ci: { type: 'boolean' }, 'menu-only': { type: 'boolean' }, low: { type: 'boolean' }, sandbox: { type: 'boolean' } },
+  options: { ci: { type: 'boolean' }, 'menu-only': { type: 'boolean' }, 'no-gl': { type: 'boolean' }, low: { type: 'boolean' }, sandbox: { type: 'boolean' } },
 });
 const { ci } = opt;
 if (!exe) throw new Error('Give the path to the packaged executable');
@@ -47,7 +49,7 @@ const readLog = () => {
 async function waitLog(re, ms) {
   for (const until = Date.now() + ms; ; await sleep(500)) {
     const log = readLog();
-    if (/Failed to load 3D renderer/.test(log)) throw new Error('the game could not start its 3D renderer, see the log');
+    if (!opt['no-gl'] && /Failed to load 3D renderer/.test(log)) throw new Error('the game could not start its 3D renderer, see the log');
     const line = log.split('\n').find((l) => re.test(l));
     if (line || Date.now() > until || child.exitCode !== null) return line ?? null;
   }
@@ -105,6 +107,23 @@ try {
   // Fewer pixels for a machine that draws them on its processor.
   if (ci) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 540));
   const patience = ci ? 180_000 : 60_000;
+  if (opt['no-gl']) {
+    const ready = await waitLog(/\[vs\] menu-ready/, patience);
+    report('menu page is up', !!ready, ready ?? 'never');
+    // Long enough for the renderer to try and fail.
+    await sleep(8000);
+    await page.screenshot({ path: path.join(shots, 'menu.png'), timeout: 60_000 }).catch((e) => report('picture menu.png', false, e.message.split('\n')[0], true));
+    const got = await page.evaluate((models) => Promise.all(models.map((m) => fetch(`app://game/models/${m}.glb`).then((r) => r.arrayBuffer()).then((b) => b.byteLength, () => 0))), MODELS);
+    report('all 8 model files are in the package', got.every((n) => n > 1000), MODELS.map((m, i) => `${m} ${got[i]}`).join(', '));
+    const other = readLog().split('\n').filter((l) => WRONG.test(l) && !/WebGL/.test(l));
+    report('nothing wrong in the app log but the missing WebGL', other.length === 0, other.slice(0, 8).join(' ; '));
+    console.log('NOTE  this machine cannot do WebGL: that the menu draws is NOT checked');
+    await app.evaluate(({ app: a }) => setTimeout(() => a.quit(), 100));
+    const end = await Promise.race([exited, sleep(10_000, { code: 'still running' })]);
+    report('quits cleanly', end.code === 0, JSON.stringify(end));
+    finish();
+    process.exit(failed ? 1 : 0);
+  }
   const first = await waitLog(/menu first frame (ok|fail glError)/, patience);
   report('first menu frame drawn', !!first?.includes('frame ok'), first ?? 'never');
   const models = await waitLog(/\[vs\] models gltf=/, patience);
