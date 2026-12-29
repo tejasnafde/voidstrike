@@ -13,12 +13,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: node dev/mathprobe.mjs
+      # The game ships with Electron, whose engine is built separately from Node's.
+      - run: npm install --no-save --prefix probe-electron electron@45.8.2
+      - run: npx --prefix probe-electron electron dev/mathprobe.mjs
+        shell: bash
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
