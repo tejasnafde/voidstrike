@@ -171,6 +171,11 @@ const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   },
 };
 
+const BASELINE_HASH_X64: Record<GameMode, { state: string; events: string }> = {
+  fleet: { state: '1bb20c4d412a7c2427131e4a30ac1520339563cfc2be676af138cd7a3d3bd977', events: 'unknown' },
+  dogfight: { state: 'f24b4d8d921293756abc6b546e79a2d3d75c16e1c94efce2d3b73e128397e8bc', events: 'unknown' },
+};
+
 async function sha256Hex(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -185,6 +190,7 @@ test.each<GameMode>(['fleet', 'dogfight'])('fixed-seed 3600-tick bots match (%s)
   }
   const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
   const eventsHash = await sha256Hex(evParts.join(''));
-  expect(stateHash).toBe(BASELINE_HASH[mode].state);
-  expect(eventsHash).toBe(BASELINE_HASH[mode].events);
+  // x64 and arm64 round some Math functions differently in the last bit, so each has its own baseline.
+  const want = process.arch === 'arm64' ? BASELINE_HASH[mode] : BASELINE_HASH_X64[mode];
+  expect({ state: stateHash, events: eventsHash }).toEqual(want);
 });
