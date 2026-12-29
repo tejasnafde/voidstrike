@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 const cacheDir = mkdtempSync(join(tmpdir(), 'vs-sounds-'));
 const serve = async (root, port) => {

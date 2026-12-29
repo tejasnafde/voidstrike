@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { preview } from 'vite';
 
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 
 const [root, secArg] = process.argv.slice(2);
 if (!root) throw new Error('Usage: node dev/perf/cpu.mjs <distRoot> [matchSeconds]');

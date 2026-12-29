@@ -1,7 +1,7 @@
 // Counts the shader programs of the menu and a match, and names those that were not compiled
 // in the background first. Usage: node programs.mjs <distRoot>   (QUALITY=low|medium|high)
 import { preview } from 'vite';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const server = await preview({ build: { outDir: process.argv[2] }, logLevel: 'error', preview: { port: 5397, strictPort: true, host: '127.0.0.1' } });
 const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 let browser;

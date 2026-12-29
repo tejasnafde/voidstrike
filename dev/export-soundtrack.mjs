@@ -3,9 +3,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createServer } from 'vite';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 
-const exe = '/Users/tejas/Library/Caches/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-mac-arm64/chrome-headless-shell';
+const exe = process.env.CHROMIUM; // unset: Playwright's own browser
 const FADE = 2.5;
 const music = (what, seconds) => ({ call: 'music', args: [what, seconds, false, true] });
 const FILES = [

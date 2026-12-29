@@ -1,7 +1,7 @@
 // Performance probe of the production build. Usage: node perf.mjs <distRoot> [capped]
 import { preview } from 'vite';
 import { writeFileSync } from 'node:fs';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const [root, mode] = process.argv.slice(2);
 const capped = mode === 'capped';
 const server = await preview({ build: { outDir: root }, logLevel: 'error', preview: { port: 5397, strictPort: true, host: '127.0.0.1' } });

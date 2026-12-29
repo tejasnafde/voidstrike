@@ -2,7 +2,7 @@
 // every call is translated in the GPU process, so their number is processor time there.
 // Usage: node calls.mjs <distRoot>   (QUALITY=low|medium|high, LIST=1 for the draws by name)
 import { preview } from 'vite';
-const { chromium } = await import(process.env.PLAYWRIGHT ?? '/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const VIEWS = { carrier: { pos: [620, 90, -2350], dir: [-0.93, -0.05, 0.36] }, arena: { pos: [0, 320, -1250], dir: [0, -0.08, 1] } };
 const server = await preview({ build: { outDir: process.argv[2] }, logLevel: 'error', preview: { port: 5396, strictPort: true, host: '127.0.0.1' } });
 let browser;

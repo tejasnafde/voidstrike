@@ -2,7 +2,7 @@
 // so this machine's drift cancels out. Usage: node costs.mjs <distRoot>   (QUALITY, SIZE as in views.mjs)
 import { preview } from 'vite';
 import { ASTEROIDS, MOON } from '../../src/shared/map.ts';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 const [width, height] = (process.env.SIZE ?? '1440x900').split('x').map(Number);
 const mid = [0, 1, 2].map((i) => ASTEROIDS.reduce((a, r) => a + r.pos[i], 0) / ASTEROIDS.length);

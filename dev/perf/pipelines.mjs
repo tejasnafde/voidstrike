@@ -2,7 +2,7 @@
 // loads. Usage: node pipelines.mjs <distRoot>   (WARM=1 keeps the shader cache, QUALITY=low|medium|high)
 // It waits for the GPU after every first draw, so the total is right but the frames are not.
 import { preview } from 'vite';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const server = await preview({ build: { outDir: process.argv[2] }, logLevel: 'error', preview: { port: 5397, strictPort: true, host: '127.0.0.1' } });
 const exe = process.env.CHROMIUM ?? '/Applications/Chromium.app/Contents/MacOS/Chromium';
 let browser;

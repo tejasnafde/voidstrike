@@ -3,7 +3,7 @@
 // From 24 s on it forces what a short match may never reach: each kind of event, a
 // skim over the moon, a carrier breaking up, and that carrier whole again.
 import { preview } from 'vite';
-const { chromium } = await import('/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 // Stretches without a pause, and what ran in them.
 function busy(profile, least) {
   const nodes = new Map(profile.nodes.map((n) => [n.id, n])); const parent = new Map();

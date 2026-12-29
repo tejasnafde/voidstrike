@@ -3,7 +3,7 @@
 // node dev/perf/broken.mjs <dist> <folder for pictures>
 import { mkdirSync } from 'node:fs';
 import { preview } from 'vite';
-const { chromium } = await import(process.env.PLAYWRIGHT ?? '/Users/tejas/Desktop/projects/switchboard/node_modules/playwright-core/index.mjs');
+const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 
 const [dist, out] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
