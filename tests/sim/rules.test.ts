@@ -114,8 +114,8 @@ describe('flight', () => {
 
   test('a glancing touch costs little and a head-on crash kills', () => {
     const skim = duel(3000);
-    // Shallow, into the top of the capital ship's aft deck, bow to stern.
-    place(skim.a, [-60, 72, -2050]);
+    // Shallow, into the flat roof over the capital ship's hangar, bow to stern.
+    place(skim.a, [100, 82, -2050]);
     skim.a.rot = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
     skim.a.vel = [-100, -25, 0];
     const touch = run(skim.sim, 60, inputs([0, input({ pitch: -0.05 })]));

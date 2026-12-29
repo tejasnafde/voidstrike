@@ -1,15 +1,16 @@
 import { atan2, cos, hypot, sin } from '../shared/dmath';
+import { CARRIER_SOLIDS, type ConvexCollider } from '../shared/carrierHull';
 import {
   ASTEROIDS,
   CANYON,
   CAPITALS,
-  CAPITAL_HULL,
   MOON,
   MOON_FRAME,
   STATION,
   canyonOffset,
   moonHeight,
   type Collider,
+  type TubeCollider,
 } from '../shared/map';
 import type { Quat, Vec3 } from '../shared/types';
 import { normalize, rotate } from './vec';
@@ -38,8 +39,95 @@ function pipe(s: number, r: number, outer: number, inner: number): number {
   return radial <= 0 ? s : Math.sqrt(s * s + radial * radial);
 }
 
-function compile(c: Collider, capitalId = -1): Solid {
+/** Faces of the convex hull of a few points, as [nx, ny, nz, offset], n pointing out. */
+function hullFaces(points: readonly Vec3[]): number[] {
+  const faces: number[] = [];
+  const n: Vec3 = [0, 0, 0];
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      for (let k = j + 1; k < points.length; k++) {
+        const [ax, ay, az] = points[i]!;
+        const ux = points[j]![0] - ax;
+        const uy = points[j]![1] - ay;
+        const uz = points[j]![2] - az;
+        const vx = points[k]![0] - ax;
+        const vy = points[k]![1] - ay;
+        const vz = points[k]![2] - az;
+        n[0] = uy * vz - uz * vy;
+        n[1] = uz * vx - ux * vz;
+        n[2] = ux * vy - uy * vx;
+        if (hypot(n[0], n[1], n[2]) < 1e-3) continue;
+        normalize(n);
+        const d = n[0] * ax + n[1] * ay + n[2] * az;
+        let above = 0;
+        let below = 0;
+        for (const p of points) {
+          const e = n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - d;
+          if (e > 1e-4) above++;
+          else if (e < -1e-4) below++;
+        }
+        if (above && below) continue;
+        const s = above ? -1 : 1;
+        let known = false;
+        for (let f = 0; f < faces.length; f += 4) {
+          if (s * (n[0] * faces[f]! + n[1] * faces[f + 1]! + n[2] * faces[f + 2]!) > 1 - 1e-9) known = true;
+        }
+        if (!known) faces.push(s * n[0], s * n[1], s * n[2], s * d);
+      }
+    }
+  }
+  return faces;
+}
+
+/** Further from a block than this, its corners may read a little nearer than they are. */
+const EXACT = 30;
+
+function compile(c: Collider | ConvexCollider, capitalId = -1): Solid {
   switch (c.shape) {
+    case 'convex': {
+      const low: Vec3 = [Infinity, Infinity, Infinity];
+      const high: Vec3 = [-Infinity, -Infinity, -Infinity];
+      for (const p of c.points) {
+        for (let i = 0; i < 3; i++) {
+          low[i] = Math.min(low[i]!, p[i]!);
+          high[i] = Math.max(high[i]!, p[i]!);
+        }
+      }
+      const [x, y, z] = [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2];
+      const local = c.points.map((p): Vec3 => [p[0] - x, p[1] - y, p[2] - z]);
+      const faces = Float64Array.from(hullFaces(local));
+      const out = new Float64Array(faces.length / 4);
+      return {
+        capitalId, x, y, z, r: Math.max(...local.map((p) => hypot(p[0], p[1], p[2]))),
+        sdf(px, py, pz) {
+          const dx = px - x;
+          const dy = py - y;
+          const dz = pz - z;
+          let m = -Infinity;
+          for (let f = 0, i = 0; f < faces.length; f += 4, i++) {
+            const e = dx * faces[f]! + dy * faces[f + 1]! + dz * faces[f + 2]! - faces[f + 3]!;
+            out[i] = e;
+            if (e > m) m = e;
+          }
+          if (m <= 0 || m > EXACT) return m;
+          // Off an edge the way to the block is the way to the line where two faces meet.
+          let best = m * m;
+          for (let i = 1; i < out.length; i++) {
+            const a = out[i]!;
+            if (a <= 0) continue;
+            for (let j = 0; j < i; j++) {
+              const b = out[j]!;
+              if (b <= 0) continue;
+              const k = faces[i * 4]! * faces[j * 4]! + faces[i * 4 + 1]! * faces[j * 4 + 1]! + faces[i * 4 + 2]! * faces[j * 4 + 2]!;
+              if (a <= b * k || b <= a * k) continue;
+              const e = (a * a + b * b - 2 * a * b * k) / (1 - k * k);
+              if (e > best) best = e;
+            }
+          }
+          return Math.sqrt(best);
+        },
+      };
+    }
     case 'sphere': {
       const [x, y, z] = c.pos;
       const r = c.radius;
@@ -138,14 +226,13 @@ function compile(c: Collider, capitalId = -1): Solid {
   }
 }
 
-function toWorld(c: Collider, pos: Vec3, rot: Quat): Collider {
+function toWorld(c: ConvexCollider | TubeCollider, pos: Vec3, rot: Quat): ConvexCollider | TubeCollider {
   const at = (p: Vec3): Vec3 => {
     const o = rotate(rot, p, [0, 0, 0]);
     return [o[0] + pos[0], o[1] + pos[1], o[2] + pos[2]];
   };
-  if (c.shape === 'box') return { ...c, pos: at(c.pos), rot };
-  if (c.shape === 'tube' || c.shape === 'capsule') return { ...c, a: at(c.a), b: at(c.b) };
-  throw new Error(`capital hull cannot use a ${c.shape} collider`);
+  if (c.shape === 'convex') return { ...c, points: c.points.map(at) };
+  return { ...c, a: at(c.a), b: at(c.b) };
 }
 
 const CELL = 300;
@@ -156,7 +243,7 @@ const NONE: readonly Solid[] = [];
 function buildGrid(): (readonly Solid[])[] {
   const solids: Solid[] = [];
   for (const cap of CAPITALS) {
-    for (const part of CAPITAL_HULL) solids.push(compile(toWorld(part.collider, cap.pos, cap.rot), cap.id));
+    for (const part of CARRIER_SOLIDS[cap.team]) solids.push(compile(toWorld(part.collider, cap.pos, cap.rot), cap.id));
   }
   for (const part of STATION.parts) solids.push(compile(part.collider));
   for (const rock of ASTEROIDS) solids.push(compile({ shape: 'sphere', pos: rock.pos, radius: rock.radius }));
@@ -217,7 +304,14 @@ export function worldDistance(x: number, y: number, z: number): number {
   let d = Math.min(REACH, moonDistance(x, y, z));
   const cell = near(x, y, z);
   for (let i = 0; i < cell.length; i++) {
-    const e = cell[i]!.sdf(x, y, z);
+    const s = cell[i]!;
+    // Most pieces are further off than the nearest one so far: their bounding sphere settles that.
+    const dx = x - s.x;
+    const dy = y - s.y;
+    const dz = z - s.z;
+    const reach = d + s.r;
+    if (reach <= 0 || dx * dx + dy * dy + dz * dz > reach * reach) continue;
+    const e = s.sdf(x, y, z);
     if (e < d) d = e;
   }
   return d;

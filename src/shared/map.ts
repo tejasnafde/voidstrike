@@ -8,7 +8,8 @@
 // Layout: the ring stands upright in the XY plane, so its axis is Z. The two
 // capital ships lie broadside to each other on that axis, 4200 m apart, and each
 // hangar opens straight at the station. The moon is below, the asteroid field is
-// out on -X. Everything is mirrored across z = 0, so neither team has better ground.
+// out on -X. Everything but the shape of the two carriers is mirrored across z = 0, so
+// neither team has better ground.
 
 import { cos, hypot, sin } from './dmath';
 import type { HardpointKind, Quat, Team, Vec3 } from './types';
@@ -129,7 +130,10 @@ const engineBlock = (x: number): TubeCollider => ({
   inner: 0,
 });
 
-/** Hull colliders in local space, the same for both factions. Models may taper inside them. */
+/**
+ * Rough outline of a carrier in local space, the same for both factions, for drawings and
+ * HUD checks. The sim collides with CARRIER_SOLIDS in carrierHull.ts, which follows each model.
+ */
 export const CAPITAL_HULL: readonly HullPart[] = [
   { name: 'prow', collider: box([0, -4, -335], [34, 24, 65]) },
   { name: 'fore', collider: box([0, 0, -200], [72, 48, 70]) },
