@@ -10,6 +10,8 @@ export interface Settings {
   /** Stick and mouse sensitivity, 0.5..2. */
   sensitivity: number;
   rumble: boolean;
+  /** How much the game helps a controller to aim. Mouse and keyboard never get it. */
+  aimAssist: 'off' | 'low' | 'standard';
   quality: 'low' | 'medium' | 'high';
   /** Frame rate limit in fps during a match; 0 means follow the display refresh rate. */
   fpsCap: 0 | 60 | 120 | 144 | 240;
@@ -23,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   invertY: false,
   sensitivity: 1,
   rumble: true,
+  aimAssist: 'standard',
   quality: 'high',
   fpsCap: 0,
 };

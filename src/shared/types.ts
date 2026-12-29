@@ -36,6 +36,8 @@ export interface InputCmd {
   evade: -1 | 0 | 1;
   /** Edge-triggered: lock the next enemy nearest the crosshair. */
   cycleTarget: boolean;
+  /** 0..1 aim assist. Input sets it only while a controller flies; missing (mouse, bots) means none. */
+  assist?: number;
 }
 
 export interface ShipState {
@@ -306,7 +308,7 @@ export interface GameRenderer {
   /** Draw a match frame from the cockpit-chase camera of localShipId (null = spectate). */
   renderMatch(frame: FrameResult, localShipId: number | null, dtSec: number): void;
   /** Draw the menu backdrop: a slow hangar orbit of the chosen ship. */
-  renderMenu(showcase: { cls: ShipClassId; team: Team }, dtSec: number): void;
+  renderMenu(showcase: Showcase, dtSec: number): void;
   /** Project a world point to CSS pixels; behind is true when it is behind the camera. */
   project(world: Vec3): { x: number; y: number; behind: boolean };
   resize(width: number, height: number, pixelRatio: number): void;
@@ -370,9 +372,16 @@ export interface UIDeps {
 }
 
 /** src/ui. DOM overlay: menus, lobby, HUD, scoreboard, pause, end screen. */
+export interface Showcase {
+  cls: ShipClassId;
+  team: Team;
+  /** Where the free part of the picture starts, 0..1 of its width: the menu covers what is left of it. */
+  clearLeft?: number;
+}
+
 export interface GameUI {
   /** Ship shown behind the menus. */
-  readonly showcase: { cls: ShipClassId; team: Team };
+  readonly showcase: Showcase;
   /** True while the pause menu is open in an offline match: main.ts should not advance the session. */
   readonly paused?: boolean;
   /** True while any menu or lobby screen covers the viewport (main.ts caps menus to 60 fps). */

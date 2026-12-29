@@ -7,9 +7,17 @@ import { createBoard } from './board';
 import { action, choice, type Dir, type Item, keyGrid, shipRow, shipStats, slider } from './controls';
 import { h, setText } from './dom';
 import { hintKey, keycap } from './labels';
+import { SLANT } from './style';
 import { LENGTHS, LIMITS, loadSetup, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
 
 export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pause' | 'end' | 'lost';
+
+/** What electron/preload.cjs offers. */
+interface DesktopDisplay {
+  get(): Promise<boolean>;
+  set(full: boolean): void;
+  onChange(cb: (full: boolean) => void): void;
+}
 
 interface Screen {
   el: HTMLElement;
@@ -37,6 +45,12 @@ export const nameCase = (s: string): string => s.replace(/[A-Za-z]+/g, (w) => w[
 const HINT_PICK: [BindingAction, string] = ['menuAccept', 'Select'];
 const HINT_BACK: [BindingAction, string] = ['menuBack', 'Back'];
 const DIRS: readonly Dir[] = ['up', 'down', 'left', 'right'];
+
+/** The same sums as the style sheet: the size of a rem, the plate's slant and its 2.1rem trim. */
+export function plateEdge(reach: number, w: number, h: number): number {
+  const rem = Math.max(6, Math.min(h / 90, w / 144));
+  return Math.min(0.8, Math.max(0, ((reach + 2.1) * rem - (h / 2) * SLANT) / w));
+}
 
 export interface MenuHost {
   resume(): void;
@@ -115,6 +129,13 @@ export class Menus {
     this.at = -1;
     this.refresh();
     this.focus(this.firstOn(focus));
+  }
+
+  /** Where the plate ends at half the height of the window, 0..1 of its width. */
+  get clearLeft(): number {
+    if (this.current === null) return 0;
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    return plateEdge(this.screens[this.current].reach, w, h);
   }
 
   private firstOn(i: number): number {
@@ -557,6 +578,8 @@ export class Menus {
         save({ rumble });
         if (rumble) this.deps.input.rumble(0.4, 0.6, 160);
       }),
+      choice('Aim assist', [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'standard', label: 'Standard' }] as const, () => g().aimAssist, (aimAssist) => save({ aimAssist }), () => 'Controller only: near a locked target the nose follows it, turns slow down, and shots bend to it.'),
+      ...this.display(),
       choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality })),
       choice('Frame rate limit', [{ value: 0, label: 'Display' }, { value: 60, label: '60' }, { value: 120, label: '120' }, { value: 144, label: '144' }, { value: 240, label: '240' }] as const, () => g().fpsCap, (fpsCap) => save({ fpsCap })),
     ];
@@ -597,6 +620,25 @@ export class Menus {
         list.replaceChildren(...CONTROLS.map(([a, text], i) => h('li', { style: `--i:${i}` }, h('span', null, text), keycap(input, a))));
       },
     });
+  }
+
+  /** Full screen or a window. The desktop shell owns and remembers it; a browser has its own key for this. */
+  private display(): Item[] {
+    const shell = (window as unknown as { voidstrikeDesktop?: { display?: DesktopDisplay } }).voidstrikeDesktop?.display;
+    if (!shell) return [];
+    let full = true;
+    const show = (now: boolean): void => {
+      full = now;
+      row.refresh?.();
+    };
+    const row = choice('Display', [{ value: true, label: 'Fullscreen' }, { value: false, label: 'Windowed' }] as const, () => full, (want) => {
+      show(want);
+      shell.set(want);
+    }, () => 'F11 or Alt+Enter switches at any time.');
+    row.el.append(h('span.cap.key', { style: 'margin-left:1.4rem' }, 'F11'));
+    shell.onChange(show);
+    void shell.get().then(show);
+    return [row];
   }
 
   openName(): void {

@@ -6,7 +6,7 @@ import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
 import { clock, leadPoint, metres, radarPoint, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
-import { cleanCode, CODE_CHARS, nameCase, showCode } from './menus';
+import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
 import { createFramePacer } from './pacer';
 import { inspectShaderErrors, type ShaderCheckGL } from './shader-errors';
 import { familyFromName } from './labels';
@@ -72,6 +72,14 @@ describe('text', () => {
     expect(familyFromName('Xbox Wireless Controller (STANDARD GAMEPAD)')).toBe('xbox');
     expect(familyFromName('Pro Controller')).toBe('switch');
     expect(familyFromName(null)).toBe('generic');
+  });
+});
+
+describe('menu plate', () => {
+  it('ends where the style sheet draws it, at half height', () => {
+    // 1440x900: a rem is 10 px, and half the height leans the edge back by 112 px.
+    expect(plateEdge(62, 1440, 900)).toBeCloseTo((641 - 112.05) / 1440, 4);
+    expect(plateEdge(62, 2560, 1080)).toBeLessThan(plateEdge(62, 1920, 1080));
   });
 });
 

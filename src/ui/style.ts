@@ -7,7 +7,7 @@ import { FALLBACK, HULL, STRONG, TEXT } from './font';
 // 1rem is a hundredth of the design width of 1440 by 900, so screens scale whole.
 // SLANT is tan(14 deg): how far an edge moves sideways per unit of height.
 
-const SLANT = 0.249;
+export const SLANT = 0.249;
 
 export const CSS = /* css */ `
 html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }

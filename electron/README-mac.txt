@@ -46,7 +46,7 @@ then its hull. You come back a few seconds after you are shot down.
   Scoreboard      Tab                   View (Create)
   Pause menu      Esc                   Menu (Options)
 
-  Ctrl+Cmd+F or Option+Enter   full screen on and off
+  Ctrl+Cmd+F or Option+Enter   full screen on and off (also in Settings, Display)
   F3                           frames per second and GPU name on and off
   F8                           save diagnostics report zip to Desktop
   Cmd+Q                        quit

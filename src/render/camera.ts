@@ -12,6 +12,12 @@ function wobble(t: number, seed: number): number {
 }
 const ease = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 
+/** Slides the picture sideways, so what the camera looks at stands in the middle of the part right of clearLeft (0..1 of the width). */
+export function lookBeside(camera: THREE.PerspectiveCamera, clearLeft: number): void {
+  const { aspect } = camera;
+  camera.setViewOffset(aspect, 1, (-aspect * clearLeft) / 2, 0, aspect, 1);
+}
+
 /**
  * Chase camera. The view turns a beat after the ship does, so the ship swings
  * across the frame in a turn and you feel its nose lead; speed pulls the camera
@@ -98,7 +104,8 @@ export class CameraRig {
       this.cut();
     }
     this.wreck.copy(this.a);
-    this.follow(s, 6.5, dt);
+    // The lag is turn rate over this: at full stick the nose must stay in the frame.
+    this.follow(s, 11.4, dt);
 
     const accel = dt > 0 ? (speed - this.speed) / dt : 0;
     this.speed += (speed - this.speed) * ease(9, dt);

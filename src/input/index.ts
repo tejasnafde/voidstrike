@@ -57,6 +57,8 @@ const isTextField = (t: EventTarget | null): boolean => {
   return el?.tagName === 'TEXTAREA' || !!el?.isContentEditable;
 };
 
+/** Aim assist setting to InputCmd.assist. */
+const ASSIST = { off: 0, low: 0.5, standard: 1 } as const;
 /** Seconds without poll() after which the game counts as being in menus. */
 const FLIGHT_TIMEOUT = 0.3;
 /** Seconds a pad may still rumble after the mouse took over; a pad on the desk must not buzz. */
@@ -332,7 +334,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       lastPoll = now;
       readPads(now);
       mouseTravel = Math.max(0, mouseTravel - 60 * dtSec);
-      const { sensitivity, invertY } = getSettings();
+      const { sensitivity, invertY, aimAssist } = getSettings();
       const cmd: InputCmd = {
         seq: 0, pitch: 0, yaw: 0, roll: 0, throttle,
         boost: false, brake: false, firePrimary: false, fireSecondary: false,
@@ -368,6 +370,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         // Stick clicks repeat boost and target, so the right thumb can stay on the aim stick.
         cmd.boost = padState.south || padState.l3;
         cmd.brake = padState.east;
+        cmd.assist = ASSIST[aimAssist] ?? 0;
       } else {
         shapeMouseInto(mouseStick, stickOut);
         cmd.yaw = Math.max(-1, Math.min(1, stickOut[0] + keyYaw));
