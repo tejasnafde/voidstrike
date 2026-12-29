@@ -1,3 +1,5 @@
+import { vi } from 'vitest';
+import type { SavedMatch } from '../../src/shared/saved-match';
 import type { FrameResult, GameSession, InputCmd, Lobby, MatchConfig, Sim, SimEvent } from '../../src/shared/types';
 import { type LobbyDeps, hostLobby, joinLobby } from '../../src/net/lobby';
 import { type LinkQuality, LoopbackNetwork } from '../../src/net/loopback';
@@ -38,14 +40,18 @@ export class World {
   readonly players: Player[] = [];
   /** Every sim ever created, newest last. */
   readonly sims: Sim[] = [];
+  /** What each player's game last wrote to its localStorage, by peer id. Null once it was cleared. */
+  readonly saved = new Map<string, SavedMatch | null>();
   /** What all of them would write to their logs. */
   readonly log: string[] = [];
 
   constructor(quality: Partial<LinkQuality> = {}, seed = 1, simFor: (c: MatchConfig) => Sim = createFakeSim) {
     this.net = new LoopbackNetwork(quality, seed);
+    this.useStorage(null);
     this.deps = {
       rooms: this.net,
       now: () => this.net.now,
+      wait: (ms) => new Promise((resolve) => this.net.after(ms, resolve)),
       newSeed: () => 7,
       log: (text) => this.log.push(text),
       createSim: (c) => {
@@ -56,11 +62,44 @@ export class World {
     };
   }
 
+  /** Every player has a machine of its own: this is the one the next call runs on. */
+  private useStorage(start: SavedMatch | null): void {
+    let text = start && JSON.stringify(start);
+    vi.stubGlobal('localStorage', {
+      getItem: () => text,
+      setItem: (_: string, value: string) => {
+        text = value;
+        const match = JSON.parse(value) as SavedMatch;
+        this.saved.set(match.id, match);
+      },
+      removeItem: () => {
+        if (text) this.saved.set((JSON.parse(text) as SavedMatch).id, null);
+        text = null;
+      },
+    });
+  }
+
+  /** A program that starts from nothing but what the last one saved, and goes back to its match. */
+  async rejoin(saved: SavedMatch): Promise<Player> {
+    this.useStorage(saved);
+    let done = false;
+    const joining = joinLobby(saved.code, 'Someone else', this.deps).finally(() => (done = true));
+    joining.catch(() => {});
+    for (let n = 0; n < 4000 && !done; n++) await this.run(FRAME_MS / 1000);
+    const lobby = await joining;
+    let session: GameSession | undefined;
+    lobby.onStart((s) => (session = s));
+    const p: Player = { id: lobby.selfId, lobby, session: session!, events: [], frame: { state: undefined as never, events: [] }, asleep: false, steer: () => input() };
+    this.players.push(p);
+    return p;
+  }
+
   host(name = 'Host'): Promise<Lobby> {
     return hostLobby(name, this.deps);
   }
 
   async join(code: string, name: string): Promise<Lobby> {
+    this.useStorage(null);
     let done = false;
     const joining = joinLobby(code, name, this.deps).finally(() => (done = true));
     joining.catch(() => {});

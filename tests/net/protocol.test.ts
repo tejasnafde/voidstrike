@@ -19,6 +19,10 @@ const GOOD: { [T in Control['t']]: Extract<Control, { t: T }>[] } = {
   minds: [{ t: 'minds', bots: [] }],
   'host-alive': [{ t: 'host-alive' }],
   rejoin: [{ t: 'rejoin' }],
+  match: [{ t: 'match', config, order: ['p1'], seats: [seat] }],
+  moved: [{ t: 'moved' }],
+  back: [{ t: 'back', protocol: 8 }],
+  host: [{ t: 'host', id: 'p1' }],
 };
 
 const BAD: object[] = [
@@ -33,6 +37,8 @@ const BAD: object[] = [
   { t: 'roster', seats: [seat] }, { t: 'roster', order: 'p1', seats: [seat] }, { t: 'roster', order: [1], seats: [seat] }, { t: 'roster', order: ['p1'] },
   { t: 'roster', order: ['p1'], seats: [{ ...seat, shipId: 10 }] }, { t: 'roster', order: ['p1'], seats: [{ ...seat, pilotId: 5 }] }, { t: 'roster', order: ['p1'], seats: [null] },
   { t: 'resume', order: ['p1'], seats: [seat] }, { t: 'resume', tick: -1, order: ['p1'], seats: [seat] }, { t: 'resume', tick: 7, seats: [seat] },
+  { t: 'match', order: ['p1'], seats: [seat] }, { t: 'match', config, seats: [seat] }, { t: 'match', config, order: ['p1'] }, { t: 'match', config: { ...config, players: [] }, order: ['p1'], seats: [seat] },
+  { t: 'back' }, { t: 'back', protocol: '8' }, { t: 'host' }, { t: 'host', id: 5 },
 ];
 
 describe('control messages', () => {

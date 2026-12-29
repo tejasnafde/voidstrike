@@ -363,6 +363,8 @@ export interface Lobby {
   /** Match settings the host has picked so far, shown to the others. The host's UI writes them with setOptions. */
   readonly options?: { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number };
   setOptions?(opts: { mode: GameMode; durationSec: number; botSkill: number; killLimit?: number }): void;
+  /** Host only, before the start: take a player out of the room. */
+  kick?(pilotId: string): void;
   /** Fires on every peer, host included, when the match begins. */
   onStart(cb: (session: GameSession) => void): void;
   /** Fires when the host is lost or the connection fails. */

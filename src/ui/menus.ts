@@ -1,6 +1,7 @@
 // Every menu screen, and the one focus model they share.
 
 import { LOCAL_PILOT_ID } from '../shared/constants';
+import { savedMatch } from '../shared/saved-match';
 import { getSettings, saveSettings } from '../shared/settings';
 import type { BindingAction, GameSession, Lobby, LobbyPlayer, MatchConfig, MenuNav, PadBinder, PadControl, UIDeps, WorldState } from '../shared/types';
 import { createBoard } from './board';
@@ -270,7 +271,9 @@ export class Menus {
   // ------------------------------------------------------------- the screens
 
   private title(): Screen {
+    const rejoin = action('Rejoin match', () => this.rejoinRoom(), () => 'Your match may still be running.', () => !savedMatch());
     const items = [
+      rejoin,
       action('Fly solo', () => this.open('solo')),
       action('Host a match', () => void this.hostRoom()),
       action('Join a match', () => this.open('join')),
@@ -278,13 +281,22 @@ export class Menus {
     ];
     // Only the desktop app can close itself.
     if (/electron/i.test(navigator.userAgent)) items.push(action('Quit', () => window.close()));
+    const list = h('div.list', null, ...items.map((i) => i.el));
     const word = (cls: string): HTMLElement => h(`div.${cls}` as 'div', null, h('span', null, 'Void', h('i'), 'strike'));
     const el = h(
       'main.screen', null,
       h('div.cross', { role: 'heading', 'aria-label': 'Voidstrike' }, word('under'), word('over')),
-      h('div.list', { style: 'top:45rem' }, ...items.map((i) => i.el)),
+      list,
     );
-    return this.screen(62, el, items, { hints: [HINT_PICK] });
+    return this.screen(62, el, items, {
+      hints: [HINT_PICK],
+      refresh: () => {
+        const off = rejoin.off!();
+        rejoin.el.style.display = off ? 'none' : '';
+        // One more row, so the list starts one row higher.
+        list.style.top = off ? '45rem' : '39rem';
+      },
+    });
   }
 
   private rules(): Item[] {
@@ -388,6 +400,13 @@ export class Menus {
     void this.enter('Joining', `Looking for ${code}.`, () => this.deps.net.joinLobby(code, getSettings().playerName), () => this.open('join'));
   }
 
+  /** joinLobby() finds the saved seat by its room code. */
+  private rejoinRoom(): void {
+    const saved = savedMatch();
+    if (!saved) return this.open('title');
+    void this.enter('Rejoining', 'Looking for your match.', () => this.deps.net.joinLobby(saved.code, getSettings().playerName), () => this.rejoinRoom());
+  }
+
   private setCode(s: string): void {
     this.code = cleanCode(s);
     this.refresh();
@@ -432,6 +451,7 @@ export class Menus {
   enterLobby(lobby: Lobby): void {
     this.lobby = lobby;
     const mine = (): boolean => this.lobby === lobby;
+    let started = false;
     lobby.setSelf({ cls: this.setup.cls });
     lobby.onChange(() => {
       if (!mine()) return;
@@ -445,6 +465,7 @@ export class Menus {
     });
     lobby.onStart((session) => {
       if (!mine()) return;
+      started = true;
       const o = lobby.options;
       const s = this.setup;
       this.host.started(session.match ? { mode: session.match.mode, killLimit: session.match.killLimit ?? 30 } : { mode: o?.mode ?? (lobby.isHost ? s.mode : 'fleet'), killLimit: o?.killLimit ?? s.killLimit });
@@ -459,6 +480,8 @@ export class Menus {
     const me = this.me();
     if (me) this.setup.team = me.team;
     this.applySide();
+    // Back in a running match: there is no room to show.
+    if (started) return;
     this.shared = '';
     this.shareRules();
     this.open('lobby');
@@ -505,6 +528,7 @@ export class Menus {
     }
     mode.off = guest;
     limit.off = () => guest() || s.mode !== 'dogfight';
+    const remove = this.kickRow();
     const start = action('Launch', () => {
       this.shareRules();
       this.lobby?.start({ durationSec: s.minutes * 60, botSkill: s.botSkill, mode: s.mode, killLimit: s.killLimit });
@@ -514,12 +538,12 @@ export class Menus {
     const briefing = h('p.say', { style: 'top:29rem;width:48rem;font-size:1.7rem' });
     const el = h(
       'main.screen', null, h('h1', null, 'Lobby'), h('div.plaque.in', null, h('span', null, 'Room code'), code),
-      h('div.form', { style: 'top:16rem;--w:52rem' }, side.el, ship.el, ...rules.map((r) => r.el)),
+      h('div.form', { style: 'top:16rem;--w:52rem' }, side.el, ship.el, ...rules.map((r) => r.el), remove.el),
       briefing,
       h('div.list', { style: 'top:58rem' }, start.el, ready.el, copy.el),
       board.el,
     );
-    return this.screen(75, el, [side, ship, ...rules, start, ready, copy], {
+    return this.screen(75, el, [side, ship, ...rules, remove, start, ready, copy], {
       hints: [HINT_PICK, ['menuBack', 'Leave room']],
       back: () => {
         this.lobby?.leave();
@@ -541,6 +565,41 @@ export class Menus {
         board.showLobby(l.players, l.selfId);
       },
     });
+  }
+
+  /** Left and right pick a guest, select takes that guest out of the room. */
+  private kickRow(): Item {
+    const guests = (): LobbyPlayer[] => (this.lobby?.isHost && this.lobby.kick ? this.lobby.players.filter((p) => !p.isHost) : []);
+    // Kept by id: when someone else leaves, the row must not jump to another player.
+    let picked = '';
+    const target = (): LobbyPlayer | undefined => guests().find((p) => p.pilotId === picked);
+    const name = h('b');
+    const row: Item = {
+      el: h('div.row', { onclick: () => row.accept!() }, h('span.lab', null, 'Remove'), name),
+      help: () => {
+        const p = target();
+        return p ? `Select takes ${p.name} out of the room.` : 'Left and right pick a player.';
+      },
+      accept: () => {
+        const p = target();
+        if (!p) return row.turn!(1);
+        picked = '';
+        this.lobby?.kick?.(p.pilotId);
+        this.refresh();
+      },
+      turn: (d) => {
+        // Nobody is one of the stops.
+        const ids = ['', ...guests().map((p) => p.pilotId)];
+        picked = ids[(Math.max(0, ids.indexOf(picked)) + d + ids.length) % ids.length]!;
+        this.refresh();
+      },
+      off: () => guests().length === 0,
+      refresh: () => {
+        row.el.style.display = row.off!() ? 'none' : '';
+        setText(name, target()?.name ?? 'Nobody');
+      },
+    };
+    return row;
   }
 
   private everyoneReady(): boolean {
@@ -624,7 +683,7 @@ export class Menus {
     const card = h('section.slab.card', null, h('header', null, title), list);
     const el = h('main.screen', null, h('h1', null, 'Settings'), h(`div.form${items.length > 12 ? '.tight' : ''}` as 'div', { style: 'top:16rem;--w:52rem' }, ...items.map((i) => i.el)), card);
     return this.screen(84, el, items, {
-      back: () => this.open(this.from, this.from === 'title' ? 3 : this.from === 'pause' ? 1 : 0),
+      back: () => this.open(this.from, this.from === 'title' ? 4 : this.from === 'pause' ? 1 : 0),
       refresh: () => {
         const input = this.deps.input;
         setText(title, input.device === 'keyboard' ? 'Keyboard and mouse' : 'Controller');
@@ -839,9 +898,20 @@ export class Menus {
 
   private lost(): Screen {
     const text = h('p.say', { style: 'top:17rem' });
+    const rejoin = action('Rejoin match', () => {
+      this.host.quitMatch(true);
+      this.lobby = null;
+      this.rejoinRoom();
+    }, undefined, () => !savedMatch());
     const leave = action('Leave', () => this.host.quitMatch());
-    const el = h('main.screen', null, h('h1', null, 'Link lost'), text, h('div.list', { style: 'top:58rem' }, leave.el));
-    return this.screen(72, el, [leave], { hints: [HINT_PICK], refresh: () => setText(text, this.lostText) });
+    const el = h('main.screen', null, h('h1', null, 'Link lost'), text, h('div.list', { style: 'top:58rem' }, rejoin.el, leave.el));
+    return this.screen(72, el, [rejoin, leave], {
+      hints: [HINT_PICK],
+      refresh: () => {
+        setText(text, this.lostText);
+        rejoin.el.style.display = rejoin.off!() ? 'none' : '';
+      },
+    });
   }
 
   dispose(): void {

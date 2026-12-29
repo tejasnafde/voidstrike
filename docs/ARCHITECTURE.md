@@ -46,6 +46,15 @@ the sim runs.
   the same room. Players see a short "Host left, resuming" pause. Scores,
   positions, the random stream and projectile ids carry over; bots go on with
   brains at most about 2 seconds old, and turrets start ready.
+- **Rejoin:** at the start of a match the game saves its room code, peer id and
+  room token in localStorage. After a restart or "Connection lost" it signs in to
+  the room with them and asks the peers there (`back`) until the one who hosts
+  now answers with the whole match (`match`): config, order and seats. Snapshots
+  bring the rest. A host that was only cut off is told by the new one (`moved`)
+  and joins it, if it plays with bots alone.
+- **Limits:** the host shuts out a peer that sends more than 300 packets a
+  second, and shares the lobby with everyone at most 4 times a second. The Worker
+  has its own limits, listed in `signal/README.md`.
 
 ## Game modes
 - **Fleet Assault:** two fleets of 5 fighters (humans first, bots fill the

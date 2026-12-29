@@ -1,4 +1,4 @@
-import type { Rooms, Transport, TransportListener } from './transport';
+import { RoomGone, type RoomPass, type Rooms, type Transport, type TransportListener } from './transport';
 
 // An in-memory network on a clock that only moves when advance() is called, so
 // a test sees the same latency, jitter and loss on every run.
@@ -23,6 +23,8 @@ export class LoopbackNetwork implements Rooms {
   now = 0;
   readonly traffic = { packets: 0, bytes: 0 };
   private readonly peers = new Map<string, LoopbackTransport>();
+  /** Everyone who was ever let in. */
+  private readonly known = new Set<string>();
   private readonly room: Room = { hostId: '', locked: false };
   private queue: { at: number; n: number; run: () => void }[] = [];
   private count = 0;
@@ -47,6 +49,16 @@ export class LoopbackNetwork implements Rooms {
   async join(code: string): Promise<{ code: string; hostId: string; transport: LoopbackTransport }> {
     if (this.room.locked) throw new Error('That match has already started.');
     return { code, hostId: this.room.hostId, transport: this.add() };
+  }
+
+  async rejoin({ code, id, token }: RoomPass): Promise<{ code: string; hostId: string; transport: LoopbackTransport }> {
+    if (token !== `token of ${id}` || !this.known.has(id)) throw new RoomGone('That match is over.');
+    const transport = new LoopbackTransport(id, this);
+    // The seat goes to the new program, whatever is left of the old one.
+    const old = this.peers.get(id);
+    if (old) old.dead = true;
+    this.peers.set(id, transport);
+    return { code, hostId: this.room.hostId, transport };
   }
 
   /** Move time on, delivering what is due, and let promises settle in between. */
@@ -76,8 +88,11 @@ export class LoopbackNetwork implements Rooms {
     if (!dead) return;
     dead.dead = true;
     if (how.silent) return;
-    if (how.signalLag) this.after(how.signalLag, () => this.peers.delete(peerId));
-    else this.peers.delete(peerId);
+    const signOut = (): void => {
+      if (this.peers.get(peerId) === dead) this.peers.delete(peerId);
+    };
+    if (how.signalLag) this.after(how.signalLag, signOut);
+    else signOut();
     for (const p of this.peers.values()) this.after(this.quality.latency, () => this.awake(p.selfId, () => p.drop(peerId)));
   }
 
@@ -117,8 +132,16 @@ export class LoopbackNetwork implements Rooms {
     return Math.max(0, (this.paused.get(pair(a, b)) ?? 0) - this.now);
   }
   /** @internal */
+  others(id: string): string[] {
+    return [...this.peers.keys()].filter((p) => p !== id);
+  }
+  /** @internal */
   peer(id: string): LoopbackTransport | undefined {
     return this.peers.get(id);
+  }
+  /** @internal Out of the room; its links stay. */
+  signOut(id: string): void {
+    this.known.delete(id);
   }
   /** @internal */
   lockRoom(): void {
@@ -156,6 +179,7 @@ export class LoopbackNetwork implements Rooms {
   private add(): LoopbackTransport {
     const t = new LoopbackTransport(`p${++this.ids}`, this);
     this.peers.set(t.selfId, t);
+    this.known.add(t.selfId);
     return t;
   }
 }
@@ -187,6 +211,12 @@ export class LoopbackTransport implements Transport {
   listen(listener: TransportListener): void {
     this.listener = listener;
   }
+  get pass(): RoomPass {
+    return { code: 'AAA-AAA', id: this.selfId, token: `token of ${this.selfId}` };
+  }
+  get peers(): readonly string[] {
+    return this.net.others(this.selfId);
+  }
   inRoom(peerId: string): boolean {
     return this.net.peer(peerId) !== undefined;
   }
@@ -210,8 +240,11 @@ export class LoopbackTransport implements Transport {
             fail();
             return;
           }
-          other.open(this.selfId);
-          this.open(peerId);
+          // The other side called at the same time, and that link stands.
+          if (!(this.lanes.has(peerId) && other.lanes.has(this.selfId))) {
+            other.open(this.selfId);
+            this.open(peerId);
+          }
           resolve();
         }),
       );
@@ -232,14 +265,18 @@ export class LoopbackTransport implements Transport {
   lock(): void {
     this.net.lockRoom();
   }
+  kick(peerId: string): void {
+    this.net.signOut(peerId);
+  }
   close(): void {
-    this.net.kill(this.selfId);
+    if (this.net.peer(this.selfId) === this) this.net.kill(this.selfId);
     this.lanes.clear();
   }
 
   /** @internal */
   open(peerId: string): void {
-    if (this.lanes.has(peerId)) return;
+    // As over WebRTC: a new call ends the old link, whose other end may be long gone.
+    this.drop(peerId);
     this.lanes.set(peerId, { last: 0 });
     this.listener?.onJoin(peerId);
   }

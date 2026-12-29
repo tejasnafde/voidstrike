@@ -1,8 +1,12 @@
 import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
+import { type SavedMatch, forgetMatch, saveMatch, savedMatch } from '../shared/saved-match';
 import type { GameSession, Lobby, LobbyPlayer, MatchConfig, Team } from '../shared/types';
+import { FloodGuard } from './limits';
+import { silent } from './log';
 import { type Control, type LobbyOptions, PROTOCOL, type PlayerPatch, type StartOptions, control, readControl } from './protocol';
+import { type Found, findMatch } from './rejoin';
 import { MatchSession, type SessionDeps } from './session';
-import type { Rooms, Transport } from './transport';
+import { RoomGone, type Rooms, type Transport } from './transport';
 import { CLASSES } from './wire';
 
 export interface LobbyDeps extends SessionDeps {
@@ -11,10 +15,21 @@ export interface LobbyDeps extends SessionDeps {
   newSeed(): number;
   /** Commit this game was built from. */
   build?: string;
+  /** Resolves after this many ms on the clock of now(). */
+  wait?(ms: number): Promise<void>;
 }
+
+const realWait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const NAME_LENGTH = 16;
 const WELCOME_TIMEOUT_MS = 10_000;
+/** A saved match is worth nothing this long after its clock must have run out. Hitches and changes of host make it run late. */
+const SAVED_GRACE_MS = 10 * 60_000;
+/** However fast players change their minds, the host sends the whole lobby to everyone no more often than this. */
+const SHARE_EVERY_MS = 250;
+const REMOVED = 'The host removed you from that room.';
+/** A removed player gets this long to read why before its link closes. */
+const GOODBYE_MS = 1000;
 const HOST_ABSENT = 'The host is not in that room any more. Ask for a new code.';
 
 const cleanName = (name: unknown): string => {
@@ -79,6 +94,12 @@ class NetLobby implements Lobby {
   onWelcome: () => void = () => {};
   private picked: LobbyOptions | undefined;
   onRefused: (reason: string) => void = () => {};
+  private readonly guard: FloodGuard;
+  private readonly removed = new Set<string>();
+  private lastShare = -Infinity;
+  private shareDue = false;
+  /** The next share also tells this machine's own UI. */
+  private untold = false;
 
   constructor(
     readonly code: string,
@@ -86,10 +107,19 @@ class NetLobby implements Lobby {
     private readonly transport: Transport,
     private readonly deps: LobbyDeps,
   ) {
+    this.guard = new FloodGuard(deps.now(), false);
     transport.listen({
-      onJoin: () => {},
+      onJoin: (id) => {
+        if (this.removed.has(id)) transport.disconnect(id);
+      },
       onLeave: (id) => this.onLeave(id),
       onMessage: (id, data) => {
+        if (this.done || this.removed.has(id)) return;
+        if (this.isHost && !this.guard.allow(id, deps.now())) {
+          this.deps.log?.(`peer ${id} sends far too much and is shut out`, true);
+          this.kick(id);
+          return;
+        }
         const msg = readControl(data);
         if (msg) this.onControl(id, msg);
       },
@@ -119,7 +149,7 @@ class NetLobby implements Lobby {
       && this.picked.botSkill === opts.botSkill && this.picked.killLimit === opts.killLimit;
     if (same) return;
     this.picked = { ...opts };
-    this.changed(true);
+    this.changed(true, true);
   }
 
   onChange(cb: () => void): void {
@@ -140,12 +170,25 @@ class NetLobby implements Lobby {
 
   setSelf(patch: PlayerPatch): void {
     if (this.done) return;
-    if (this.isHost) this.changed(this.roster.patch(this.selfId, patch));
+    if (this.isHost) this.changed(this.roster.patch(this.selfId, patch), true);
     else this.transport.send(this.hostId, control({ t: 'set', patch }), true);
+  }
+
+  kick(pilotId: string): void {
+    if (!this.isHost || this.done || pilotId === this.selfId || this.removed.has(pilotId)) return;
+    this.removed.add(pilotId);
+    this.transport.send(pilotId, control({ t: 'reject', reason: REMOVED }), true);
+    this.transport.kick(pilotId);
+    this.deps.log?.(`player ${pilotId} removed from the room`);
+    this.changed(this.roster.remove(pilotId), true);
+    void this.wait(GOODBYE_MS).then(() => this.transport.disconnect(pilotId));
   }
 
   start(opts: StartOptions): void {
     if (!this.isHost || this.done) return;
+    // A player still waiting for its first lobby must get that before the start.
+    if (this.shareDue) this.share();
+    for (const id of this.removed) this.transport.disconnect(id);
     this.transport.lock();
     const order = this.players.map((p) => p.pilotId);
     const config: MatchConfig = {
@@ -162,22 +205,53 @@ class NetLobby implements Lobby {
 
   /** Once the match has started this does nothing: the session owns the connection then. */
   leave(): void {
-    if (this.done) return;
+    // A match found again after the player had stopped waiting: nobody plays it.
+    if (this.done && !(this.session && this.startCbs.length === 0)) return;
     this.done = true;
     this.transport.close();
   }
 
-  private begin(config: MatchConfig, order: string[]): void {
+  /** Back in a running match. */
+  resume({ config, order, seats }: Found): void {
+    this.roster.players = config.players.map((p) => ({ ...p, isHost: p.pilotId === order[0], ready: true }));
+    this.begin(config, order, seats);
+  }
+
+  private begin(config: MatchConfig, order: string[], seats?: Found['seats']): void {
     this.done = true;
-    const session = new MatchSession(config, order, this.transport, this.deps);
+    const { pass } = this.transport;
+    saveMatch({ ...pass, until: Date.now() + config.durationSec * 1000 + SAVED_GRACE_MS });
+    const session = new MatchSession(config, order, this.transport, { ...this.deps, onOver: () => forgetMatch(pass.id) }, seats);
     this.session = session;
     for (const cb of this.startCbs) cb(session);
   }
 
-  private changed(yes: boolean): void {
+  /** own: this machine's player did it, so its UI must not wait. */
+  private changed(yes: boolean, own = !this.isHost): void {
     if (!yes) return;
-    if (this.isHost) this.transport.send(null, control(this.picked ? { t: 'lobby', players: this.roster.players, options: this.picked } : { t: 'lobby', players: this.roster.players }), true);
+    if (own) for (const cb of this.changeCbs) cb();
+    else this.untold = true;
+    if (!this.isHost || this.shareDue) return;
+    const wait = this.lastShare + SHARE_EVERY_MS - this.deps.now();
+    if (wait <= 0) return this.share();
+    this.shareDue = true;
+    void this.wait(wait).then(() => {
+      if (this.shareDue && !this.done) this.share();
+    });
+  }
+
+  private share(): void {
+    this.shareDue = false;
+    this.lastShare = this.deps.now();
+    const { players } = this.roster;
+    this.transport.send(null, control(this.picked ? { t: 'lobby', players, options: this.picked } : { t: 'lobby', players }), true);
+    if (!this.untold) return;
+    this.untold = false;
     for (const cb of this.changeCbs) cb();
+  }
+
+  private wait(ms: number): Promise<void> {
+    return (this.deps.wait ?? realWait)(ms);
   }
 
   private fail(message: string): void {
@@ -238,7 +312,31 @@ export async function hostLobby(playerName: string, deps: LobbyDeps): Promise<Lo
   return lobby;
 }
 
+const bare = (code: string): string => code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Takes back the seat this player holds in a running match. The lobby it returns has started already. */
+async function rejoinMatch(saved: SavedMatch, deps: LobbyDeps): Promise<Lobby> {
+  const log = deps.log ?? silent;
+  let transport: Transport | undefined;
+  try {
+    log(`going back to a running match as ${saved.id}`);
+    const room = await deps.rooms.rejoin(saved);
+    transport = room.transport;
+    const lobby = new NetLobby(room.code, room.hostId, transport, deps);
+    await findMatch(transport, room.hostId, { now: deps.now, wait: deps.wait ?? realWait, log }, (found) => lobby.resume(found));
+    return lobby;
+  } catch (err) {
+    log(`rejoin failed: ${err instanceof Error ? err.message : String(err)}`);
+    if (err instanceof RoomGone) forgetMatch(saved.id);
+    transport?.close();
+    throw err;
+  }
+}
+
+/** With the code of a match this player was thrown out of, it goes back to it. */
 export async function joinLobby(typed: string, playerName: string, deps: LobbyDeps): Promise<Lobby> {
+  const saved = savedMatch();
+  if (saved && bare(saved.code) === bare(typed)) return rejoinMatch(saved, deps);
   const { code, hostId, transport } = await deps.rooms.join(typed);
   const lobby = new NetLobby(code, hostId, transport, deps);
   const welcome = new Promise<void>((resolve, reject) => {
