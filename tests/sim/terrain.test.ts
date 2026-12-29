@@ -25,13 +25,15 @@ test('the ring tunnel is hollow and the rest of the ring is solid', () => {
   expect(STATION.ringRadius).toBe(1400);
 });
 
-test('the map is a mirror image across z = 0', () => {
+test('the map is a mirror image across z = 0, but for the two carriers', () => {
   let s = 7;
   const r = (): number => ((s = (s * 48271) % 2147483647) / 2147483647) * 2 - 1;
   for (let i = 0; i < 20000; i++) {
     const x = r() * 5000;
     const y = r() * 5000;
     const z = r() * 5000;
+    // Each fleet has its own hull shape; keep REACH clear of both.
+    if (Math.abs(x) < 540 && Math.abs(y) < 300 && Math.abs(Math.abs(z) - 2100) < 320) continue;
     expect(Math.abs(worldDistance(x, y, z) - worldDistance(x, y, -z))).toBeLessThan(1e-6);
   }
 });
