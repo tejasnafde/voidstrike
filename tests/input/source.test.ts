@@ -224,6 +224,70 @@ describe('keyboard and mouse', () => {
     expect(r.menu().right).toBe(false);
   });
 
+  describe.each([
+    ['guns', 'KeyF', 0, 'firePrimary'],
+    ['missile', 'KeyG', 2, 'fireSecondary'],
+  ] as const)('%s on a key', (_name, code, button, field) => {
+    const other = field === 'firePrimary' ? 'fireSecondary' : 'firePrimary';
+    const settle = () => {
+      for (let i = 0; i < 5; i++) r.poll();
+      return r.poll();
+    };
+
+    test('fires while held, without the mouse, and stops on release', () => {
+      r.poll();
+      r.key(code);
+      for (let i = 0; i < 30; i++) expect(r.poll()).toMatchObject({ [field]: true, [other]: false });
+      expect(r.input.pointerLocked).toBe(false);
+      r.key(code, 'keyup');
+      expect(settle()[field]).toBe(false);
+    });
+
+    test('a tap between two polls still fires, once', () => {
+      r.poll();
+      r.key(code);
+      r.key(code, 'keyup');
+      expect(r.poll()[field]).toBe(true);
+      expect(settle()[field]).toBe(false);
+    });
+
+    test('letting go of the mouse button or the key leaves the other one firing', async () => {
+      r.poll();
+      r.send(r.target, 'mousedown', { button });
+      await Promise.resolve();
+      r.send(r.target, 'mousedown', { button });
+      r.key(code);
+      expect(r.poll()[field]).toBe(true);
+      r.send(r.window, 'mouseup', { button });
+      expect(settle()[field]).toBe(true);
+      r.send(r.target, 'mousedown', { button });
+      r.key(code, 'keyup');
+      expect(settle()[field]).toBe(true);
+      r.send(r.window, 'mouseup', { button });
+      expect(settle()[field]).toBe(false);
+    });
+
+    test('typed in a text field it does not fire', () => {
+      r.poll();
+      const e = Object.assign(new Event('keydown', { cancelable: true }), { code, repeat: false });
+      Object.defineProperty(e, 'target', { value: { tagName: 'INPUT', type: 'text' } });
+      r.window.dispatchEvent(e);
+      expect(r.poll()[field]).toBe(false);
+      expect(e.defaultPrevented).toBe(false);
+    });
+
+    // The room code and call sign screens read keys from the window, with no text field.
+    test('typed on a menu screen it does not fire, then or when the menu closes', () => {
+      r.input.setMenuOpen(true);
+      r.key(code);
+      expect(r.poll()[field]).toBe(false);
+      r.key(code, 'keyup');
+      r.key(code);
+      r.input.setMenuOpen(false);
+      expect(r.poll()[field]).toBe(false);
+    });
+  });
+
   test('losing focus lets go of every key', () => {
     r.poll();
     r.key('ShiftLeft');

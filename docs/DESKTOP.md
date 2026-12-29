@@ -96,9 +96,9 @@ inside the Linux tar.gz). In short:
 
 | Action | Keyboard and mouse | Xbox (PlayStation) |
 |---|---|---|
-| Steer | Mouse | Right stick |
+| Steer | Mouse or arrow keys | Right stick |
 | Throttle, roll | W / S, A / D | Left stick |
-| Guns, missile | Left click, right click | RT, LT (R2, L2) |
+| Guns, missile | Left click or F, right click or G | RT, LT (R2, L2) |
 | Next target | T | X (Square) |
 | Boost, brake | Shift, Space | A, B (Cross, Circle) |
 | Evade | Q / E | LB / RB (L1 / R1) |

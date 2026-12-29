@@ -751,8 +751,11 @@ export class Menus {
       refresh: () => setText(entry, this.name),
       type: (e) => {
         if (e.key === 'Backspace') put(this.name.slice(0, -1));
-        else if (/^[\w .'-]$/.test(e.key)) put(this.name + e.key);
-        else return false;
+        else if (/^[\w .'-]$/.test(e.key)) {
+          put(this.name + e.key);
+          // On the grid, Enter would add a letter to the typed name.
+          if (this.name.trim()) this.focus(1);
+        } else return false;
         return true;
       },
     });

@@ -4,7 +4,7 @@ import { h, svg } from './dom';
 type Labels = Record<BindingAction, string>;
 
 const KEYBOARD: Labels = {
-  steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click', fireSecondary: 'Right click', boost: 'Shift',
+  steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click / F', fireSecondary: 'Right click / G', boost: 'Shift',
   brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', cycleTarget: 'T', pause: 'Esc', scoreboard: 'Tab', menuAccept: 'Enter', menuBack: 'Esc',
 };
 
