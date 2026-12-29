@@ -2,11 +2,16 @@ name: Desktop packages
 
 on:
   workflow_dispatch:
+    inputs:
+      mac_run:
+        description: Only check the Intel Mac app, from the package of this earlier run ID (for when GitHub has no Apple silicon Mac free)
+        default: ''
   push:
     tags: ['v*']
 
 permissions:
   contents: read
+  actions: read
 
 env:
   # For the checks on machines with no GPU at all, never in the packages. The first frames of a
@@ -15,6 +20,7 @@ env:
 
 jobs:
   package:
+    if: ${{ !inputs.mac_run }}
     strategy:
       fail-fast: false
       matrix:
@@ -101,6 +107,8 @@ jobs:
         with:
           name: voidstrike-macos
           path: release
+          run-id: ${{ inputs.mac_run || github.run_id }}
+          github-token: ${{ inputs.mac_run && github.token }}
       - name: Start the macOS Intel package
         run: |
           ditto -xk release/*-mac-x64.zip try
