@@ -1,4 +1,5 @@
 import { TICK_DT } from '../shared/constants';
+import { acos, atan2, cos, exp, sin } from '../shared/dmath';
 import { ASTEROIDS, CAPITALS, MOON, MOON_FRAME, STATION, canyonCrossV, canyonLongU, moonHeight } from '../shared/map';
 import { LASER, SHIP_STATS } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
@@ -129,7 +130,7 @@ function buildRoutes(): Vec3[][] {
   // In at one torn end of the hollow arc and out at the other.
   const tunnel = line(16, (i) => {
     const a = ((104 + i * 6.1) * Math.PI) / 180;
-    return [Math.cos(a) * STATION.ringRadius, Math.sin(a) * STATION.ringRadius, 0];
+    return [cos(a) * STATION.ringRadius, sin(a) * STATION.ringRadius, 0];
   });
   const hub = line(7, (i): Vec3 => [0, 0, -480 + i * 160]);
   return [long, crossNear, crossFar, tunnel, hub];
@@ -140,7 +141,7 @@ const COVER: readonly { pos: Vec3; r: number }[] = [
   ...ASTEROIDS.filter((a) => a.radius > 60).map((a) => ({ pos: a.pos, r: a.radius })),
   ...[30, 60, 90, 215, 240, 260, 300, 330].map((deg) => {
     const a = (deg * Math.PI) / 180;
-    return { pos: [Math.cos(a) * STATION.ringRadius, Math.sin(a) * STATION.ringRadius, 0] as Vec3, r: 85 };
+    return { pos: [cos(a) * STATION.ringRadius, sin(a) * STATION.ringRadius, 0] as Vec3, r: 85 };
   }),
   { pos: [0, 0, 0], r: 250 },
 ];
@@ -393,21 +394,21 @@ function steer(ship: ShipState, want: Vec3, cmd: InputCmd): number {
   unrotate(ship.rot, want, local);
   const av = ship.angVel ?? ZERO_VEC;
   const flat = Math.sqrt(local[0] * local[0] + local[1] * local[1]);
-  const off = Math.atan2(flat, -local[2]);
+  const off = atan2(flat, -local[2]);
   if (off > 0.45) {
     const nx = flat > 1e-3 ? local[0] / flat : 0;
     const ny = flat > 1e-3 ? local[1] / flat : 1;
     cmd.pitch = clamp(ny * 1.4, -1, 1);
     cmd.yaw = clamp(nx * 1.2, -1, 1);
-    cmd.roll = clamp(Math.atan2(nx, ny) * 1.1 + av[2] * 0.12, -1, 1);
+    cmd.roll = clamp(atan2(nx, ny) * 1.1 + av[2] * 0.12, -1, 1);
     return off;
   }
-  cmd.pitch = clamp(Math.atan2(local[1], -local[2]) * 5.5 - av[0] * 0.3, -1, 1);
-  cmd.yaw = clamp(Math.atan2(local[0], -local[2]) * 5.5 + av[1] * 0.3, -1, 1);
+  cmd.pitch = clamp(atan2(local[1], -local[2]) * 5.5 - av[0] * 0.3, -1, 1);
+  cmd.yaw = clamp(atan2(local[0], -local[2]) * 5.5 + av[1] * 0.3, -1, 1);
   // Bank with the turn, else drift back to level.
   const upX = 2 * (ship.rot[0] * ship.rot[1] + ship.rot[3] * ship.rot[2]);
   const upY = 1 - 2 * (ship.rot[0] * ship.rot[0] + ship.rot[2] * ship.rot[2]);
-  cmd.roll = clamp(Math.atan2(upX, upY) * 0.5 + cmd.yaw * 0.5 + av[2] * 0.1, -0.7, 0.7);
+  cmd.roll = clamp(atan2(upX, upY) * 0.5 + cmd.yaw * 0.5 + av[2] * 0.1, -0.7, 0.7);
   return off;
 }
 
@@ -448,13 +449,13 @@ function probeTerrain(ship: ShipState, b: BotBrain, want: Vec3, reach: number): 
   const best: Vec3 = [0, 0, 0];
   for (let rIdx = 0; rIdx < PROBE_RINGS.length; rIdx++) {
     const ring = PROBE_RINGS[rIdx]!;
-    const c = Math.cos(ring);
-    const s = Math.sin(ring);
+    const c = cos(ring);
+    const s = sin(ring);
     let open = false;
     for (let i = 0; i < 8; i++) {
       const p = (i * Math.PI) / 4;
-      const u = Math.cos(p) * s;
-      const v = Math.sin(p) * s;
+      const u = cos(p) * s;
+      const v = sin(p) * s;
       probeDir[0] = want[0] * c + ax * u + bx * v;
       probeDir[1] = want[1] * c + ay * u + by * v;
       probeDir[2] = want[2] * c + az * u + bz * v;
@@ -673,7 +674,7 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
 function drift(ctx: Ctx, b: BotBrain): void {
   b.errLeft -= DT;
   if (b.errLeft <= 0) {
-    const size = lerp(0.06, 0.009, ctx.skill) * (1 + 1.4 * Math.exp(-b.settled * 0.9));
+    const size = lerp(0.06, 0.009, ctx.skill) * (1 + 1.4 * exp(-b.settled * 0.9));
     b.errGoal[0] = (rand(ctx.state) + rand(ctx.state) - 1) * 1.6 * size;
     b.errGoal[1] = (rand(ctx.state) + rand(ctx.state) - 1) * 1.6 * size;
     b.errLeft = 0.25 + 0.35 * rand(ctx.state);
@@ -778,7 +779,7 @@ function shoot(ctx: Ctx, ship: ShipState, b: BotBrain, cmd: InputCmd, tp: Vec3, 
   leadPoint(ship.pos, tp, b.seenVel, LASER.speed, lead);
   for (let i = 0; i < 3; i++) lead[i]! -= ship.pos[i]!;
   normalize(lead);
-  const off = Math.acos(clamp(dot(lead, nose), -1, 1));
+  const off = acos(clamp(dot(lead, nose), -1, 1));
 
   b.trigger -= DT;
   // The counter runs down through a burst (above 0) and then a rest (below 0).
