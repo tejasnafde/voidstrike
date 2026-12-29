@@ -16,6 +16,20 @@ when it is done. Work in progress lives in branches, not here.
 - Replace the default Electron icon.
 - Arrow-key steering as a fallback for players with no mouse.
 
+## Planned: self-updating
+
+A shared updater for Electron is being built in the Higher Phase project. Wait for it;
+do not build a second one. Keep Voidstrike ready for it:
+
+- The shell serves the game from one folder (`dist` in `electron/main.mjs`, behind
+  `app://game/`). Keep it that way, so the folder can later point at a downloaded
+  bundle outside the package. Nothing in the game may assume it lives inside the package.
+- One version number that the game and the shell both read. Today `package.json` and
+  `electron/package.json` each say 0.1.0 and `dist/build-info.json` holds the commit.
+  Put the version in `build-info.json` when the updater arrives.
+- The sim gives different results on arm64 and x64 (see `tests/sim/match.test.ts`). An
+  update must not mix game bundles of different versions in one match: PROTOCOL covers this.
+
 ## Known issues
 
 - Carrier hull edges are sharp and the plating repeats.
