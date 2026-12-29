@@ -176,7 +176,8 @@ describe('host migration', () => {
     w.kill(host, how);
 
     let sawNotice = false;
-    await w.run(6, () => {
+    // A silent host still looks signed in, so everyone first tries for 5 s to get back to it.
+    await w.run('silent' in how ? 12 : 6, () => {
       if (b.session.notice?.text === 'Host left, resuming') sawNotice = true;
     });
     expect(sawNotice).toBe(true);
@@ -240,6 +241,7 @@ describe('host migration', () => {
     await w.run(2);
     const ship = c.session.localShipId!;
     // The old host gives c's ship to a bot, then dies while c is still trying to get back in.
+    w.net.pause(c.id, host.id, Infinity);
     w.net.cut(c.id, host.id);
     await w.run(1);
     w.kill(host);
@@ -252,12 +254,105 @@ describe('host migration', () => {
     await w.start(3);
     const [host, a, b, c] = w.players as [Player, Player, Player, Player];
     await w.run(2);
-    // Only the link between c and the host dies.
+    // Only the link between c and the host dies, for good.
+    w.net.pause(c.id, host.id, Infinity);
     w.net.cut(c.id, host.id);
-    await w.run(16);
+    await w.run(20);
     expect(c.session.notice).toEqual({ text: 'Connection lost', fatal: true });
     expect([host, a, b].map((p) => p.session.role)).toEqual(['host', 'client', 'client']);
     expect(host.frame.state.ships.filter((s) => s.pilotId !== null)).toHaveLength(3);
+  });
+
+  /** Both still fly in one match, each in the ship it started with. */
+  const together = async (w: World, host: Player, others: Player[]): Promise<void> => {
+    expect(host.session.role).toBe('host');
+    const ids = new Set([host, ...others].map((p) => p.session.localShipId));
+    expect(ids.size).toBe(others.length + 1);
+    for (const p of [host, ...others]) {
+      expect(p.session.notice).toBeNull();
+      for (const q of [host, ...others]) expect(p.frame.state.ships[q.session.localShipId!]!.pilotId).toBe(q.id);
+    }
+    for (const p of others) expect(p.session.role).toBe('client');
+    const from = others.map((p) => p.frame.state.tick);
+    await w.run(1);
+    others.forEach((p, n) => {
+      expect(p.frame.state.tick - from[n]!).toBeGreaterThan(50);
+      expect(Math.abs(p.frame.state.tick - host.frame.state.tick)).toBeLessThan(30);
+    });
+    // Nobody built a sim to take over with.
+    expect(w.sims).toHaveLength(others.length + 1);
+  };
+
+  test.each([1, 4, 6])('two players: a link that breaks for %i s leaves both in one match', async (sec) => {
+    const w = new World({ latency: 40, jitter: 20 });
+    await w.start(1);
+    const [host, a] = w.players as [Player, Player];
+    await w.run(2);
+    w.net.pause(host.id, a.id, sec * 1000);
+    const notices = new Set<string>();
+    await w.run(sec + 3, () => a.session.notice && notices.add(a.session.notice.text));
+    expect([...notices]).toEqual(sec > 3 ? ['Connection interrupted, reconnecting'] : []);
+    await together(w, host, [a]);
+  });
+
+  test('two players: a link that closes on both ends is opened again', async () => {
+    const w = new World({ latency: 40 });
+    await w.start(1);
+    const [host, a] = w.players as [Player, Player];
+    await w.run(2);
+    w.net.cut(host.id, a.id);
+    await w.run(3);
+    await together(w, host, [a]);
+  });
+
+  test('two players: a link that stays broken ends in a clear message, not in a match against bots', async () => {
+    const w = new World({ latency: 40 });
+    await w.start(1);
+    const [host, a] = w.players as [Player, Player];
+    await w.run(2);
+    w.net.pause(host.id, a.id, Infinity);
+    await w.run(10);
+    expect(a.session.notice).toEqual({ text: 'Connection lost', fatal: true });
+    expect(host.session.role).toBe('host');
+  });
+
+  test.each([0, 1500])('two players: when the host really leaves, the guest takes over (room told %i ms later)', async (signalLag) => {
+    const w = new World({ latency: 40 });
+    await w.start(1);
+    const [host, a] = w.players as [Player, Player];
+    await w.run(3);
+    const { tick } = host.frame.state;
+    w.kill(host, { signalLag });
+    await w.run(3);
+    expect(a.session.role).toBe('host');
+    expect(a.session.notice).toBeNull();
+    expect(a.frame.state.tick).toBeGreaterThan(tick + 30);
+    expect(a.frame.state.ships.filter((s) => s.pilotId !== null)).toHaveLength(1);
+  });
+
+  test('two guests who cannot reach each other do not end up in two matches', async () => {
+    const w = new World({ latency: 40 });
+    await w.start(2);
+    const [host, a, b] = w.players as [Player, Player, Player];
+    await w.run(2);
+    w.net.pause(a.id, b.id, Infinity);
+    w.kill(host);
+    await w.run(20);
+    expect(a.session.role).toBe('host');
+    expect(a.session.notice).toBeNull();
+    expect(b.session.notice).toEqual({ text: 'Connection lost', fatal: true });
+  });
+
+  test('on the end screen a lost host changes nothing', async () => {
+    const w = new World({ latency: 40 });
+    await w.start(1, 2);
+    const [host, a] = w.players as [Player, Player];
+    await w.run(4);
+    expect(a.frame.state.phase).toBe('ended');
+    w.kill(host, { silent: true });
+    await w.run(5);
+    expect(a.session.notice).toBeNull();
+    expect(a.frame.state.phase).toBe('ended');
   });
 });
 

@@ -20,11 +20,14 @@ const HOST_GONE_MS = 1000;
 const GATHER_MS = 6000;
 /** How long to try one peer as the new host before trying the next. */
 const CANDIDATE_MS = 12000;
+/** A host that is still signed in to the room gets this long to take us back before anyone else is asked. */
+const HOST_RETRY_MS = 5000;
 const REJOIN_EVERY_MS = 500;
 /** A window that draws no frames this long runs its match from network traffic instead. */
 const HIDDEN_AFTER_MS = 100;
 
 const RESUMING = { text: 'Host left, resuming', fatal: false } as const;
+const RECONNECTING = { text: 'Connection interrupted, reconnecting', fatal: false } as const;
 const LOST = { text: 'Connection lost', fatal: true } as const;
 
 const noNetwork = (): void => {};
@@ -57,10 +60,24 @@ export function createOfflineSession(config: MatchConfig, deps: Pick<SessionDeps
 type Stage =
   | { name: 'client'; core: ClientCore; hostId: string }
   /** resumeAt is set while a new host waits for the others: the match stands still. */
-  | { name: 'host'; core: HostCore; gather: { until: number; missing: Set<string>; oldHost: string; met: boolean } | null }
-  /** Asking `candidate` to take us in. */
-  | { name: 'moving'; core: ClientCore; oldHost: string; candidate: string; until: number; nextTry: number; hostAlive: boolean }
+  | { name: 'host'; core: HostCore; gather: { until: number; missing: Set<string>; before: string[]; met: boolean } | null }
+  | Moving
   | { name: 'lost' };
+
+/** Asking `candidate` to take us in. */
+interface Moving {
+  name: 'moving';
+  core: ClientCore;
+  /** The old host, then every candidate that did not answer. */
+  before: string[];
+  candidate: string;
+  until: number;
+  nextTry: number;
+  dialing: boolean;
+  hostAlive: boolean;
+}
+
+const asksOldHost = (stage: Moving): boolean => stage.candidate === stage.before[0];
 
 /** One online match on this machine, as host or client, through any number of host changes. */
 export class MatchSession implements GameSession, TransportListener {
@@ -126,7 +143,8 @@ export class MatchSession implements GameSession, TransportListener {
   }
   get notice(): { text: string; fatal: boolean } | null {
     if (this.stage.name === 'lost') return LOST;
-    return this.stage.name === 'moving' || (this.stage.name === 'host' && this.stage.gather) ? RESUMING : null;
+    if (this.stage.name === 'moving') return asksOldHost(this.stage) ? RECONNECTING : RESUMING;
+    return this.stage.name === 'host' && this.stage.gather ? RESUMING : null;
   }
 
   update(sec: number, input: InputCmd): FrameResult {
@@ -264,11 +282,15 @@ export class MatchSession implements GameSession, TransportListener {
       const silent = now - this.heardHost;
       if (silent > HOST_SILENCE_MS || (silent > HOST_GONE_MS && this.transport.online && !this.transport.inRoom(stage.hostId))) this.hostLost();
     } else if (stage.name === 'moving') {
-      if (now >= stage.until) this.nextCandidate();
-      else if (now >= stage.nextTry && this.transport.linked(stage.candidate)) {
+      const { candidate } = stage;
+      const linked = this.transport.linked(candidate);
+      // A link can close before the signaling server reports that the host left for good.
+      const left = asksOldHost(stage) && !linked && this.transport.online && !this.transport.inRoom(candidate);
+      if (now >= stage.until || left) this.nextCandidate();
+      else if (now >= stage.nextTry && linked) {
         stage.nextTry = now + REJOIN_EVERY_MS;
-        this.transport.send(stage.candidate, control({ t: 'rejoin' }), true);
-      }
+        this.transport.send(candidate, control({ t: 'rejoin' }), true);
+      } else if (now >= stage.nextTry && asksOldHost(stage) && !stage.dialing) this.dial(stage);
     } else if (stage.name === 'host' && stage.gather) {
       const { missing, until } = stage.gather;
       for (const id of missing) if (this.transport.online && !this.transport.inRoom(id)) missing.delete(id);
@@ -279,11 +301,19 @@ export class MatchSession implements GameSession, TransportListener {
   private hostLost(): void {
     const { stage } = this;
     if (stage.name !== 'client') return;
-    this.order = this.order.filter((id) => id !== stage.hostId);
-    this.transport.disconnect(stage.hostId);
-    // On the end screen there is nothing left to share: let it run out locally.
-    if (stage.core.latest.phase === 'ended') this.order = [this.transport.selfId];
-    this.appoint(stage.core, stage.hostId);
+    const { core, hostId } = stage;
+    this.order = this.order.filter((id) => id !== hostId);
+    this.transport.disconnect(hostId);
+    if (core.latest.phase === 'ended') {
+      // On the end screen there is nothing left to share: let it run out locally.
+      this.order = [this.transport.selfId];
+      this.takeOver(core, []);
+    } else if (this.transport.inRoom(hostId)) {
+      // Most likely only the link broke. Taking over now would split the match in two.
+      this.ask(core, hostId, [hostId], HOST_RETRY_MS);
+    } else {
+      this.appoint(core, [hostId]);
+    }
   }
 
   private nextCandidate(): void {
@@ -293,31 +323,47 @@ export class MatchSession implements GameSession, TransportListener {
     if (stage.hostAlive) return this.giveUp();
     this.transport.disconnect(stage.candidate);
     this.order = this.order.filter((id) => id !== stage.candidate);
-    this.appoint(stage.core, stage.oldHost);
+    this.appoint(stage.core, asksOldHost(stage) ? stage.before : [...stage.before, stage.candidate]);
   }
 
   /** The first peer still on the list takes over. Every client has the same list. */
-  private appoint(core: ClientCore, oldHost: string): void {
+  private appoint(core: ClientCore, before: string[]): void {
     const candidate = this.order[0];
-    const now = this.deps.now();
     if (candidate === undefined) return this.giveUp();
-    if (candidate === this.transport.selfId) return this.takeOver(core, oldHost);
-    this.stage = { name: 'moving', core, oldHost, candidate, until: now + CANDIDATE_MS, nextTry: now, hostAlive: false };
-    if (!this.transport.linked(candidate)) {
-      this.transport.connect(candidate).catch(() => {
-        const s = this.stage;
-        if (!this.disposed && s.name === 'moving' && s.candidate === candidate) this.nextCandidate();
-      });
-    }
+    if (candidate === this.transport.selfId) return this.takeOver(core, before);
+    this.ask(core, candidate, before, CANDIDATE_MS);
   }
 
-  private takeOver(core: ClientCore, oldHost: string): void {
+  private ask(core: ClientCore, candidate: string, before: string[], ms: number): void {
+    const now = this.deps.now();
+    const stage: Moving = { name: 'moving', core, before, candidate, until: now + ms, nextTry: now, dialing: false, hostAlive: false };
+    this.stage = stage;
+    if (!this.transport.linked(candidate)) this.dial(stage);
+  }
+
+  private dial(stage: Moving): void {
+    stage.dialing = true;
+    this.transport.connect(stage.candidate).then(
+      () => {
+        stage.dialing = false;
+      },
+      () => {
+        stage.dialing = false;
+        if (this.disposed || this.stage !== stage) return;
+        // The old host gets its full time: a call into a broken network fails early.
+        if (asksOldHost(stage)) stage.nextTry = this.deps.now() + REJOIN_EVERY_MS;
+        else this.nextCandidate();
+      },
+    );
+  }
+
+  private takeOver(core: ClientCore, before: string[]): void {
     const sim = this.deps.createSim(this.config);
     sim.restore({ ...core.latest, bots: this.bots });
     const host = this.newHost(sim, core.latch);
     for (const s of sim.state.ships) if (s.pilotId !== null && !this.order.includes(s.pilotId)) host.removePlayer(s.pilotId);
     const missing = new Set(this.order.filter((id) => id !== this.transport.selfId));
-    this.stage = { name: 'host', core: host, gather: { until: this.deps.now() + GATHER_MS, missing, oldHost, met: false } };
+    this.stage = { name: 'host', core: host, gather: { until: this.deps.now() + GATHER_MS, missing, before, met: false } };
     for (const id of this.early) this.onRejoin(id);
     this.early.clear();
     this.watch();
@@ -348,10 +394,10 @@ export class MatchSession implements GameSession, TransportListener {
   private resume(): void {
     const { stage } = this;
     if (stage.name !== 'host' || !stage.gather) return;
-    const { oldHost, met, missing } = stage.gather;
-    // Nobody came although they should have, and the old host is still signed in
-    // or we are cut off ourselves: it is our connection that broke, not theirs.
-    if (!met && (!this.transport.online || this.transport.inRoom(oldHost)) && missing.size > 0) return this.giveUp();
+    const { before, met } = stage.gather;
+    // Nobody came, and we are cut off ourselves or someone who should host instead
+    // of us is still signed in: the match goes on there, not here with bots only.
+    if (!met && before.length > 0 && (!this.transport.online || before.some((id) => this.transport.inRoom(id)))) return this.giveUp();
     this.order = this.order.filter((id) => id === this.transport.selfId || this.transport.linked(id));
     for (const { pilotId } of this.config.players) if (!this.order.includes(pilotId)) stage.core.removePlayer(pilotId);
     stage.gather = null;

@@ -85,7 +85,7 @@ export class World {
     for (let n = Math.round((sec * 1000) / FRAME_MS); n > 0; n--) {
       await this.net.advance(FRAME_MS);
       for (const p of this.players) {
-        if (p.asleep) continue;
+        if (p.asleep || this.net.frozen(p.id)) continue;
         p.frame = p.session.update(FRAME_MS / 1000, p.steer(this.net.now / 1000));
         p.events.push(...p.frame.events);
       }
@@ -93,7 +93,7 @@ export class World {
     }
   }
 
-  kill(p: Player, how?: { silent?: boolean }): void {
+  kill(p: Player, how?: { silent?: boolean; signalLag?: number }): void {
     p.asleep = true;
     this.net.kill(p.id, how);
   }
