@@ -49,8 +49,8 @@ async function waitLog(re, ms) {
     if (line || Date.now() > until || child.exitCode !== null) return line ?? null;
   }
 }
-// Software drawing is slow, and Chromium says so. Slow is not broken.
-const SLOW = /GPU stall due to ReadPixels|the bay is late|reason=hangar-still-building/;
+// What drawing without a GPU brings with it: one frame a second, and no compiling in parallel.
+const SLOW = /GPU stall due to ReadPixels|the bay is late|reason=hangar-still-building|KHR_parallel_shader_compile extension not supported/;
 const WRONG = /page (warning|error):|process gone|missing file|context lost|(compile|link) error|menu first frame fail/;
 
 let app = null;
@@ -138,7 +138,12 @@ try {
     report('menu music reaches the output', sound?.peak > 0.01, `peak ${sound?.peak}`);
   }
 
-  await page.waitForFunction(() => performance.getEntriesByName('match ready')[0], null, { timeout: ci ? 240_000 : 90_000 });
+  // The game reads its own picture back and names the first stage that is black or broken.
+  // It builds the match behind the menu, a step a frame: at one frame a second that takes
+  // too long, so --ci looks at the first of the two reports. Launch then builds the rest at once.
+  const looked = await waitLog(ci ? /menu check, / : /menu check, with the ship: /, patience);
+  report('menu picture is sound', !!looked?.includes('every stage is fine'), looked ?? 'never looked at');
+  if (!ci) await page.waitForFunction(() => performance.getEntriesByName('match ready')[0], null, { timeout: 90_000 });
   const heading = () =>
     page.evaluate(() =>
       [...document.querySelectorAll('#ui h1, #ui [role=heading]')]
@@ -147,7 +152,7 @@ try {
         .join('|'),
     );
   // Held for longer than a frame, or the game, which looks once a frame, would miss it.
-  const press = (key) => page.keyboard.press(key, { delay: ci ? 1500 : 90 });
+  const press = (key) => page.keyboard.press(key, { delay: ci ? 2500 : 90 });
   // Through Electron's own input path: Playwright's keys go past the shell's key hook.
   const pressReal = (keyCode, modifiers = []) =>
     app.evaluate(({ BrowserWindow }, key) => {
@@ -163,15 +168,11 @@ try {
   const glb = MODELS.map((m) => [m, [...served].find(([url]) => url.endsWith(`/models/${m}.glb`))?.[1]]);
   report('all 8 model files served', glb.every(([, status]) => status === 200), glb.map(([m, s]) => `${m} ${s}`).join(', '));
 
-  // The game reads its own picture back and names the first stage that is black or broken.
-  const looked = await waitLog(/menu check, with the ship: /, patience);
-  report('menu picture is sound', !!looked?.includes('every stage is fine'), looked ?? 'never looked at');
-
   if (!opt['menu-only']) {
     await press('Enter');
-    await wait(900);
+    await wait(ci ? 3000 : 900);
     report('solo screen opens', (await heading()).includes('Fly solo'), await heading());
-    const launch = await page.evaluate(() => {
+    const launch = await page.evaluate((fromWarmup) => {
       const r = window.__vs.renderer;
       const draw = r.renderMatch;
       window.__seen = { frames: 0, worst: 0 };
@@ -179,7 +180,7 @@ try {
       r.renderMatch = (frame, id, dt) => {
         const s = window.__seen;
         const now = performance.now();
-        if (frame.state.phase === 'battle') s.first ??= { at: now, left: frame.state.timeLeft };
+        if (fromWarmup || frame.state.phase === 'battle') s.first ??= { at: now, left: frame.state.timeLeft, tick: frame.state.tick };
         if (last) s.worst = Math.max(s.worst, now - last);
         last = now;
         s.frames++;
@@ -190,11 +191,11 @@ try {
       const item = [...document.querySelectorAll('#ui *')].filter((e) => e.children.length === 0 && e.textContent.trim() === 'Launch' && e.checkVisibility({ visibilityProperty: true }))[0];
       const b = item?.getBoundingClientRect();
       return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    });
+    }, ci);
     await page.mouse.click(launch.x, launch.y);
     await wait(8000);
     await picture('match-early.png');
-    if (ci) await page.waitForFunction(() => window.__seen.frames >= 30 && window.__seen.state?.phase === 'battle' && window.__seen.now - window.__seen.first.at > 5000, null, { timeout: 120_000 });
+    if (ci) await page.waitForFunction(() => window.__seen.state?.tick - window.__seen.first?.tick >= 180, null, { timeout: patience });
     else await wait(30_000);
     await picture('match.png');
     const match = await page.evaluate(() => {
@@ -209,6 +210,7 @@ try {
         worst: Math.round(s.worst),
         seconds: (s.now - s.first.at) / 1000,
         keys: Object.keys(s.state),
+        ticks: s.state.tick - s.first.tick,
         simTime: Math.round(s.first.left - s.state.timeLeft),
         phase: s.state.phase,
         ships: s.state.ships.length,
@@ -216,7 +218,10 @@ try {
       };
     });
     const fps = match.frames / match.seconds;
-    report(`bots match ran ${ci ? 5 : 30} s`, match.seconds >= (ci ? 5 : 30) && match.ships === 10, `${match.seconds.toFixed(1)} s, ${match.ships} ships, phase ${match.phase}, match clock moved ${match.simTime} s, ${fps.toFixed(0)} fps, worst frame ${match.worst} ms, ${match.gpu}`);
+    const ran = `${match.seconds.toFixed(1)} s, ${match.ticks} sim ticks, ${match.ships} ships, phase ${match.phase}, match clock moved ${match.simTime} s, ${fps.toFixed(1)} fps, worst frame ${match.worst} ms, ${match.gpu}`;
+    // Without a GPU the game time that passed counts, 60 ticks a second, not the time on the wall.
+    if (ci) report('bots match ran 3 s of game time', match.ticks >= 180 && match.ships === 10, ran);
+    else report('bots match ran 30 s', match.seconds >= 30 && match.ships === 10, ran);
     // The code-built stand-ins carry no such names: only the .glb builders set them.
     const real = Object.keys(match.names);
     report('real models in the scene', real.some((n) => /interceptor|fighter|bomber/.test(n)) && real.filter((n) => n.endsWith('capital')).length === 2, JSON.stringify(match.names));
