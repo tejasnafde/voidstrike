@@ -27,22 +27,16 @@ do not build a second one. Keep Voidstrike ready for it:
 - One version number that the game and the shell both read. Today `package.json` and
   `electron/package.json` each say 0.1.0 and `dist/build-info.json` holds the commit.
   Put the version in `build-info.json` when the updater arrives.
-- The sim gives different results on arm64 and x64 (see `tests/sim/match.test.ts`). An
-  update must not mix game bundles of different versions in one match: PROTOCOL covers this.
+- The sim uses its own maths (`src/shared/dmath.ts`) so a match is identical on every
+  machine and engine version; the gate checks one baseline on Linux x64, Linux arm64 and
+  Windows. Measured 2026-12-29 with `dev/mathprobe.mjs`: the engine's `Math.sin`, `cos`,
+  `atan2`, `acos`, `asin` and `exp` differ between Node 24 on x64 and arm64, and between
+  Node 24 and Electron 45, so players on different shell versions would otherwise drift.
+  An update must still not mix game bundles of different versions in one match: PROTOCOL
+  covers this.
 
 ## Known issues
 
-- The sim is repeatable on one kind of machine but not across them: the same seed gives a
-  different match on macOS arm64, Linux x64 and Linux arm64 (found 2026-12-29).
-  Cause, measured with `dev/mathprobe.mjs` (workflow "Math probe") on Node 24:
-  `Math.sin`, `cos`, `acos`, `asin` and `exp` give one set of results on x64 (Linux and
-  Windows agree) and another on arm64 (macOS and Linux agree); `Math.atan2` gives a third
-  result on Linux arm64. Plain arithmetic, `sqrt` and `hypot` are identical everywhere.
-  Not measured: Electron's own engine, which is what the game ships with.
-  The host decides the match, so play still works; a client on the other chip type predicts
-  slightly wrong and gets corrected. Root fix: the sim's own sin, cos, atan2, acos, asin
-  and exp, built only from + - * / and sqrt, then record the baseline again and check that
-  all machines give the same hash.
 - Carrier hull edges are sharp and the plating repeats.
 - Equipment bays look like a maze close up, and pilots are simple shapes.
 - Carrier collision boxes are squarer than the tapered wings, so a ship can hit
