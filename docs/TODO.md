@@ -38,8 +38,9 @@ releasing, and a GitHub environment for macOS signing. Keep Voidstrike ready for
 
 - Carrier hull edges are sharp and the plating repeats.
 - Equipment bays look like a maze close up, and pilots are simple shapes.
-- Carrier collision boxes are squarer than the tapered wings, so a ship can hit
-  empty space near a wing tip.
+- The HUD hides a target marker behind a carrier using the old simple boxes, while the sim's
+  collision and line of sight now follow the hull (`src/shared/carrierHull.ts`). Make the HUD
+  use the same shape. Ships still pass through generators, turrets and engine nozzles.
 - The camera can clip through the wall inside the station tunnel.
 - HUD labels are thin at small sizes.
 - Painted edges on ships are slightly jagged close up since texture compression.
