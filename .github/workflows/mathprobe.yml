@@ -1,0 +1,24 @@
+name: Math probe
+
+# Run by hand. Prints a fingerprint of each Math function the sim uses on each kind of
+# machine, to show which ones differ between them. See docs/TODO.md, Known issues.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node dev/mathprobe.mjs
