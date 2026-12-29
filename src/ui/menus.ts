@@ -810,23 +810,19 @@ export class Menus {
       this.host.quitMatch(true);
       this.startOffline({ ...c, seed: (Math.random() * 0xffffffff) >>> 0 });
     }, undefined, () => !!this.lobby || !this.lastSetup);
-    const room = action('Back to lobby', () => {
-      this.host.quitMatch(true);
-      this.open('lobby');
-    }, undefined, () => !this.lobby);
+    // No way back to the lobby after an online match: its connection ends with the match.
     const leave = action('Leave', () => this.host.quitMatch());
     const el = h(
       'main.screen', null,
       word, why,
-      h('div.list', { style: 'top:45rem' }, again.el, room.el, leave.el), this.endBoard.el,
+      h('div.list', { style: 'top:45rem' }, again.el, leave.el), this.endBoard.el,
     );
-    return this.screen(75, el, [again, room, leave], {
+    return this.screen(75, el, [again, leave], {
       hints: [HINT_PICK],
       refresh: () => {
         setText(word, this.result.word);
         setText(why, this.result.why);
         again.el.style.display = again.off!() ? 'none' : '';
-        room.el.style.display = room.off!() ? 'none' : '';
       },
     });
   }
