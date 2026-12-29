@@ -525,6 +525,8 @@ const BEHIND_PROJ = { x: 0, y: 0, behind: true };
 let session: GameSession | null = null;
 // The last frame of the running match, redrawn while an offline match is paused.
 let held: FrameResult | null = null;
+let missileHeld = false;
+let missileLogs = 0;
 const pausedFrame: FrameResult = { state: BOOT_STATE.state, events: EMPTY_EVENTS };
 
 const ui = createUI(uiRoot, {
@@ -627,8 +629,20 @@ function frame(now: number): void {
       audio.update(pausedFrame, session.localShipId, dt);
       if (!hidden) ui.update(pausedFrame, session, dt);
     } else {
-      const result = session.update(dt, input.poll(dt));
+      const cmd = input.poll(dt);
+      const before = held?.state.ships[session.localShipId ?? -1]?.missiles;
+      const result = session.update(dt, cmd);
       held = result;
+      // Why a missile press did or did not launch, for reading the log after a test flight.
+      if (cmd.fireSecondary && !missileHeld && missileLogs++ < 60) {
+        const me = result.state.ships[session.localShipId ?? -1];
+        if (me) {
+          const fired = before !== undefined && me.missiles < before;
+          const why = fired ? 'launched' : me.missiles <= 0 ? 'refused: none left' : me.lockTargetId < 0 ? 'refused: no target' : me.lockProgress < 1 ? 'refused: lock not complete' : 'refused: reloading';
+          console.info(`[vs] missile press ${why}; left trigger ${input.pad.lt.toFixed(2)}, missiles ${me.missiles}, target ${me.lockTargetId}, lock ${me.lockProgress.toFixed(2)}, reload ${(me.missileCooldown ?? 0).toFixed(2)}`);
+        }
+      }
+      missileHeld = cmd.fireSecondary;
       if (!hidden) renderer?.renderMatch(result, session.localShipId, dt);
       audio.update(result, session.localShipId, dt);
       const shake = rumbleFor(result, session.localShipId);
