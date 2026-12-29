@@ -68,27 +68,59 @@ export function padName(id: string): string {
   ];
 }
 
-interface RawLayout {
-  /** Axis indexes: left x, left y, right x, right y. */
-  sticks: readonly [number, number, number, number];
-  /** Trigger axes that rest at -1, when the triggers are not buttons. */
-  triggerAxes?: readonly [number, number];
-  /** Button indexes: south east west north lb rb lt rt select start l3 r3; -1 for none. */
-  buttons: readonly number[];
-  /** A d-pad that arrives as one hat axis. */
-  hat?: number;
+export type PadSlot = keyof PadState;
+
+/** One physical control. An axis reads 0 at `rest` and 1 at `full`; a trigger axis rests at -1. */
+export type Source = { readonly button: number } | { readonly axis: number; readonly rest: number; readonly full: number };
+
+/** Which control feeds each part of PadState. A slot that is missing reads as untouched. */
+export type PadMap = Partial<Record<PadSlot, Source>>;
+
+const BUTTON_SLOTS: readonly PadSlot[] = ['south', 'east', 'west', 'north', 'lb', 'rb', 'lt', 'rt', 'select', 'start', 'l3', 'r3', 'up', 'down', 'left', 'right'];
+
+/** sticks: axis indexes of lx ly rx ry. buttons: indexes in BUTTON_SLOTS order, -1 for none. triggerAxes rest at -1. */
+function layout(sticks: readonly [number, number, number, number], buttons: readonly number[], triggerAxes?: readonly [number, number]): PadMap {
+  const map: PadMap = {};
+  (['lx', 'ly', 'rx', 'ry'] as const).forEach((slot, i) => (map[slot] = { axis: sticks[i]!, rest: 0, full: 1 }));
+  buttons.forEach((button, i) => {
+    if (button >= 0) map[BUTTON_SLOTS[i]!] = { button };
+  });
+  if (triggerAxes) {
+    map.lt = { axis: triggerAxes[0], rest: -1, full: 1 };
+    map.rt = { axis: triggerAxes[1], rest: -1, full: 1 };
+  }
+  return map;
 }
 
-const STANDARD: RawLayout = { sticks: [0, 1, 2, 3], buttons: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
+const STANDARD = layout([0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 
-/** Raw HID order for pads the browser does not remap. */
-const RAW: Record<PadFamily, RawLayout> = {
-  playstation: { sticks: [0, 1, 2, 5], buttons: [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11], hat: 9 },
-  xbox: { sticks: [0, 1, 3, 4], triggerAxes: [2, 5], buttons: [0, 1, 2, 3, 4, 5, -1, -1, 6, 7, 9, 10], hat: 9 },
-  switch: { sticks: [0, 1, 2, 3], buttons: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], hat: 9 },
+/** Raw HID order for pads the browser does not remap. Their d-pad is one hat axis. */
+const RAW: Record<PadFamily, PadMap> = {
+  playstation: layout([0, 1, 2, 5], [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+  xbox: layout([0, 1, 3, 4], [0, 1, 2, 3, 4, 5, -1, -1, 6, 7, 9, 10], [2, 5]),
+  switch: layout([0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
   // Most unbranded USB pads copy the PlayStation button order with four plain axes.
-  generic: { sticks: [0, 1, 2, 3], buttons: [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11], hat: 9 },
+  generic: layout([0, 1, 2, 3], [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
 };
+const RAW_HAT = 9;
+
+export const defaultMap = (pad: PadLike): PadMap => (pad.mapping === 'standard' ? STANDARD : RAW[padFamily(pad.id)]);
+/** The axis that is the d-pad, or -1. */
+export const hatAxis = (pad: PadLike): number => (pad.mapping === 'standard' ? -1 : RAW_HAT);
+
+/** -1..1: 0 at rest, 1 at the full end. */
+export function readSource(pad: PadLike, s: Source | undefined): number {
+  if (!s) return 0;
+  if ('button' in s) {
+    const b = pad.buttons[s.button];
+    return b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0;
+  }
+  const v = pad.axes[s.axis];
+  if (v === undefined || !Number.isFinite(v)) return 0;
+  // An axis at exactly 0 has not reported yet: that is a trigger at rest, not half pulled.
+  if (v === 0 && s.rest !== 0) return 0;
+  return clamp((clamp(v, -1, 1) - s.rest) / (s.full - s.rest), -1, 1);
+}
 
 /** A hat axis runs -1 (up) clockwise to 1 (up-left) in eighths; any other value is centred. */
 export function readHat(v: number | undefined): Pick<PadState, 'up' | 'down' | 'left' | 'right'> {
@@ -104,33 +136,16 @@ export function readHat(v: number | undefined): Pick<PadState, 'up' | 'down' | '
   };
 }
 
-export function readPad(pad: PadLike): PadState {
-  const standard = pad.mapping === 'standard';
-  const layout = standard ? STANDARD : RAW[padFamily(pad.id)];
-  const axis = (i: number): number => {
-    const v = pad.axes[i];
-    return v !== undefined && Number.isFinite(v) ? clamp(v, -1, 1) : 0;
-  };
-  const value = (slot: number): number => {
-    const b = pad.buttons[layout.buttons[slot] ?? -1];
-    return b ? Math.max(b.value || 0, b.pressed ? 1 : 0) : 0;
-  };
-  const down = (slot: number): boolean => value(slot) > 0.5;
-  const trigger = (side: 0 | 1): number => {
-    if (!layout.triggerAxes) return value(6 + side);
-    // An axis at exactly 0 has not reported yet: that is a trigger at rest, not half pulled.
-    const raw = axis(layout.triggerAxes[side]);
-    return raw === 0 ? 0 : (raw + 1) / 2;
-  };
-  const dpad = standard
-    ? { up: !!pad.buttons[12]?.pressed, down: !!pad.buttons[13]?.pressed, left: !!pad.buttons[14]?.pressed, right: !!pad.buttons[15]?.pressed }
-    : readHat(layout.hat === undefined ? undefined : pad.axes[layout.hat]);
+export function readPad(pad: PadLike, map: PadMap = defaultMap(pad)): PadState {
+  const at = (slot: PadSlot): number => readSource(pad, map[slot]);
+  const down = (slot: PadSlot): boolean => at(slot) > 0.5;
+  const hat = readHat(pad.axes[hatAxis(pad)]);
   return {
-    lx: axis(layout.sticks[0]), ly: axis(layout.sticks[1]), rx: axis(layout.sticks[2]), ry: axis(layout.sticks[3]),
-    lt: trigger(0), rt: trigger(1),
-    south: down(0), east: down(1), west: down(2), north: down(3), lb: down(4), rb: down(5),
-    select: down(8), start: down(9), l3: down(10), r3: down(11),
-    ...dpad,
+    lx: at('lx'), ly: at('ly'), rx: at('rx'), ry: at('ry'),
+    lt: Math.max(0, at('lt')), rt: Math.max(0, at('rt')),
+    south: down('south'), east: down('east'), west: down('west'), north: down('north'), lb: down('lb'), rb: down('rb'),
+    select: down('select'), start: down('start'), l3: down('l3'), r3: down('r3'),
+    up: hat.up || down('up'), down: hat.down || down('down'), left: hat.left || down('left'), right: hat.right || down('right'),
   };
 }
 
@@ -151,13 +166,13 @@ export function padActive(s: PadState): boolean {
 export interface PadCandidate {
   index: number;
   active: boolean;
-  /** True when the browser reports `mapping === 'standard'`. */
+  /** True when the layout is known: the browser reports `mapping === 'standard'`, or the player bound the pad. */
   standard?: boolean;
 }
 
 /**
- * The most recently used pad. When any connected pad has `mapping === 'standard'`,
- * non-standard pads are excluded completely (active or not) so a raw HID device
+ * The most recently used pad. When the layout of any connected pad is known,
+ * the others are excluded completely (active or not) so a raw HID device
  * reporting one frame ahead of a virtual Xbox remapper can never hijack input.
  * Non-standard pads are candidates only when no standard pad is connected.
  * Never merges input from two pads.

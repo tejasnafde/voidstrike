@@ -284,6 +284,23 @@ export type BindingAction =
   | 'steer' | 'throttle' | 'roll' | 'firePrimary' | 'fireSecondary' | 'boost' | 'brake'
   | 'evadeLeft' | 'evadeRight' | 'cycleTarget' | 'pause' | 'scoreboard' | 'menuAccept' | 'menuBack';
 
+/** What a player can put on another button, stick or trigger of a pad. */
+export type PadControl = 'steerX' | 'steerY' | Exclude<BindingAction, 'steer' | 'menuAccept' | 'menuBack'>;
+
+/** Rebinding of the pad in use. Changes are saved for that pad id. */
+export interface PadBinder {
+  /** What each control is on now. */
+  readonly labels: Readonly<Record<PadControl, string>>;
+  /** True when this pad has saved changes. */
+  readonly custom: boolean;
+  /** The control that waits for a press, and the seconds until it gives up. */
+  readonly waiting: { readonly control: PadControl; readonly left: number } | null;
+  /** Wait for the next button, stick or trigger. pollMenu is silent meanwhile; Esc cancels. */
+  bind(control: PadControl): void;
+  cancel(): void;
+  reset(): void;
+}
+
 /** src/input. */
 export interface InputSource {
   readonly device: InputDevice;
@@ -293,6 +310,8 @@ export interface InputSource {
   readonly padFamily?: PadFamily | null;
   /** Button names for the device in use. The UI falls back to its own table for a missing one. */
   readonly labels?: Readonly<Partial<Record<BindingAction, string>>>;
+  /** null without a connected pad. */
+  readonly binder?: PadBinder | null;
   /** The UI opened or closed a menu over the match: flight input rests while it is open. */
   setMenuOpen?(open: boolean): void;
   /** Flight input for this frame. seq is filled in by the session. */

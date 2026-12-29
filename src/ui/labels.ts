@@ -4,7 +4,7 @@ import { h, svg } from './dom';
 type Labels = Record<BindingAction, string>;
 
 const KEYBOARD: Labels = {
-  steer: 'Mouse', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click', fireSecondary: 'Right click', boost: 'Shift',
+  steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click', fireSecondary: 'Right click', boost: 'Shift',
   brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', cycleTarget: 'T', pause: 'Esc', scoreboard: 'Tab', menuAccept: 'Enter', menuBack: 'Esc',
 };
 
@@ -38,7 +38,7 @@ export function labelFor(input: InputSource, action: BindingAction): string {
 }
 
 /** Changes when any hint would have to be drawn again. */
-export const hintKey = (input: InputSource): string => `${input.device}/${input.padFamily ?? input.gamepadName ?? ''}`;
+export const hintKey = (input: InputSource): string => `${input.device}/${input.padFamily ?? ''}/${input.gamepadName ?? ''}`;
 
 const SHAPES: Record<string, string> = {
   Cross: '<path d="M6.5 6.5 13.5 13.5M13.5 6.5 6.5 13.5"/>',
@@ -53,7 +53,10 @@ const SHAPES: Record<string, string> = {
 /** One button, drawn the way it looks on the device. */
 export function keycap(input: InputSource, action: BindingAction): HTMLElement {
   const text = labelFor(input, action);
-  if (input.device === 'keyboard') return h('span.cap.key', null, text);
+  return input.device === 'keyboard' ? h('span.cap.key', null, text) : padCap(text);
+}
+
+export function padCap(text: string): HTMLElement {
   const shape = SHAPES[text];
   if (shape) return h('span.cap.round', { 'aria-label': text }, svg('0 0 20 20', shape));
   if (/^[ABXY]$/.test(text)) return h('span.cap.round', null, text);
