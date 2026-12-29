@@ -191,6 +191,7 @@ test.each<GameMode>(['fleet', 'dogfight'])('fixed-seed 3600-tick bots match (%s)
   const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
   const eventsHash = await sha256Hex(evParts.join(''));
   // x64 and arm64 round some Math functions differently in the last bit, so each has its own baseline.
-  const want = process.arch === 'arm64' ? BASELINE_HASH[mode] : BASELINE_HASH_X64[mode];
+  const { arch } = (globalThis as unknown as { process: { arch: string } }).process;
+  const want = arch === 'arm64' ? BASELINE_HASH[mode] : BASELINE_HASH_X64[mode];
   expect({ state: stateHash, events: eventsHash }).toEqual(want);
 });
