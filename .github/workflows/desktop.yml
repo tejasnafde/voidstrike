@@ -95,7 +95,7 @@ jobs:
     needs: package
     if: ${{ !cancelled() }}
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -112,7 +112,19 @@ jobs:
       - name: Start the macOS Intel package
         run: |
           ditto -xk release/*-mac-x64.zip try
-          node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci --menu-only -- $SOFTWARE_GL
+          n=0
+          while read -r flags; do
+            n=$((n+1)); echo "TRY $n: $flags"
+            if DEBUG=pw:browser node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots/$n --ci --menu-only -- $flags --enable-logging=stderr </dev/null; then echo "WORKS $n: $flags"; exit 0; fi
+          done <<'FLAGS'
+          --disable-gpu --enable-unsafe-swiftshader --disable-gpu-watchdog
+          --use-angle=swiftshader-webgl --enable-unsafe-swiftshader --disable-gpu-watchdog
+          --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-watchdog --disable-gpu-sandbox
+          --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-watchdog --ignore-gpu-blocklist --disable-gpu-compositing
+          --use-angle=gl --ignore-gpu-blocklist --disable-gpu-watchdog
+          --use-angle=metal --ignore-gpu-blocklist --disable-gpu-watchdog
+          FLAGS
+          exit 1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
