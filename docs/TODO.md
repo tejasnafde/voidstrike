@@ -52,6 +52,7 @@ do not build a second one. Keep Voidstrike ready for it:
 
 ## Never tested
 
-- A real controller, an Intel Mac, Linux, and a match between two machines over a
+- A real controller, a real Intel Mac, Linux on a real GPU (CI only starts the packages, with
+  software drawing), installing with the Windows setup.exe, and a match between two machines over a
   real network.
 - The signaling Worker has never been deployed.

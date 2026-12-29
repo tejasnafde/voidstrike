@@ -83,7 +83,7 @@ setTimeout(() => {
 
 try {
   // Muted at the output only: the page still renders sound, and the shell can still tell.
-  app = await _electron.launch({ executablePath: exe, chromiumSandbox: opt.sandbox, args: ['--check', '--mute-audio', `--user-data-dir=${profile}`, ...flags], timeout: 60_000 });
+  app = await _electron.launch({ executablePath: exe, chromiumSandbox: opt.sandbox, args: ['--check', '--mute-audio', `--user-data-dir=${profile}`, ...flags], timeout: ci ? 180_000 : 60_000 });
   child = app.process();
   const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
   report('packaged app, not dev mode', await app.evaluate(({ app: a }) => a.isPackaged));
@@ -160,7 +160,8 @@ try {
       for (const type of ['keyDown', 'keyUp']) target.sendInputEvent({ type, ...key });
     }, { keyCode, modifiers });
   const wait = (ms) => page.waitForTimeout(ms);
-  const picture = (name) => page.screenshot({ path: path.join(shots, name), timeout: 60_000 });
+  const picture = (name) =>
+    page.screenshot({ path: path.join(shots, name), timeout: 60_000 }).catch((e) => report(`picture ${name}`, false, e.message.split('\n')[0], true));
   await wait(3000);
   report('menu renders', (await heading()).includes('Voidstrike'), await heading());
   await picture('menu.png');
@@ -169,8 +170,10 @@ try {
   report('all 8 model files served', glb.every(([, status]) => status === 200), glb.map(([m, s]) => `${m} ${s}`).join(', '));
 
   if (!opt['menu-only']) {
-    await press('Enter');
-    await wait(ci ? 3000 : 900);
+    for (let tries = ci ? 5 : 1; tries && !(await heading()).includes('Fly solo'); tries--) {
+      await press('Enter');
+      await wait(ci ? 3000 : 900);
+    }
     report('solo screen opens', (await heading()).includes('Fly solo'), await heading());
     const launch = await page.evaluate((fromWarmup) => {
       const r = window.__vs.renderer;
@@ -193,10 +196,12 @@ try {
       return b && { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     }, ci);
     await page.mouse.click(launch.x, launch.y);
-    await wait(8000);
-    await picture('match-early.png');
     if (ci) await page.waitForFunction(() => window.__seen.state?.tick - window.__seen.first?.tick >= 180, null, { timeout: patience });
-    else await wait(30_000);
+    else {
+      await wait(8000);
+      await picture('match-early.png');
+      await wait(30_000);
+    }
     await picture('match.png');
     const match = await page.evaluate(() => {
       const s = window.__seen;
@@ -218,7 +223,7 @@ try {
       };
     });
     const fps = match.frames / match.seconds;
-    const ran = `${match.seconds.toFixed(1)} s, ${match.ticks} sim ticks, ${match.ships} ships, phase ${match.phase}, match clock moved ${match.simTime} s, ${fps.toFixed(1)} fps, worst frame ${match.worst} ms, ${match.gpu}`;
+    const ran = `${match.seconds.toFixed(1)} s, ${match.ticks} sim ticks, ${match.ships} ships, phase ${match.phase}, ${ci ? '' : `match clock moved ${match.simTime} s, `}${fps.toFixed(1)} fps, worst frame ${match.worst} ms, ${match.gpu}`;
     // Without a GPU the game time that passed counts, 60 ticks a second, not the time on the wall.
     if (ci) report('bots match ran 3 s of game time', match.ticks >= 180 && match.ships === 10, ran);
     else report('bots match ran 30 s', match.seconds >= 30 && match.ships === 10, ran);

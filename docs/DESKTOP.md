@@ -25,7 +25,11 @@ Packages land in `release/`, which git ignores:
 | `Voidstrike-<version>-linux-x64.tar.gz` | Unpacked Linux x64 archive (fallback without FUSE) |
 
 `.github/workflows/desktop.yml` builds Windows, macOS, and Linux on their own systems. It runs only
-by hand (workflow_dispatch) or for a `v*` tag, and keeps the files as artifacts.
+by hand (workflow_dispatch) or for a `v*` tag, and keeps the files as artifacts. It then unpacks
+and starts each package except the Windows installer (see "Check a package").
+
+The icon is drawn by `electron/build/icon.mjs`. Run it again after a change and commit `icon.png`;
+the packager makes the other formats from it.
 
 ## Check a package
 ```
@@ -33,7 +37,14 @@ npm --prefix electron run check -- "$PWD/release/mac-arm64/Voidstrike.app/Conten
 ```
 It starts the packaged app with a fresh profile, plays 30 s against bots and
 fails on a console error, a failed request, silent audio, or stand-in ships in
-place of the `.glb` models. It also takes screenshots: look at them.
+place of the `.glb` models. It also takes screenshots and keeps `voidstrike.log`: look at them.
+
+The workflow runs the same check with `--ci`, for machines with no GPU, sound or player: it waits
+longer, plays 3 s of game time, skips the sound, and prints NOTE instead of FAIL for pointer lock,
+the pause menu, F3 and full screen. The AppImage and the Intel Mac app (under Rosetta) stop after
+the menu (`--menu-only`). The app's log is in the job output; the log and the screenshots are in the
+`check-<system>` artifact. Linux draws with SwiftShader, Windows with its Basic Render Driver, macOS
+with the virtual machine's Metal device, so frame rates there say nothing about a real GPU.
 
 ## How the shell works
 - **Files:** `app://game/` serves `dist/` from inside the package. From `file://`
@@ -73,9 +84,8 @@ place of the `.glb` models. It also takes screenshots: look at them.
 - **Display backend:** The shell keeps Electron's default X11/XWayland backend
   rather than forcing native Wayland, because `requestPointerLock` is more
   reliable under XWayland on Ubuntu GNOME.
-- **Not launched on Linux yet:** The Linux packages have only been cross-built
-  from macOS and inspected for contents; they have not been executed on an
-  Ubuntu machine.
+- **Launched in CI only:** both packages start on GitHub's Ubuntu machines with
+  software drawing. Nobody has played on a Linux desktop with a real GPU yet.
 
 ## For the tester
 Send the package with its notes: `electron/README-windows.txt` (also inside the
