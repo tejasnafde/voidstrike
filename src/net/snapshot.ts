@@ -265,6 +265,8 @@ function readCapital(i: Reader, base: CapitalState): CapitalState {
 // ------------------------------------------------------------------- shots
 
 const SHOT_REPEATS = 3;
+/** Far more than ten ships and all turrets can have in the air: a larger count is a damaged packet. */
+export const MAX_SHOTS = 4096;
 const KINDS: readonly ProjectileKind[] = ['laser', 'missile', 'flak'];
 const PHASES: readonly Phase[] = ['warmup', 'battle', 'ended'];
 const CAPITAL_DAMAGE = ufixed(2, 100);
@@ -463,18 +465,26 @@ export class SnapshotDecoder {
     const timeLeft = i.f32();
     const score: [number, number] = [COUNT.read(i), COUNT.read(i)];
     const shipCount = i.varint();
-    const ships: ShipState[] = new Array(shipCount);
     const baseShips = this.template.ships;
-    for (let n = 0; n < shipCount; n++) ships[n] = readShip(i, this.roster, baseShips);
+    if (shipCount !== baseShips.length) throw new RangeError('wrong number of ships');
+    const ships: ShipState[] = new Array(shipCount);
+    for (let n = 0; n < shipCount; n++) {
+      const ship = readShip(i, this.roster, baseShips);
+      if (ship.id !== n) throw new RangeError('ships out of order');
+      ships[n] = ship;
+    }
     const baseCaps = this.template.capitals;
     const capitals: CapitalState[] = new Array(baseCaps.length);
     for (let n = 0; n < baseCaps.length; n++) capitals[n] = readCapital(i, baseCaps[n]!);
     const seenCount = i.varint();
-    const seen: { tick: number; shot: ProjectileState }[] = new Array(seenCount);
-    for (let n = 0; n < seenCount; n++) seen[n] = readShot(i, tick);
+    if (seenCount > MAX_SHOTS) throw new RangeError('too many shots');
+    // Grown as they are read: a short packet must not reserve room for what it only claims.
+    const seen: { tick: number; shot: ProjectileState }[] = [];
+    for (let n = 0; n < seenCount; n++) seen.push(readShot(i, tick));
     const goneCount = i.varint();
-    const gone: [id: number, tick: number][] = new Array(goneCount);
-    for (let n = 0; n < goneCount; n++) gone[n] = [ID.read(i), tick - i.varint()];
+    if (goneCount > MAX_SHOTS) throw new RangeError('too many ended shots');
+    const gone: [id: number, tick: number][] = [];
+    for (let n = 0; n < goneCount; n++) gone.push([ID.read(i), tick - i.varint()]);
 
     // Read in full: only now does it count.
     this.last = tick;
