@@ -13,7 +13,6 @@ when it is done. Work in progress lives in branches, not here.
   saved, with a reset) before the build goes to more people.
 - Sign the packages. Windows SmartScreen and macOS Gatekeeper warn on the unsigned
   builds.
-- Replace the default Electron icon.
 - Arrow-key steering as a fallback for players with no mouse.
 
 ## Planned: self-updating

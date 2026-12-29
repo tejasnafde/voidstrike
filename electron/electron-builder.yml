@@ -3,6 +3,8 @@ productName: Voidstrike
 directories:
   output: ../release
   buildResources: build
+# Drawn by build/icon.mjs. The packager makes the .ico, the .icns and the Linux sizes from it.
+icon: icon.png
 files:
   - main.mjs
   - diagnostics.mjs

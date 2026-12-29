@@ -44,3 +44,40 @@ jobs:
             release/*.AppImage
             release/*.tar.gz
           if-no-files-found: error
+
+      # The packages just uploaded are unpacked and started, not the folders they were made from.
+      # No GPU here: check.mjs --ci waits longer and only notes what needs a real screen or sound.
+      - name: Start the Windows package
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          mkdir try && 7z x -bso0 -otry release/*-win-x64.zip
+          node electron/check.mjs try/Voidstrike.exe shots/zip --ci
+      - name: Start the macOS packages
+        if: matrix.name == 'macos'
+        run: |
+          ditto -xk release/*-mac-arm64.zip try/arm64
+          ditto -xk release/*-mac-x64.zip try/x64
+          node electron/check.mjs try/arm64/Voidstrike.app/Contents/MacOS/Voidstrike shots/arm64 --ci
+      - name: Start the macOS Intel package under Rosetta
+        if: matrix.name == 'macos' && !cancelled()
+        run: node electron/check.mjs try/x64/Voidstrike.app/Contents/MacOS/Voidstrike shots/x64 --ci --menu-only
+      # The sandbox helper is set up as README-linux.txt tells players to.
+      - name: Start the Linux tar.gz
+        if: matrix.name == 'linux'
+        run: |
+          mkdir try && tar -xzf release/*.tar.gz -C try --strip-components=1
+          sudo chown root:root try/chrome-sandbox && sudo chmod 4755 try/chrome-sandbox
+          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs try/voidstrike shots/tar --ci --sandbox -- --use-angle=swiftshader --enable-unsafe-swiftshader
+      - name: Start the Linux AppImage
+        if: matrix.name == 'linux' && !cancelled()
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2t64
+          chmod +x release/*.AppImage
+          xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs release/*.AppImage shots/appimage --ci --menu-only -- --use-angle=swiftshader --enable-unsafe-swiftshader
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: check-${{ matrix.name }}
+          path: shots
+          if-no-files-found: ignore
