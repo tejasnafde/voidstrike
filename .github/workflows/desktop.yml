@@ -159,7 +159,7 @@ jobs:
   sign-mac:
     needs: package
     if: ${{ !cancelled() && needs.package.result == 'success' && github.event_name == 'push' }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     environment: release
     permissions:
@@ -194,7 +194,7 @@ jobs:
   mac-signed:
     needs: sign-mac
     if: ${{ !cancelled() && needs.sign-mac.result == 'success' }}
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 15
     permissions:
       contents: read
