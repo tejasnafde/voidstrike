@@ -11,7 +11,9 @@ Two files, take the one for your Mac (Apple menu, About This Mac):
 
 START THE GAME
 1. Double-click the zip, then drag Voidstrike.app to any folder.
-2. The build is not signed by a known developer, so macOS blocks the first start.
+2. Double-click it. If macOS asks whether to open it, click Open: that is all.
+   A test build that is not signed by a known developer is blocked at first.
+   Then do this once:
    Up to macOS 14:  right-click the app, choose Open, then Open again.
    macOS 15 and up: double-click it once and close the message. Then open
    System Settings, Privacy & Security, scroll down and click "Open Anyway".

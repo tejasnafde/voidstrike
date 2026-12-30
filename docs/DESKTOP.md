@@ -97,15 +97,44 @@ has to download by hand, so keep a copy in a password manager.
 1. `node electron/release.mjs key` puts the private half into the login keychain
    (`voidstrike-update-key`) and prints the public half.
 2. Put the public half into `electron/updates.json` as `publicKey`, and merge that to `main`.
-3. On GitHub, under Settings, Environments, make the environment `release` and let in only tags `v*`.
-   Do this before the first tag: a tag run would otherwise make it with no limits.
+3. On GitHub, under Settings, Environments, make the environment `release` and let in only tags `v*`
+   and branches `release-check/*`. Do this before the first tag: a run would otherwise make it with no
+   limits.
 4. Hand GitHub the private half without showing it:
    ```
    security find-generic-password -s voidstrike-update-key -w | gh secret set UPDATE_SIGNING_KEY --env release
    ```
 
 Never into a file, a chat or the repository. Only the two jobs that check and sign can read it, and
-they run nothing from npm.
+they run nothing from npm. It has nothing to do with Apple's key below.
+
+### Signing on macOS
+A release is signed with the owner's Developer ID Application certificate under the hardened runtime,
+with one entitlement (`allow-jit`, which V8 needs), then notarized, stapled and checked with `codesign`
+and `spctl` by `electron/sign-mac.mjs`. That runs in a job of its own with Apple's tools and Node alone.
+The signed app is then started in jobs that hold no secret. The bundle id is `dev.tn07.voidstrike`
+(`appId` in `electron/electron-builder.yml`) and must not change. It needs no registration at Apple.
+
+Six secrets in the environment `release`; a tag without them fails in the first job:
+
+| Secret | What it is |
+|---|---|
+| `MAC_CSC_LINK` | The certificate with its private key, a `.p12` file in base64 |
+| `MAC_CSC_KEY_PASSWORD` | The password of that `.p12` |
+| `APPLE_TEAM_ID` | The ten characters of the team |
+| `APPLE_API_KEY_P8` | The text of the App Store Connect team API key (`.p8`), for notarizing |
+| `APPLE_API_KEY_ID` | The id of that key |
+| `APPLE_API_ISSUER` | The issuer id above the list of keys |
+
+1. Set each one from its file or by the prompt, never as an argument, for example
+   `base64 -i <certificate>.p12 | gh secret set MAC_CSC_LINK --env release`,
+   `gh secret set APPLE_API_KEY_P8 --env release < <key>.p8` and
+   `gh secret set MAC_CSC_KEY_PASSWORD --env release`.
+2. Try the signing without a release: `git push origin main:release-check/first`. The run signs and starts
+   the app and releases nothing. Delete the branch afterwards: `git push origin :release-check/first`.
+
+A run by hand and a build on your own Mac stay signed ad hoc and say so. The signature in the app names
+the holder of the certificate, and anyone can read it there.
 
 ### Release
 1. Set the same new version, three numbers, in `package.json` and `electron/package.json`
@@ -115,8 +144,8 @@ they run nothing from npm.
    from `main.mjs`, `preload.cjs` or Electron, or if Electron has a security fix that everyone should
    have. Then everybody downloads the large package.
 3. Merge to `main`, then `git tag v0.2.0 && git push origin v0.2.0`.
-4. The workflow tests, builds, signs and leaves a **draft** release. Without the key it stops in the
-   first job.
+4. The workflow tests, builds, signs and leaves a **draft** release. Without the key or a secret for
+   macOS it stops in the first job.
 5. Try the packages from the draft, then press "Publish release", with "Set as the latest release" on
    and "pre-release" off. Now the players get it.
 
@@ -169,7 +198,8 @@ inside the Linux tar.gz). In short:
 
 - **Windows, SmartScreen:** "Windows protected your PC" with an unknown publisher
   appears because the build is unsigned. Click "More info", then "Run anyway".
-- **macOS, first start:** up to macOS 14, right-click the app, Open, Open. From
+- **macOS, first start:** a signed release asks once whether to open it. A test build made by hand
+  is not signed: up to macOS 14, right-click the app, Open, Open. From
   macOS 15, start it once, then System Settings, Privacy & Security, "Open Anyway".
 - **macOS says the app is damaged:** a zip sent over chat carries a quarantine
   mark. Run `xattr -dr com.apple.quarantine <path to Voidstrike.app>`.

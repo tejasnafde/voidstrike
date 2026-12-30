@@ -1,5 +1,6 @@
 # By hand: makes and checks the packages, with no secret. For a tag v*: also signs an update and
-# puts all of it on a draft release, which a person looks at and publishes. See docs/DESKTOP.md.
+# puts all of it on a draft release, which a person looks at and publishes. For a branch release-check/*: signs
+# the macOS app as for a release, and releases nothing. See docs/DESKTOP.md.
 name: Desktop packages
 
 on:
@@ -10,6 +11,7 @@ on:
         default: ''
   push:
     tags: ['v*']
+    branches: ['release-check/*']
 
 permissions: {}
 
@@ -38,6 +40,16 @@ jobs:
         run: node electron/release.mjs ready "$GITHUB_REF_NAME"
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      - name: Can the macOS app be signed?
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$ALL_THERE" != true ]; then
+            echo "::error::A secret for signing the macOS app is missing in the environment 'release'. See docs/DESKTOP.md, 'Signing on macOS'."
+            exit 1
+          fi
+        env:
+          # Only whether they are there. Their values go to one step, further down.
+          ALL_THERE: ${{ secrets.MAC_CSC_LINK != '' && secrets.MAC_CSC_KEY_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_API_KEY_P8 != '' && secrets.APPLE_API_KEY_ID != '' && secrets.APPLE_API_ISSUER != '' }}
 
   # Runs the tests and much code from npm, so it holds no secret and can write nothing.
   package:
@@ -55,7 +67,7 @@ jobs:
     permissions:
       contents: read
     env:
-      # Both builds are unsigned for now.
+      # Nothing is signed here but ad hoc, so nothing may look for a certificate.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -75,7 +87,8 @@ jobs:
       - run: npm run ${{ matrix.script }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: voidstrike-${{ matrix.name }}
+          # What sign-mac still has to sign goes by another name, so that it never gets into a release.
+          name: ${{ matrix.name == 'macos' && github.event_name == 'push' && 'adhoc-macos' || format('voidstrike-{0}', matrix.name) }}
           path: |
             release/*.zip
             release/*.exe
@@ -105,6 +118,16 @@ jobs:
         run: |
           ditto -xk release/*-mac-arm64.zip try/arm64
           node electron/check.mjs try/arm64/Voidstrike.app/Contents/MacOS/Voidstrike shots/arm64 --ci
+      # The runtime and entitlement of a release, tried before there is one. Ad hoc there is no team,
+      # so this copy alone may load libraries of another one.
+      - name: Start it under the hardened runtime
+        if: matrix.name == 'macos'
+        run: |
+          cp electron/entitlements-mac.plist try/entitlements.plist
+          /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' try/entitlements.plist
+          codesign --force --deep --sign - --options runtime --entitlements try/entitlements.plist try/arm64/Voidstrike.app
+          codesign -dv try/arm64/Voidstrike.app 2>&1 | grep 'flags=.*runtime'
+          node electron/check.mjs try/arm64/Voidstrike.app/Contents/MacOS/Voidstrike shots/hardened --ci
       # The sandbox helper is set up as README-linux.txt tells players to.
       - name: Start the Linux tar.gz
         if: matrix.name == 'linux'
@@ -132,12 +155,80 @@ jobs:
           path: shots
           if-no-files-found: ignore
 
+  # A machine of its own, on which nothing from npm has run or will run.
+  sign-mac:
+    needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' && github.event_name == 'push' }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: adhoc-macos
+          path: apps
+      - name: Sign, notarize, staple and check
+        run: node electron/sign-mac.mjs apps --required
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voidstrike-macos
+          path: apps/*.zip
+          if-no-files-found: error
+
+  # The signed app itself, started without the secrets: a good signature does not say that it runs.
+  mac-signed:
+    needs: sign-mac
+    if: ${{ !cancelled() && needs.sign-mac.result == 'success' }}
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm --prefix electron ci --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: voidstrike-macos
+          path: release
+      - name: Start the signed app
+        run: |
+          ditto -xk release/*-mac-arm64.zip try
+          spctl -a -vv --type exec try/Voidstrike.app 2>&1 | grep 'source=Notarized Developer ID'
+          node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: check-macos-signed
+          path: shots
+          if-no-files-found: ignore
+
   # Under Rosetta on the runner above it needs minutes for one frame, so it gets a real Intel Mac.
   # That one can do no WebGL, not even in software (tried 2026-12-29), so this proves that the app
   # starts and that it has the same graphics libraries as the Apple silicon one, not that it draws.
   mac-intel:
-    needs: package
-    if: ${{ !cancelled() && (inputs.mac_run || needs.package.result != 'skipped') }}
+    needs: [package, sign-mac]
+    # By hand from the ad hoc package, otherwise from the signed one.
+    if: ${{ !cancelled() && (inputs.mac_run || (github.event_name == 'workflow_dispatch' && needs.package.result != 'skipped') || needs.sign-mac.result == 'success') }}
     runs-on: macos-15-intel
     timeout-minutes: 15
     permissions:
@@ -175,9 +266,9 @@ jobs:
 
   # Holds the key, so it installs nothing: Node, files of this repository, and gh.
   release:
-    needs: [ready, package, mac-intel]
+    needs: [ready, package, sign-mac, mac-signed, mac-intel]
     # Skipped jobs before it do not count as a yes.
-    if: ${{ !cancelled() && needs.ready.result == 'success' && needs.package.result == 'success' && needs.mac-intel.result == 'success' }}
+    if: ${{ !cancelled() && needs.ready.result == 'success' && needs.package.result == 'success' && needs.sign-mac.result == 'success' && needs.mac-signed.result == 'success' && needs.mac-intel.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
