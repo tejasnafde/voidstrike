@@ -114,7 +114,13 @@ const press = () => run.ask(`(() => { const r = document.querySelector('.act.new
     contents.sendInputEvent({ type: 'mouseMove', ...at });
     for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 });
   }, { x: Math.round(x), y: Math.round(y) }));
-const shoot = async (name) => writeFileSync(path.join(shots, `${name}.png`), Buffer.from(await run.electron.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64')), 'base64'));
+const shoot = async (name) => {
+  // The line fades in, and a machine without a graphics card draws a frame or two in a second.
+  await wait(3000);
+  const seen = await run.ask(`(() => { const e = document.querySelector('.act.news'); const r = e.getBoundingClientRect(); return e.checkVisibility() ? [getComputedStyle(e).opacity, ...[r.x, r.y, r.width, r.height].map(Math.round)].join(' ') : 'none'; })()`);
+  console.log(`${name}: the line's opacity and box: ${seen}`);
+  writeFileSync(path.join(shots, `${name}.png`), Buffer.from(await run.electron.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64')), 'base64'));
+};
 const RESTART = 'A new version is ready. Restart to play it.';
 
 try {

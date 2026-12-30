@@ -41,7 +41,7 @@ ipcRenderer.on('vs:say', (_event, text) => {
   const mine = (line = document.createElement('div'));
   mine.id = 'shell-say';
   mine.textContent = text;
-  mine.style.cssText = 'position:fixed;right:24px;top:24px;z-index:9999;padding:8px 14px;background:#000c;color:#fff;font:16px/1.4 sans-serif;pointer-events:none';
+  mine.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:9999;padding:8px 14px;background:#000c;color:#fff;font:16px/1.4 sans-serif;pointer-events:none';
   document.body.append(mine);
   setTimeout(() => mine.remove(), 10_000);
 });
