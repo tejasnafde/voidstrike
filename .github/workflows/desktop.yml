@@ -194,7 +194,7 @@ jobs:
   mac-signed:
     needs: sign-mac
     if: ${{ !cancelled() && needs.sign-mac.result == 'success' }}
-    runs-on: macos-14
+    runs-on: macos-26
     timeout-minutes: 15
     permissions:
       contents: read
