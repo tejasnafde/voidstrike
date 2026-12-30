@@ -5,23 +5,20 @@ when it is done. Work in progress lives in branches, not here.
 
 ## Before a wider release
 
-- Sign the packages. Windows SmartScreen and macOS Gatekeeper warn on the unsigned
-  builds.
-- Sign and notarize the macOS app (owner, 2026-12-30: wanted, an Apple developer account
-  exists). Higher Phase has `sign-mac.mjs` for this; it needs six secrets in a GitHub
-  environment.
+- Sign the Windows packages. SmartScreen warns on the unsigned builds.
+- macOS signing is built (`docs/DESKTOP.md`, "Signing on macOS") and has never run with a real
+  certificate: set the six secrets, then try it with a `release-check/*` branch.
 - Distribution (owner, 2026-12-30, paused): a page on itch.io, and apply to GOG later.
   Releases are on GitHub today. The owner creates the accounts; upload keys come through
   the secret prompt, never chat.
 
 ## Self-updating: what is left
 
-It is built and switched off (`docs/DESKTOP.md`, "Updates").
+It is built and switched on (`docs/DESKTOP.md`, "Updates").
 
-- The signing key is not made yet, and the GitHub environment `release` does not exist. Copies
-  packaged before the key is in `electron/updates.json` can never update themselves.
-- macOS signing is not built in (see above). A new application is downloaded by hand on a Mac; new
-  game files need no certificate.
+- Copies made before the public key went in, v0.1.0 among them, can never update themselves. The
+  first signed release needs a higher version.
+- On a Mac a new application is downloaded by hand, signed or not; new game files come by themselves.
 - Never tried against a real GitHub release: only against a server on the same machine.
 - The sim uses its own maths (`src/shared/dmath.ts`) because the engine's `Math.sin`, `cos`, `atan2`,
   `acos`, `asin` and `exp` differ between Node 24 on x64 and arm64, and between Node 24 and
