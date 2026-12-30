@@ -20,8 +20,8 @@ It is built and switched off (`docs/DESKTOP.md`, "Updates").
 
 - The signing key is not made yet, and the GitHub environment `release` does not exist. Copies
   packaged before the key is in `electron/updates.json` can never update themselves.
-- macOS signing is undecided. Until then a new application is downloaded by hand on a Mac; new game
-  files need no certificate.
+- macOS signing is not built in (see above). A new application is downloaded by hand on a Mac; new
+  game files need no certificate.
 - Never tried against a real GitHub release: only against a server on the same machine.
 - The sim uses its own maths (`src/shared/dmath.ts`) because the engine's `Math.sin`, `cos`, `atan2`,
   `acos`, `asin` and `exp` differ between Node 24 on x64 and arm64, and between Node 24 and
