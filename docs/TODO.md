@@ -33,6 +33,8 @@ It is built and switched on (`docs/DESKTOP.md`, "Updates").
   collision and line of sight now follow the hull (`src/shared/carrierHull.ts`). Make the HUD
   use the same shape. Ships still pass through generators, turrets and engine nozzles.
 - The camera can clip through the wall inside the station tunnel.
+- The orange missile direction arrow can touch the Hull number, and the target caption can
+  cross the right gauge.
 - `assets/blender/shoot.mjs` and `shoot-game.mjs` get 403 for the texture decoder when run in
   a worktree whose `node_modules` is a link; `dev/readme-shots.mjs` has the fix
   (`server.fs.allow` with the real path).
