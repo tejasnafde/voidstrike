@@ -8,6 +8,8 @@ icon: icon.png
 files:
   - main.mjs
   - diagnostics.mjs
+  - updater.mjs
+  - build-info.json
   - preload.cjs
   - from: ../dist
     to: dist

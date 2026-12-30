@@ -69,6 +69,8 @@ html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
 #vs .act.off { color: var(--dim); }
 #vs .act.small { font: 2.4rem/4.6rem var(--hull); }
 #vs .act.small::before { clip-path: polygon(0 0, 100% 0, calc(100% - 4.6rem * var(--slant)) 100%, 0 100%); }
+#vs .act.news { position: absolute; top: -4.4rem; padding-right: 2.4rem; font: 1.7rem/3.6rem var(--strong); text-transform: none; }
+#vs .act.news::before { clip-path: polygon(0 0, 100% 0, calc(100% - 3.6rem * var(--slant)) 100%, 0 100%); }
 
 #vs .form { position: absolute; left: 8rem; width: var(--w, 58rem); }
 #vs .row { position: relative; display: flex; align-items: center; min-height: 5rem; border-top: 1px solid var(--line); }

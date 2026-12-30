@@ -8,9 +8,9 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "mac": "electron-builder --mac --publish never",
-    "win": "electron-builder --win --x64 --publish never",
-    "linux": "electron-builder --linux --x64 --publish never",
+    "mac": "node build-info.mjs && electron-builder --mac --publish never",
+    "win": "node build-info.mjs && electron-builder --win --x64 --publish never",
+    "linux": "node build-info.mjs && electron-builder --linux --x64 --publish never",
     "check": "node check.mjs"
   },
   "devDependencies": {
