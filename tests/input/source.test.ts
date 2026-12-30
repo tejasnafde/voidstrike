@@ -199,7 +199,8 @@ describe('keyboard and mouse', () => {
     expect(c.pitch).toBeGreaterThan(0.05);
   });
 
-  test('the mouse holds a turn by default, until C, a middle click or the UI centres it', async () => {
+  test('in hold mode the mouse holds a turn, until C, a middle click or the UI centres it', async () => {
+    saveSettings({ mouseSteering: 'hold' });
     r.poll();
     expect(r.input.mouseStick).toBeNull();
     r.send(r.target, 'mousedown', { button: 0 });

@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sfxVolume: 1,
   invertY: false,
   sensitivity: 1,
-  mouseSteering: 'hold',
+  mouseSteering: 'spring',
   rumble: true,
   aimAssist: 'standard',
   quality: 'high',

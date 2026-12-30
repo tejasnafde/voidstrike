@@ -214,7 +214,7 @@ export const CLASS: Codec<ShipClassId> = {
 
 const AXIS = sfixed(2, 32767);
 
-/** Aim assist costs its byte only while a controller flies. */
+/** Aim assist costs its byte only while it is on. */
 const assistByte = (v: number | undefined): number => clamp(Math.round((v ?? 0) * 255), 0, 255);
 
 export const INPUT: Codec<InputCmd> = {

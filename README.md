@@ -76,9 +76,9 @@ Every controller button can be changed under Settings > Controller.
 | Next target | T | X |
 | Stop turning | Middle click or C | Let go of the stick |
 
-The mouse works like a stick that stays where you leave it: the ship keeps turning until you
-move back, and a marker by the crosshair shows how hard. Settings > Mouse steering > Spring
-makes it go back to the centre by itself.
+The mouse works like a stick that springs back: move it to turn, and the turn fades when the
+mouse stops. A marker by the crosshair shows how hard you are turning. Settings > Mouse
+steering > Hold makes the ship keep turning until you move back.
 
 ![Launching from the hangar](docs/readme/launch.jpg)
 

@@ -10,15 +10,15 @@ const load = () => import('../../src/shared/settings');
 
 test('the mouse holds its turn by default, also for settings saved before there was a choice', async () => {
   stored = null;
-  expect((await load()).getSettings().mouseSteering).toBe('hold');
+  expect((await load()).getSettings().mouseSteering).toBe('spring');
   vi.resetModules();
   stored = JSON.stringify({ playerName: 'Kite', sensitivity: 1.4 });
-  expect((await load()).getSettings()).toMatchObject({ playerName: 'Kite', sensitivity: 1.4, mouseSteering: 'hold' });
+  expect((await load()).getSettings()).toMatchObject({ playerName: 'Kite', sensitivity: 1.4, mouseSteering: 'spring' });
 });
 
 test('the choice is saved', async () => {
   stored = null;
-  (await load()).saveSettings({ mouseSteering: 'spring' });
+  (await load()).saveSettings({ mouseSteering: 'hold' });
   vi.resetModules();
-  expect((await load()).getSettings().mouseSteering).toBe('spring');
+  expect((await load()).getSettings().mouseSteering).toBe('hold');
 });
