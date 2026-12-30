@@ -7,6 +7,12 @@ when it is done. Work in progress lives in branches, not here.
 
 - Sign the packages. Windows SmartScreen and macOS Gatekeeper warn on the unsigned
   builds.
+- Sign and notarize the macOS app (owner, 2026-12-30: wanted, an Apple developer account
+  exists). Higher Phase has `sign-mac.mjs` for this; it needs six secrets in a GitHub
+  environment.
+- Distribution (owner, 2026-12-30, paused): a page on itch.io, and apply to GOG later.
+  Releases are on GitHub today. The owner creates the accounts; upload keys come through
+  the secret prompt, never chat.
 
 ## Planned: self-updating
 
