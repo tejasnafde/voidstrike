@@ -7,11 +7,13 @@
   &nbsp;·&nbsp; free &nbsp;·&nbsp; no account &nbsp;·&nbsp; works offline with bots
 </p>
 
-![A Helios fighter flying at the station with a gas giant behind it](docs/shots/models/ingame-chase.jpg)
+![A Helios interceptor chases an Umbra fighter past its own flagship, locks on, fires a missile and destroys it](docs/readme/hero.gif)
 
 Two carriers hang over a ringed gas giant. Ten pilots launch from their hangars, fight through
 an asteroid field and a broken station, and try to bring the other flagship down. Fly solo
 against nine bots, or open a lobby and fill the seats with friends. Empty seats get bots.
+
+![The title page, with a Helios fighter parked in the hangar](docs/readme/title.jpg)
 
 ## Play
 
@@ -25,7 +27,7 @@ against nine bots, or open a lobby and fill the seats with friends. Empty seats 
 
 ## The fight
 
-![Attacking the Umbra flagship, its hangar open and generators marked](docs/shots/models/ingame-carrier-wide.jpg)
+![Attacking the Umbra flagship, one of its shield generators locked](docs/readme/flagship.jpg)
 
 - Each flagship is kept alive by **three generators**. Destroy them and the hull is open.
 - Guns are always ready. **Missiles need a lock:** hold the target near the centre until the
@@ -33,15 +35,24 @@ against nine bots, or open a lobby and fill the seats with friends. Empty seats 
 - Shields come back when you stay out of fire. Hull does not.
 - You launch from your own carrier's hangar, and you launch again every time you die.
 
+![A missile lock at 51 percent in a fight beside the broken station](docs/readme/station.jpg)
+
+![Chasing a target through the asteroid field in front of the gas giant](docs/readme/asteroids.jpg)
+
+![An Umbra fighter dives on a shield generator of the Helios flagship](docs/readme/umbra.jpg)
+
 ## The ships
 
 Two factions, three classes each. All of them were designed for this game and built by
 scripts in `assets/blender/`.
 
-| Helios Vanguard | Umbra Syndicate |
-|---|---|
-| ![Helios interceptor](docs/shots/models/helios-interceptor-hero.jpg) | ![Umbra fighter](docs/shots/models/umbra-fighter-hero.jpg) |
-| ![Helios bomber](docs/shots/models/helios-bomber-hero.jpg) | ![Umbra flagship](docs/shots/models/umbra-capital-hero.jpg) |
+**Helios Vanguard:** interceptor, fighter and bomber.
+
+![Helios Vanguard interceptor, fighter and bomber, in navy, white and gold](docs/readme/ships-helios.jpg)
+
+**Umbra Syndicate:** interceptor, fighter and bomber.
+
+![Umbra Syndicate interceptor, fighter and bomber, in dark metal](docs/readme/ships-umbra.jpg)
 
 | Class | Good at |
 |---|---|
@@ -64,7 +75,7 @@ Every controller button can be changed under Settings > Controller.
 | Evade left / right | Q / E | LB / RB |
 | Next target | T | X |
 
-![Launching from the hangar](docs/shots/models/ingame-hangar-launch.jpg)
+![Launching from the hangar](docs/readme/launch.jpg)
 
 ## How it is built
 
