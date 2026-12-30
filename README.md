@@ -3,7 +3,7 @@
 <p align="center"><b>5v5 space dogfights. Kill the generators, break the flagship.</b></p>
 
 <p align="center">
-  <a href="https://github.com/tejasnafde/voidstrike/releases/tag/v0.1.0"><b>Download for Windows, macOS and Linux</b></a>
+  <a href="https://github.com/tejasnafde/voidstrike/releases/latest"><b>Download for Windows, macOS and Linux</b></a>
   &nbsp;·&nbsp; free &nbsp;·&nbsp; no account &nbsp;·&nbsp; works offline with bots
 </p>
 
@@ -17,11 +17,11 @@ against nine bots, or open a lobby and fill the seats with friends. Empty seats 
 
 ## Play
 
-1. Get the package for your machine from the [release page](https://github.com/tejasnafde/voidstrike/releases/tag/v0.1.0).
+1. Get the package for your machine from the [release page](https://github.com/tejasnafde/voidstrike/releases/latest).
 2. Unpack it and start Voidstrike.
-3. The builds are not signed yet, so the first start needs one extra click:
-   - **Windows:** on the blue "Windows protected your PC" box, click "More info", then "Run anyway".
-   - **macOS:** open it once, then go to System Settings > Privacy & Security and press "Open Anyway".
+3. First start:
+   - **Windows:** the build is not signed yet. On the blue "Windows protected your PC" box, click "More info", then "Run anyway".
+   - **macOS:** the app is signed and notarized, so it opens like any other app.
 4. "Fly solo" starts a match at once. "Host a match" gives you a six-letter code to share;
    friends type it under "Join a match". Everyone in a match needs the same build.
 
