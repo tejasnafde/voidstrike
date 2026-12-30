@@ -110,12 +110,16 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
   const flying = (): boolean => !menuOpen && env.now() - lastPoll < FLIGHT_TIMEOUT;
   const locked = (): boolean => env.document.pointerLockElement === target;
 
-  function releaseAll(): void {
-    keys.clear();
-    mouseButtons.clear();
+  function centreMouse(): void {
     mouseDx = mouseDy = 0;
     mouseStick[0] = 0;
     mouseStick[1] = 0;
+  }
+
+  function releaseAll(): void {
+    keys.clear();
+    mouseButtons.clear();
+    centreMouse();
     keyRoll = keyPitch = keyYaw = 0;
     held.fire = held.missile = false;
     latch.fire.clear();
@@ -325,6 +329,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       case 'KeyQ': latch.left.press(); break;
       case 'KeyE': latch.right.press(); break;
       case 'KeyT': latch.cycle.press(); break;
+      case 'KeyC': centreMouse(); break;
       case 'Enter': case 'NumpadEnter': nav.accept = true; break;
       case 'Space': if (!flying()) nav.accept = true; break;
       case 'Escape': nav.pause = nav.back = true; break;
@@ -350,6 +355,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     }
     mouseButtons.add(e.button);
     if (e.button === 0) latch.fire.press();
+    if (e.button === 1) centreMouse();
     if (e.button === 2) latch.missile.press();
   });
   listen(env.window, 'mouseup', (e: MouseEvent) => {
@@ -396,13 +402,17 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     get pointerLocked() {
       return locked();
     },
+    get mouseStick() {
+      return device === 'keyboard' && locked() ? mouseStick : null;
+    },
+    centreMouse,
 
     poll(dtSec) {
       const now = env.now();
       lastPoll = now;
       readPads(now);
       mouseTravel = Math.max(0, mouseTravel - 60 * dtSec);
-      const { sensitivity, invertY, aimAssist } = getSettings();
+      const { sensitivity, invertY, aimAssist, mouseSteering } = getSettings();
       const cmd: InputCmd = {
         seq: 0, pitch: 0, yaw: 0, roll: 0, throttle,
         boost: false, brake: false, firePrimary: false, fireSecondary: false,
@@ -421,12 +431,14 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         return cmd;
       }
 
-      stepMouseStickInto(mouseStick, mx, my, dtSec, sensitivity, mouseStick);
+      stepMouseStickInto(mouseStick, mx, my, dtSec, sensitivity, mouseSteering, mouseStick);
       keyRoll = approach(keyRoll, (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0), 7 * dtSec);
       keyYaw = approach(keyYaw, (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0), 4 * dtSec);
       keyPitch = approach(keyPitch, (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0), 4 * dtSec);
 
       if (device === 'gamepad') {
+        // A mouse knocked now must not turn the ship when the mouse takes over again.
+        centreMouse();
         shapeStickInto(padState.rx, padState.ry, TUNING.aim, sensitivity, stickOut);
         cmd.yaw = stickOut[0];
         cmd.pitch = pitchFrom(stickOut[1], invertY);
@@ -438,9 +450,8 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         // Stick clicks repeat boost and target, so the right thumb can stay on the aim stick.
         cmd.boost = padState.south || padState.l3;
         cmd.brake = padState.east;
-        cmd.assist = ASSIST[aimAssist] ?? 0;
       } else {
-        shapeMouseInto(mouseStick, stickOut);
+        shapeMouseInto(mouseStick, mouseSteering, stickOut);
         cmd.yaw = Math.max(-1, Math.min(1, stickOut[0] + keyYaw));
         // The arrows add to the mouse, up to full deflection, and follow the same pitch setting.
         cmd.pitch = Math.max(-1, Math.min(1, pitchFrom(stickOut[1] - keyPitch, invertY)));
@@ -452,6 +463,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         cmd.brake = keys.has('Space');
       }
       cmd.throttle = throttle;
+      cmd.assist = ASSIST[aimAssist] ?? 0;
       cmd.firePrimary = latch.fire.step(held.fire, dtSec);
       cmd.fireSecondary = latch.missile.step(held.missile, dtSec);
       cmd.cycleTarget = latch.cycle.step(false, dtSec);

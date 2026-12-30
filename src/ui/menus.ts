@@ -665,12 +665,16 @@ export class Menus {
       volume('Music', 'musicVolume'),
       volume('Effects', 'sfxVolume'),
       slider('Sensitivity', { min: 0.5, max: 2, step: 0.1, get: () => g().sensitivity, set: (v) => save({ sensitivity: Math.round(v * 10) / 10 }), show: (v) => v.toFixed(1) }),
+      choice('Mouse steering', [
+        { value: 'hold', label: 'Hold', help: 'The ship keeps turning until you move the mouse back. Middle click or C centres it.' },
+        { value: 'spring', label: 'Spring', help: 'The turn fades by itself when the mouse stops.' },
+      ] as const, () => g().mouseSteering, (mouseSteering) => save({ mouseSteering })),
       choice('Pitch', [{ value: false, label: 'Normal' }, { value: true, label: 'Inverted' }], () => g().invertY, (invertY) => save({ invertY }), () => (g().invertY ? 'Pull back to climb.' : 'Push up to climb.')),
       choice('Rumble', onOff, () => g().rumble, (rumble) => {
         save({ rumble });
         if (rumble) this.deps.input.rumble(0.4, 0.6, 160);
       }),
-      choice('Aim assist', [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'standard', label: 'Standard' }] as const, () => g().aimAssist, (aimAssist) => save({ aimAssist }), () => 'Controller only: near a locked target the nose follows it, turns slow down, and shots bend to it.'),
+      choice('Aim assist', [{ value: 'off', label: 'Off' }, { value: 'low', label: 'Low' }, { value: 'standard', label: 'Standard' }] as const, () => g().aimAssist, (aimAssist) => save({ aimAssist }), () => 'Near a locked target the nose follows it, turns slow down, and shots bend to it.'),
       controller,
       ...this.display(),
       choice('Graphics', [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }] as const, () => g().quality, (quality) => save({ quality })),

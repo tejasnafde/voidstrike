@@ -91,8 +91,10 @@ slider('tuning', 'Aim deadzone', 0, 0.3, () => TUNING.aim.inner, (v) => (TUNING.
 slider('tuning', 'Aim centre slope', 0.1, 1, () => TUNING.aim.centre, (v) => (TUNING.aim.centre = v));
 slider('tuning', 'Left stick deadzone', 0, 0.4, () => TUNING.lever.inner, (v) => (TUNING.lever.inner = v));
 slider('tuning', 'Throttle speed', 0.4, 3, () => TUNING.throttleRate, (v) => (TUNING.throttleRate = v));
-slider('tuning', 'Mouse recentre', 0, 8, () => TUNING.mouse.recentre, (v) => (TUNING.mouse.recentre = v));
-slider('tuning', 'Mouse centre slope', 0.1, 1, () => TUNING.mouse.centre, (v) => (TUNING.mouse.centre = v));
+slider('tuning', 'Mouse travel (hold)', 200, 1200, () => TUNING.mouse.hold.radius, (v) => (TUNING.mouse.hold.radius = v));
+slider('tuning', 'Mouse centre slope (hold)', 0.1, 1, () => TUNING.mouse.hold.centre, (v) => (TUNING.mouse.hold.centre = v));
+slider('tuning', 'Mouse recentre (spring)', 0, 8, () => TUNING.mouse.recentre, (v) => (TUNING.mouse.recentre = v));
+slider('tuning', 'Mouse centre slope (spring)', 0.1, 1, () => TUNING.mouse.centre, (v) => (TUNING.mouse.centre = v));
 slider('tuning', 'Sensitivity', 0.5, 2, () => getSettings().sensitivity, (v) => void saveSettings({ sensitivity: v }));
 
 const feel = (name: string, key: keyof typeof FEEL, min: number, max: number): void =>
@@ -118,7 +120,7 @@ function snippet(): string {
   const rates = Object.fromEntries(Object.entries(SHIP_STATS).map(([cls, s]) => [
     cls, { pitchRate: r(s.pitchRate * FEEL.pitch), yawRate: r(s.yawRate * FEEL.yaw), rollRate: r(s.rollRate * FEEL.roll), grip: r(s.grip * FEEL.grip) },
   ]));
-  const stick = { aim: TUNING.aim, lever: TUNING.lever, throttleMode: TUNING.throttleMode, throttleRate: TUNING.throttleRate, mouseRecentre: TUNING.mouse.recentre, mouseCentre: TUNING.mouse.centre };
+  const stick = { aim: TUNING.aim, lever: TUNING.lever, throttleMode: TUNING.throttleMode, throttleRate: TUNING.throttleRate, mouseRecentre: TUNING.mouse.recentre, mouseCentre: TUNING.mouse.centre, mouseHold: TUNING.mouse.hold };
   const { sensitivity, aimAssist } = getSettings();
   return `Voidstrike feel\nFEEL = ${JSON.stringify(FEEL)}\nTUNING = ${JSON.stringify(stick)}\nsettings = ${JSON.stringify({ sensitivity, aimAssist })}\nresulting rates = ${JSON.stringify(rates)}`;
 }
@@ -402,7 +404,7 @@ function drawRange(cmd: InputCmd): void {
     g.arc(w / 2 + Math.cos(a) * h * 0.42, h / 2 + Math.sin(a) * h * 0.42, 9, 0, 7);
     g.fill();
   }
-  // Where aim assist starts, while a controller is getting it.
+  // Where aim assist starts, while the pilot is getting it.
   if (cmd.assist) {
     g.strokeStyle = LINE;
     g.lineWidth = 2;

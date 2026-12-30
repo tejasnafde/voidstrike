@@ -20,6 +20,8 @@ const FEED_MAX = 5;
 const HIT_LIFE = 0.9;
 const REFUSED_LIFE = 1;
 const RADAR_RANGE = 3200;
+/** Full deflection of the mouse's virtual stick, in design pixels from the sight. */
+const STICK_RING = 84;
 
 const POINT_NAMES: Readonly<Record<HardpointKind, string>> = { turret: 'Turret', shieldgen: 'Shield generator', engine: 'Engine', bridge: 'Bridge' };
 const HIT_K = [-1, -0.33, 0.33, 1] as const;
@@ -473,6 +475,8 @@ export class Hud {
       // After the target: its caption wins the space.
       if (state.phase === 'battle') this.drawObjectives(state, me, rules, target);
       this.drawRing(state, me, cx, this.sightY, dt);
+      const stick = this.input.mouseStick;
+      if (stick) this.drawStick(this.sightPt, stick);
       this.drawSight(me, this.sightPt);
       if (state.phase === 'battle') this.drawRadar(state, me, cx, this.hgt - 92 * u, target);
       const mp = me.pos;
@@ -926,6 +930,28 @@ export class Hud {
     pen.c.lineTo(x + (gap + 6 * u), y);
     pen.c.lineTo(x + gap, y + 6 * u);
     pen.line(INK, 2, ready ? 1 : 0.28);
+  }
+
+  /** Where the mouse holds its virtual stick, so you see how hard the ship turns. Gone at the centre. */
+  private drawStick(sight: readonly [number, number], stick: readonly [number, number]): void {
+    const { pen } = this;
+    const { u } = pen;
+    const len = Math.hypot(stick[0], stick[1]);
+    const show = Math.min(1, len * 5);
+    if (show < 0.05) return;
+    pen.octagon(sight[0], sight[1], STICK_RING * u);
+    pen.line(INK, 1, 0.3 * show);
+    const x = sight[0] + stick[0] * STICK_RING * u;
+    const y = sight[1] + stick[1] * STICK_RING * u;
+    // From outside the sight's own marks to the edge of the marker.
+    const from = (28 * u) / len;
+    const to = STICK_RING * u - (5 * u) / len;
+    if (to * len > 28 * u) {
+      pen.seg(sight[0] + stick[0] * from, sight[1] + stick[1] * from, sight[0] + stick[0] * to, sight[1] + stick[1] * to);
+      pen.line(INK, 1, 0.45);
+    }
+    pen.octagon(x, y, 5 * u);
+    pen.line(INK, 1.6, 0.9 * show);
   }
 
   private drawSight(me: ShipState, sight: readonly [number, number]): void {

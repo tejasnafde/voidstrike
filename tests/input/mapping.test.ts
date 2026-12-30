@@ -110,10 +110,10 @@ describe('triggers, throttle and presses', () => {
 
 describe('mouse', () => {
   test('the virtual stick is round, recentres, and does not depend on the frame rate', () => {
-    expect(len(stepMouseStick([0, 0], 5000, 5000, 0.016, 1))).toBeCloseTo(1);
+    expect(len(stepMouseStick([0, 0], 5000, 5000, 0.016, 1, 'spring'))).toBeCloseTo(1);
     const settle = (fps: number): number => {
       let s: [number, number] = [0.8, 0];
-      for (let i = 0; i < fps; i++) s = stepMouseStick(s, 0, 0, 1 / fps, 1);
+      for (let i = 0; i < fps; i++) s = stepMouseStick(s, 0, 0, 1 / fps, 1, 'spring');
       return s[0];
     };
     expect(settle(30)).toBeCloseTo(settle(144));
@@ -121,8 +121,48 @@ describe('mouse', () => {
   });
 
   test('sensitivity scales mouse travel', () => {
-    const at = (s: number): number => shapeMouse(stepMouseStick([0, 0], 100, 0, 0, s))[0];
+    const at = (s: number): number => shapeMouse(stepMouseStick([0, 0], 100, 0, 0, s, 'spring'), 'spring')[0];
     expect(at(2)).toBeGreaterThan(at(1) * 1.8);
+  });
+
+  test('spring keeps its numbers: 340 counts to the edge, a tenth left after a second', () => {
+    expect(stepMouseStick([0, 0], 170, 0, 0, 1, 'spring')[0]).toBeCloseTo(0.5);
+    expect(stepMouseStick([1, 0], 0, 0, 1, 1, 'spring')[0]).toBeCloseTo(Math.exp(-2.4));
+    expect(shapeMouse([0.5, 0], 'spring')[0]).toBeCloseTo(responseCurve(0.47 / 0.97, 0.35));
+  });
+
+  test('hold keeps the turn without any motion, at any frame rate', () => {
+    let s = stepMouseStick([0, 0], 200, -100, 0.016, 1, 'hold');
+    const [yaw, pitch] = shapeMouse(s, 'hold');
+    expect(yaw).toBeGreaterThan(0);
+    for (let i = 0; i < 600; i++) s = stepMouseStick(s, 0, 0, i % 2 ? 1 / 30 : 1 / 240, 1, 'hold');
+    expect(shapeMouse(s, 'hold')).toEqual([yaw, pitch]);
+  });
+
+  test('hold clamps at full deflection, and the way back starts at once', () => {
+    let s = stepMouseStick([0, 0], 9000, 0, 0.016, 1, 'hold');
+    expect(s).toEqual([1, 0]);
+    expect(shapeMouse(s, 'hold')[0]).toBeCloseTo(1);
+    s = stepMouseStick(s, -TUNING.mouse.hold.radius / 2, 0, 0.016, 1, 'hold');
+    expect(s[0]).toBeCloseTo(0.5);
+    expect(len(stepMouseStick([0, 0], 5000, 5000, 0.016, 1, 'hold'))).toBeCloseTo(1);
+  });
+
+  test('hold has a dead zone, without a jump at its edge, that slow motion still leaves', () => {
+    const { inner, radius } = TUNING.mouse.hold;
+    expect(shapeMouse([inner * 0.7, -inner * 0.7], 'hold')).toEqual([0, 0]);
+    expect(len(shapeMouse([inner + 0.001, 0], 'hold'))).toBeLessThan(0.002);
+    let s: [number, number] = [0, 0];
+    for (let i = 0; i < radius / 5; i++) s = stepMouseStick(s, 1, 0, 1 / 240, 1, 'hold');
+    expect(shapeMouse(s, 'hold')[0]).toBeGreaterThan(0.05);
+  });
+
+  test('near the centre one count turns as much in hold as in spring', () => {
+    const perCount = (mode: 'hold' | 'spring', inner: number): number => {
+      const at = (n: number): number => shapeMouse(stepMouseStick([inner, 0], n, 0, 0, 1, mode), mode)[0];
+      return at(5) - at(0);
+    };
+    expect(perCount('hold', TUNING.mouse.hold.inner) / perCount('spring', TUNING.mouse.inner)).toBeCloseTo(1, 1);
   });
 
   test('up is nose up, and invert flips it', () => {

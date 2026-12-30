@@ -85,6 +85,8 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     const direct = localId !== null && localId >= 0 ? state.ships[localId] : undefined;
     const me = direct && direct.id === localId ? direct : state.ships.find((s) => s.id === localId);
     hud.take(frame.events, state, me);
+    // A turn held at death must not fly the next ship into the hangar wall.
+    if (me && !me.alive) deps.input.centreMouse?.();
 
     if (session.notice?.fatal && menus.current !== 'lost' && menus.current !== 'end') {
       menus.showLost(session.notice.text);
