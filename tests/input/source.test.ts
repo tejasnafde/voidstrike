@@ -97,7 +97,7 @@ describe('controller', () => {
     expect(r.poll().pitch).toBeGreaterThan(normal * 1.3);
   });
 
-  test('only a controller asks for aim assist, as strong as the setting says', () => {
+  test('controller and mouse ask for the same aim assist, as strong as the setting says', () => {
     const p = fakePad();
     r.pads.push(p);
     p.axes = [0, 0, 0.6, 0];
@@ -106,10 +106,15 @@ describe('controller', () => {
     expect(r.poll().assist).toBe(0.5);
     saveSettings({ aimAssist: 'off' });
     expect(r.poll().assist).toBe(0);
-    saveSettings({ aimAssist: 'standard' });
     p.axes = [0, 0, 0, 0];
     r.key('KeyW');
     expect(r.input.device).toBe('keyboard');
+    for (const [aimAssist, assist] of [['off', 0], ['low', 0.5], ['standard', 1]] as const) {
+      saveSettings({ aimAssist });
+      expect(r.poll().assist).toBe(assist);
+    }
+    // Nothing may steer the ship behind an open menu.
+    r.input.setMenuOpen(true);
     expect(r.poll().assist ?? 0).toBe(0);
   });
 
@@ -192,6 +197,50 @@ describe('keyboard and mouse', () => {
     const c = r.poll();
     expect(c.yaw).toBeGreaterThan(0.2);
     expect(c.pitch).toBeGreaterThan(0.05);
+  });
+
+  test('the mouse holds a turn by default, until C, a middle click or the UI centres it', async () => {
+    r.poll();
+    expect(r.input.mouseStick).toBeNull();
+    r.send(r.target, 'mousedown', { button: 0 });
+    await Promise.resolve();
+    const turn = (): number => {
+      r.send(r.window, 'mousemove', { movementX: 250, movementY: 0 });
+      return r.poll().yaw;
+    };
+    const yaw = turn();
+    expect(yaw).toBeGreaterThan(0.2);
+    for (let i = 0; i < 120; i++) r.poll();
+    expect(r.poll().yaw).toBe(yaw);
+    expect(r.input.mouseStick).toEqual([0.5, 0]);
+    for (const centre of [
+      () => r.key('KeyC'),
+      () => r.send(r.target, 'mousedown', { button: 1 }),
+      () => r.input.centreMouse!(),
+    ]) {
+      centre();
+      expect(r.poll().yaw).toBe(0);
+      expect(turn()).toBe(yaw);
+    }
+    saveSettings({ mouseSteering: 'spring' });
+    for (let i = 0; i < 120; i++) r.poll();
+    expect(r.poll().yaw).toBe(0);
+  });
+
+  test('a mouse knocked while the pad flies does not turn the ship later', async () => {
+    r.poll();
+    r.send(r.target, 'mousedown', { button: 0 });
+    await Promise.resolve();
+    const p = fakePad();
+    r.pads.push(p);
+    p.axes = [0, 0, 1, 0];
+    r.send(r.window, 'mousemove', { movementX: 250, movementY: 0 });
+    r.poll();
+    expect(r.input.device).toBe('gamepad');
+    expect(r.input.mouseStick).toBeNull();
+    p.axes = [0, 0, 0, 0];
+    r.key('KeyW');
+    expect(r.poll().yaw).toBe(0);
   });
 
   test('losing pointer lock means pause; leaving the match gives the mouse back without one', async () => {

@@ -36,7 +36,7 @@ export interface InputCmd {
   evade: -1 | 0 | 1;
   /** Edge-triggered: lock the next enemy nearest the crosshair. */
   cycleTarget: boolean;
-  /** 0..1 aim assist. Input sets it only while a controller flies; missing (mouse, bots) means none. */
+  /** 0..1 aim assist. Input sets it from the Aim assist setting; missing (bots) means none. */
   assist?: number;
 }
 
@@ -312,6 +312,10 @@ export interface InputSource {
   readonly labels?: Readonly<Partial<Record<BindingAction, string>>>;
   /** null without a connected pad. */
   readonly binder?: PadBinder | null;
+  /** The mouse's virtual stick, x right and y down, length 1 at full deflection. null while the mouse does not steer. */
+  readonly mouseStick?: readonly [x: number, y: number] | null;
+  /** Put the mouse's virtual stick back in the middle. */
+  centreMouse?(): void;
   /** The UI opened or closed a menu over the match: flight input rests while it is open. */
   setMenuOpen?(open: boolean): void;
   /** Flight input for this frame. seq is filled in by the session. */

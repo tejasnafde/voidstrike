@@ -215,6 +215,7 @@ inside the Linux tar.gz). In short:
 | Throttle, roll | W / S, A / D | Left stick |
 | Guns, missile | Left click or F, right click or G | RT, LT (R2, L2) |
 | Next target | T | X (Square) |
+| Stop turning | Middle click or C | Let go of the stick |
 | Boost, brake | Shift, Space | A, B (Cross, Circle) |
 | Evade | Q / E | LB / RB (L1 / R1) |
 | Scoreboard, pause | Tab, Esc | View, Menu (Create, Options) |
