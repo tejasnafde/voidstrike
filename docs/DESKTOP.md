@@ -26,7 +26,8 @@ Packages land in `release/`, which git ignores:
 
 `.github/workflows/desktop.yml` builds Windows, macOS, and Linux on their own systems. It runs only
 by hand (workflow_dispatch) or for a `v*` tag, and keeps the files as artifacts. It then unpacks
-and starts each package except the Windows installer (see "Check a package").
+and starts each package except the Windows installer (see "Check a package"). For a tag it also
+leaves a draft release (see "Updates").
 
 The icon is drawn by `electron/build/icon.mjs`. Run it again after a change and commit `icon.png`;
 the packager makes the other formats from it.
@@ -47,7 +48,7 @@ screenshots are in the `check-<system>` artifact.
 | Package | Drawn by | What CI does |
 |---|---|---|
 | Windows zip | Microsoft Basic Render Driver | Menu and match |
-| Windows setup.exe | - | Built only, never installed |
+| Windows setup.exe | - | The one for users is built only. One made for the update check is installed and replaces itself |
 | macOS Apple silicon | The virtual machine's Metal device | Menu and match |
 | macOS Intel | Nothing: GitHub's Intel Macs cannot do WebGL | Starts, has its files, quits. Drawing is not checked |
 | Linux tar.gz | SwiftShader | Menu, then a match at low quality |
@@ -55,12 +56,77 @@ screenshots are in the `check-<system>` artifact.
 
 Frame rates there say nothing about a real GPU.
 
+`node electron/check-update.mjs /tmp/shots`, after `npx vite build`, packs the game with a server on
+this machine and a key made on the spot, and lets it update itself: a good version, one that throws,
+one whose page dies, one that hangs, one that needs a newer application. `--installer`, only on a
+Windows machine to throw away, goes on to let the installed game replace itself. The workflow runs
+it on all three systems. `electron/updater.test.mjs` holds the rest (wrong signature or hash, cut
+off, older version, bad names, no network) and runs with `npm test`.
+
+## Updates
+Copied from Higher Phase (`tejasnafde/higher-phase`, folder `desktop/`); `electron/updater.mjs` and its
+test are the same files, so carry a fix across. Two layers: the **application** (Electron, over
+100 MB) changes rarely; the **game** (`dist/`) changes often and comes as one signed file.
+
+| Line on the title page | A press does this |
+|---|---|
+| A new version is ready. Restart to play it. | Loads the new game in the same window. Without a press it is there at the next start |
+| A new version is ready. Restart to install it. | Windows, installed: runs the new installer unseen and opens the game again |
+| A new version is out. Open the page to download it. | macOS, Linux or an unpacked zip, when the application itself has to be newer: opens the releases page |
+
+- **When:** at the title page after the start, then every four hours, never in a match. A download
+  under way waits while a match is played, and nothing is put in place outside the title page.
+  Only players with the same build can share a match, so both have to update.
+- **Checked:** `update.json` on the release holds version, sizes and SHA-256 hashes under an Ed25519
+  signature. The public key is in the package. Only HTTPS to GitHub, nothing larger than announced,
+  nothing older than what was here before. All of it is checked again at every start.
+- **Kept:** `updates/` beside `voidstrike.log`, one file for each version, read into memory. The
+  version before stays beside it.
+- **Going back:** a game that throws, dies or takes three minutes before its title is drawn is put
+  aside for good; the last one that worked comes back and says so. The one in the package is the
+  last resort. A fixed game needs a new version number.
+- **The sign that a game works** is the console line `[vs] first-menu-frame` from `src/main.ts`.
+  Shells already out there wait for it: change it only together with a higher `minShell`.
+- **Off** while `publicKey` in `electron/updates.json` is empty, and in `npm run desktop:dev`.
+  A package made without the key can never update itself.
+
+### The signing key
+Once, on the owner's Mac. If it is lost, no application out there takes an update again and everyone
+has to download by hand, so keep a copy in a password manager.
+
+1. `node electron/release.mjs key` puts the private half into the login keychain
+   (`voidstrike-update-key`) and prints the public half.
+2. Put the public half into `electron/updates.json` as `publicKey`, and merge that to `main`.
+3. On GitHub, under Settings, Environments, make the environment `release` and let in only tags `v*`.
+   Do this before the first tag: a tag run would otherwise make it with no limits.
+4. Hand GitHub the private half without showing it:
+   ```
+   security find-generic-password -s voidstrike-update-key -w | gh secret set UPDATE_SIGNING_KEY --env release
+   ```
+
+Never into a file, a chat or the repository. Only the two jobs that check and sign can read it, and
+they run nothing from npm.
+
+### Release
+1. Set the same new version, three numbers, in `package.json` and `electron/package.json`
+   (`npm version 0.2.0 --no-git-tag-version`, then `npm --prefix electron version 0.2.0
+   --no-git-tag-version`). The build puts it into `dist/build-info.json`; packaging stops if the three differ.
+2. Raise `minShell` in `electron/updates.json` to this version only if the game needs something new
+   from `main.mjs`, `preload.cjs` or Electron, or if Electron has a security fix that everyone should
+   have. Then everybody downloads the large package.
+3. Merge to `main`, then `git tag v0.2.0 && git push origin v0.2.0`.
+4. The workflow tests, builds, signs and leaves a **draft** release. Without the key it stops in the
+   first job.
+5. Try the packages from the draft, then press "Publish release", with "Set as the latest release" on
+   and "pre-release" off. Now the players get it.
+
 ## How the shell works
-- **Files:** `app://game/` serves `dist/` from inside the package. From `file://`
+- **Files:** `app://game/` serves `dist/` from inside the package, or a newer game
+  from the updater. From `file://`
   the models could not be fetched, and the game would quietly show its stand-ins.
 - **Closed in:** the page has no Node access, cannot open windows or leave
   `app://game/`, and a content policy lets it load nothing from the network. Only
-  WebSockets are open, for multiplayer rooms. The policy allows `unsafe-eval`
+  WebSockets are open, for multiplayer rooms. The shell's one request of its own is for updates. The policy allows `unsafe-eval`
   because three's KTX2 transcoder needs it.
 - **Sound** starts without a click. **Frames** follow vsync and do not slow down
   when the window is covered. On a laptop with two GPUs it asks for the fast one;

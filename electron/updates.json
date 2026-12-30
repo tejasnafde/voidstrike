@@ -1,0 +1,6 @@
+{
+  "app": "voidstrike",
+  "releases": "https://github.com/tejasnafde/voidstrike/releases",
+  "publicKey": "MCowBQYDK2VwAyEAj/k6pD8BhwpxjdrFIrOlju7BQCqTrJtEM2e4TYnSfEA=",
+  "minShell": "0.1.0"
+}

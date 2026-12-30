@@ -4,7 +4,7 @@ import { createBoard } from './board';
 import { h } from './dom';
 import { loadFonts } from './font';
 import { Hud, type MatchRules } from './hud';
-import { Menus } from './menus';
+import { desktopShell, Menus } from './menus';
 import { installStyle } from './style';
 
 export { createFramePacer, type FpsCap, type FramePacer } from './pacer';
@@ -43,6 +43,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     resume: () => menus.open(null),
     quitMatch(stay) {
       playing = null;
+      desktopShell()?.playing(false);
       last = null;
       hud.reset();
       deps.onQuit();
@@ -73,6 +74,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     const { state } = frame;
     if (session !== playing) {
       playing = session;
+      desktopShell()?.playing(true);
       verdict = 0;
       if (session.match) rules = { mode: session.match.mode, killLimit: session.match.killLimit ?? 30 };
       hud.reset();
