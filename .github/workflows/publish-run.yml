@@ -1,0 +1,35 @@
+name: Publish a build
+
+# Turns the packages of an earlier "Desktop packages" run into a pre-release, so nothing has to
+# be uploaded from anyone's machine. ponytail: by hand only; the tag flow replaces it once the
+# updater signs releases.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Run ID of the Desktop packages run
+        required: true
+      tag:
+        description: Tag to create, for example v0.1.0
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - run: |
+          sha=$(gh run view "$RUN" --json headSha --jq .headSha)
+          gh run download "$RUN" -p 'voidstrike-*' -D pkg
+          find pkg -type f | sort
+          gh release create "$TAG" --prerelease --target "$sha" --title "Voidstrike $TAG" \
+            --notes "Test build. Windows: unpack the zip and run Voidstrike.exe; on the blue box click More info, then Run anyway. macOS: unpack, open once, then System Settings > Privacy and Security > Open Anyway. Everyone in a match needs the same build." \
+            pkg/*/*
