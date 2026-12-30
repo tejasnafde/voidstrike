@@ -95,3 +95,9 @@ npm run desktop:install && npm run desktop:dev   # the desktop app
 
 An early test build. Known rough edges are listed in [`docs/TODO.md`](docs/TODO.md).
 Third-party code is listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The ships, textures, music, sounds, icon and
+screenshots are under [CC BY-NC 4.0](LICENSE-ASSETS.md): share and change them with credit, but
+do not sell them or anything that contains them. The name Voidstrike stays with this project.
