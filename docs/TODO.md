@@ -14,10 +14,10 @@ when it is done. Work in progress lives in branches, not here.
 
 ## Self-updating: what is left
 
-It is built and switched off (`docs/DESKTOP.md`, "Updates").
+It is built and switched on (`docs/DESKTOP.md`, "Updates").
 
-- The signing key is not made yet, and the GitHub environment `release` does not exist. Copies
-  packaged before the key is in `electron/updates.json` can never update themselves.
+- Copies made before the public key went in, v0.1.0 among them, can never update themselves. The
+  first signed release needs a higher version.
 - On a Mac a new application is downloaded by hand, signed or not; new game files come by themselves.
 - Never tried against a real GitHub release: only against a server on the same machine.
 - The sim uses its own maths (`src/shared/dmath.ts`) because the engine's `Math.sin`, `cos`, `atan2`,
