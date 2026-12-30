@@ -393,7 +393,8 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
 
   /** The bay if it can be shown now. Whatever goes wrong is reported, and leaves the stand-in. */
   function bay(): Front | null {
-    if (broken && !world) return null;
+    // One bad shader spoils the bay, not the match: the world behind it is still built.
+    if (broken && !world && !building) return null;
     try {
       const x = ready(true, false);
       if (health.shaders()) broken = true;

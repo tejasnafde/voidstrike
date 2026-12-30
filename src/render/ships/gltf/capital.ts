@@ -42,7 +42,7 @@ function dark(): THREE.DataTexture {
   return black;
 }
 
-function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[], livery: number): THREE.MeshStandardMaterial {
+export function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, shared: Uniforms, tint: THREE.Color, light: THREE.Color, hits: THREE.Vector4[], livery: number): THREE.MeshStandardMaterial {
   const m = source.clone();
   // Only one of the two sheets glows. With a black one for the other they share a shader.
   m.emissiveMap ??= dark();
@@ -82,8 +82,10 @@ ${CAPITAL_LIVERY}`,
         `#include <color_fragment>
 {
   // Two scales of grain, faded with distance by the mip chain.
+#ifdef USE_MAP
   float g = texture2D(uGrain, vMapUv * 23.0).z - 0.5 + (texture2D(uGrain, vMapUv * 2.7).z - 0.5) * 0.8;
   diffuseColor.rgb *= 1.0 + g * 0.2;
+#endif
   // Broad fading, so the tiling sheet never reads as a repeat from far away.
   diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vHull * vec3(0.021, 0.034, 0.013) + 3.0);
 }`,

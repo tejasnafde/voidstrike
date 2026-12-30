@@ -4,8 +4,9 @@ import type { Quat, Vec3 } from '../shared/types';
 import { buildFont, outline } from './font/build';
 import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
-import { clock, leadPoint, metres, missileRefusal, radarPoint, screenAngle, toLocal } from './hud/math';
+import { clock, HIT_RING, hitWidth, leadPoint, metres, missileRefusal, overlaps, radarPoint, RING, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
+import { Pen } from './hud/pen';
 import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
 import { createFramePacer } from './pacer';
 import { inspectShaderErrors, type ShaderCheckGL } from './shader-errors';
@@ -63,6 +64,37 @@ describe('missile hint', () => {
   it('stays quiet right after a launch, even of the last missile', () => {
     expect(missileRefusal({ ...ship, missileCooldown: 0.7, lockProgress: 0.3 })).toBeNull();
     expect(missileRefusal({ ...ship, missileCooldown: 0.7, missiles: 0, lockProgress: 0.3 })).toBeNull();
+  });
+});
+
+describe('HUD room', () => {
+  it('hides a label only while it runs into the target caption', () => {
+    const caption = new Float64Array([100, 100, 200, 140]);
+    expect(overlaps(caption, 150, 120, 260, 135)).toBe(true);
+    expect(overlaps(caption, 90, 90, 210, 150)).toBe(true);
+    expect(overlaps(caption, 201, 120, 260, 135)).toBe(false);
+    expect(overlaps(caption, 150, 141, 260, 155)).toBe(false);
+    // No target on screen: nothing is hidden.
+    expect(overlaps(new Float64Array(4), 150, 120, 260, 135)).toBe(false);
+  });
+
+  it('keeps the marks of a hit inside the gauges, clear of the numbers round them', () => {
+    // Half the mark and its dark edge against half the widest gauge and its own.
+    expect(HIT_RING + (hitWidth(1) + 2.4) / 2).toBeLessThan(RING - (5.5 + 2.4) / 2);
+  });
+
+  it('puts a dark edge under text that nearly keeps its strength when the text is faded', () => {
+    const edges: [alpha: number, width: number][] = [];
+    let fill = 0;
+    const c = {
+      globalAlpha: 1, lineWidth: 0, lineJoin: 'miter',
+      strokeText: () => edges.push([c.globalAlpha, c.lineWidth]),
+      fillText: () => { fill = c.globalAlpha; },
+    };
+    new Pen(c as unknown as CanvasRenderingContext2D).text('Hull', 0, 0, 14, '#eceee8', 'right', 'text', 0.8);
+    expect(fill).toBeCloseTo(0.8);
+    expect(edges.some(([alpha, width]) => alpha > 0.8 && width >= 3)).toBe(true);
+    expect(c.lineJoin).toBe('miter');
   });
 });
 

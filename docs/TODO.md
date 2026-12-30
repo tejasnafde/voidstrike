@@ -33,12 +33,6 @@ It is built and switched on (`docs/DESKTOP.md`, "Updates").
   collision and line of sight now follow the hull (`src/shared/carrierHull.ts`). Make the HUD
   use the same shape. Ships still pass through generators, turrets and engine nozzles.
 - The camera can clip through the wall inside the station tunnel.
-- If a ship texture fails to load, the hull shader does not compile (`vMapUv` is used in
-  `hull.ts` without checking for a map), the menu falls back to the plain ship, and the match
-  is not ready after 90 seconds. Seen 2026-12-30 while taking README pictures.
-- At launch the "Flagship" label and the locked "Shield generator" label are drawn over each
-  other, the orange damage arc covers the Shield number, and HUD text is hard to read over
-  the bright moon.
 - `assets/blender/shoot.mjs` and `shoot-game.mjs` get 403 for the texture decoder when run in
   a worktree whose `node_modules` is a link; `dev/readme-shots.mjs` has the fix
   (`server.fs.allow` with the real path).

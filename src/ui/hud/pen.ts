@@ -145,10 +145,16 @@ export class Pen {
     const { c, u } = this;
     this.setFont(size, face);
     this.setAlign(align);
-    this.setAlpha(alpha * 0.55);
+    // Faded text keeps most of its edge, or it is lost over the moon. Round, or sharp letters grow spikes.
     this.setStroke('#05080a');
-    this.setLineWidth(3 * u);
+    c.lineJoin = 'round';
+    this.setAlpha(alpha * 0.7);
+    this.setLineWidth(6 * u);
     c.strokeText(s, x, y);
+    this.setAlpha(Math.min(1, alpha * 1.1));
+    this.setLineWidth(3.4 * u);
+    c.strokeText(s, x, y);
+    c.lineJoin = 'miter';
     this.setAlpha(alpha);
     this.setFill(color);
     c.fillText(s, x, y);

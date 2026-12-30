@@ -10,11 +10,10 @@ import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
 import { labelFor } from '../labels';
 import { FLAGSHIP_BOXES, FLAGSHIP_MARKS } from '../plans';
-import { clamp, clock, dist, leadPointInto, metres, type MissileRefusal, missileRefusal, radarPointInto, rotateInto, screenAngle, toLocalInto } from './math';
+import { clamp, clock, dist, HIT_RING, hitWidth, leadPointInto, metres, type MissileRefusal, missileRefusal, overlaps, radarPointInto, RING, rotateInto, screenAngle, toLocalInto } from './math';
 import { isOccluded } from './occlusion';
 import { DANGER, INK, Pen, sideOf } from './pen';
 
-const RING = 172;
 const TAN = Math.SQRT2 - 1; // tan(22.5 deg), half the side of an octagon with inner radius 1
 const FEED_LIFE = 7;
 const FEED_MAX = 5;
@@ -170,6 +169,8 @@ export class Hud {
   private readonly rightFlank = new Float64Array(8);
   private readonly rightOutFlank = new Float64Array(8);
   private readonly octBuf = new Float64Array(16);
+  /** Where the target's bracket and caption stand this frame: [left, top, right, bottom], empty if nowhere. */
+  private readonly captionBox = new Float64Array(4);
   private readonly targetBuf: Target = {
     id: -1, name: '', sub: '', team: 0, pos: STILL, vel: STILL, radius: 0, hull: 0, shield: null,
   };
@@ -466,11 +467,11 @@ export class Hud {
       // The ring is a dial to read, so it only drifts after the sight.
       this.sightY += (clamp(this.sightPt[1], this.hgt * 0.3, this.hgt * 0.6) - this.sightY) * Math.min(1, dt * 2.5);
       const target = this.findTarget(state, me);
-      if (state.phase === 'battle') {
-        this.drawShips(state, me, target);
-        this.drawObjectives(state, me, rules, target);
-      }
+      if (state.phase === 'battle') this.drawShips(state, me, target);
+      this.captionBox.fill(0);
       if (target) this.drawTarget(me, target, session, this.sightPt);
+      // After the target: its caption wins the space.
+      if (state.phase === 'battle') this.drawObjectives(state, me, rules, target);
       this.drawRing(state, me, cx, this.sightY, dt);
       this.drawSight(me, this.sightPt);
       if (state.phase === 'battle') this.drawRadar(state, me, cx, this.hgt - 92 * u, target);
@@ -672,7 +673,7 @@ export class Hud {
       pen.line(color, 4);
     }
     const text = !c.alive ? 'Destroyed' : c.shielded ? (gens > 1 ? `${gens} generators left` : `${gens} generator left`) : `Hull ${Math.ceil(frac * 100)}%`;
-    pen.text(text, from, by + 18 * u, 14, c.shielded || !c.alive ? INK : color, c.team ? 'left' : 'right', c.shielded ? 'text' : 'strong', c.shielded ? 0.85 : 1);
+    pen.text(text, from, by + 18 * u, 14, c.shielded || !c.alive ? INK : color, c.team ? 'left' : 'right', c.shielded ? 'text' : 'strong', c.shielded ? 0.95 : 1);
   }
 
   private drawFeed(): void {
@@ -786,9 +787,9 @@ export class Hud {
       const headX = this.leftOutFlank[6]!;
       const headY = this.leftOutFlank[7]!;
       rp.text(this.lastHullStr, footX - pad, footY + 17 * u, 21, low ? DANGER : INK, 'right');
-      rp.text('Hull', footX - pad - rp.width(this.lastHullStr, 21) - 7 * u, footY + 17 * u, 14, INK, 'right', 'text', 0.8);
+      rp.text('Hull', footX - pad - rp.width(this.lastHullStr, 21) - 7 * u, footY + 17 * u, 14, INK, 'right', 'text', 0.95);
       rp.text(this.lastShieldStr, headX - pad, headY - 6 * u, 21, shield <= 0 ? DANGER : INK, 'right');
-      rp.text('Shield', headX - pad - rp.width(this.lastShieldStr, 21) - 7 * u, headY - 6 * u, 14, INK, 'right', 'text', 0.8);
+      rp.text('Shield', headX - pad - rp.width(this.lastShieldStr, 21) - 7 * u, headY - 6 * u, 14, INK, 'right', 'text', 0.95);
 
       const rfX = this.rightOutFlank[0]!;
       const rfY = this.rightOutFlank[1]!;
@@ -796,16 +797,16 @@ export class Hud {
       const rhY = this.rightOutFlank[7]!;
       rp.text(this.lastSpeedStr, rhX + pad, rhY - 6 * u, 21);
       const sw = rp.width(this.lastSpeedStr, 21);
-      rp.text('m/s', rhX + pad + sw + 7 * u, rhY - 6 * u, 14, INK, 'left', 'text', 0.8);
-      rp.text(dry ? 'Boost empty' : 'Boost', rfX + pad, rfY + 17 * u, 14, dry ? DANGER : INK, 'left', dry ? 'strong' : 'text', dry ? 1 : 0.8);
+      rp.text('m/s', rhX + pad + sw + 7 * u, rhY - 6 * u, 14, INK, 'left', 'text', 0.95);
+      rp.text(dry ? 'Boost empty' : 'Boost', rfX + pad, rfY + 17 * u, 14, dry ? DANGER : INK, 'left', dry ? 'strong' : 'text', dry ? 1 : 0.95);
 
       this.drawMissiles(rp, me, rx, ry + r);
 
-      // Danger: hits on a wider ring, at the side they come from.
+      // Danger: hits at the side they come from, inside the gauges so they never cover a number.
       for (let i = 0; i < this.hits.length; i++) {
         const hit = this.hits[i]!;
         const a = 1 - hit.age / HIT_LIFE;
-        const rr = r + 36 * u;
+        const rr = HIT_RING * u;
         const span = 0.13 + 0.12 * hit.weight;
         rp.c.beginPath();
         for (let j = 0; j < HIT_K.length; j++) {
@@ -815,7 +816,7 @@ export class Hud {
           if (j === 0) rp.c.moveTo(hx, hy);
           else rp.c.lineTo(hx, hy);
         }
-        rp.line(DANGER, 3 + 7 * hit.weight, a);
+        rp.line(DANGER, hitWidth(hit.weight), a);
       }
     }
 
@@ -1041,7 +1042,7 @@ export class Hud {
         const a = this.occluded(foe.id, me.pos, foe.pos, foe.id) ? 0.35 : 1;
         pen.octagon(p.x, p.y, 7 * u);
         pen.line(sideOf(foe.team), 2, a);
-        pen.text(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), 'left', 'text', a);
+        this.objectiveLabel(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), a);
       }
       return;
     }
@@ -1058,8 +1059,15 @@ export class Hud {
       const a = this.occluded(g.id, me.pos, pos, foe.id) ? 0.35 : 1;
       pen.octagon(p.x, p.y, 7 * u);
       pen.line(sideOf(foe.team), 2, a);
-      if (!quiet) pen.text(foe.shielded ? `Generator ${metres(dist(pos, me.pos))}` : POINT_NAMES[g.kind], p.x + 13 * u, p.y + 5 * u, 13, sideOf(foe.team), 'left', 'text', a);
+      if (!quiet) this.objectiveLabel(foe.shielded ? `Generator ${metres(dist(pos, me.pos))}` : POINT_NAMES[g.kind], p.x + 13 * u, p.y + 5 * u, 13, sideOf(foe.team), a);
     }
+  }
+
+  /** Left out while it would run into the target's bracket or caption. */
+  private objectiveLabel(s: string, x: number, y: number, size: number, color: string, alpha: number): void {
+    const { pen } = this;
+    if (overlaps(this.captionBox, x, y - size * pen.u, x + pen.width(s, size, 'text'), y + 4 * pen.u)) return;
+    pen.text(s, x, y, size, color, 'left', 'text', alpha);
   }
 
   private findTarget(state: WorldState, me: ShipState): Target | null {
@@ -1167,10 +1175,19 @@ export class Hud {
     const s = flip ? -1 : 1;
     const x = p.x + s * (r + 12 * u);
     const align = flip ? 'right' : 'left';
-    pen.text(t.name, x, p.y - 7 * u, 17, color, align, 'strong', alpha);
+    // Out of sight the bracket fades, but its caption is still there to be read.
+    const ink = occluded ? 0.65 : 1;
+    pen.text(t.name, x, p.y - 7 * u, 17, color, align, 'strong', ink);
     const status = locked ? 'Locked' : lock > 0 ? `Lock ${Math.floor(lock * 100)}%` : t.sub;
-    pen.text(`${status}, ${metres(d)}`, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95 * alpha);
+    const line = `${status}, ${metres(d)}`;
+    pen.text(line, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95 * ink);
     const l = 62 * u * s;
+    const end = x + s * Math.max(pen.width(t.name, 17), pen.width(line, 14, locked ? 'strong' : 'text'), 62 * u);
+    const back = p.x - s * r;
+    this.captionBox[0] = Math.min(back, end);
+    this.captionBox[1] = p.y - Math.max(r, 24 * u);
+    this.captionBox[2] = Math.max(back, end);
+    this.captionBox[3] = p.y + Math.max(r, 30 * u);
     if (t.shield !== null) {
       const sy = p.y + 20 * u;
       pen.seg(x, sy, x + l, sy);
