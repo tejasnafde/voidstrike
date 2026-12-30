@@ -200,10 +200,10 @@ ${SHIP_LIVERY}`,
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-{
+#ifdef USE_MAP
   gGrain = texture2D(uGrain, vMapUv * uDetail).xyz - vec3(0.5);
   diffuseColor.rgb *= 1.0 + gGrain.z * 0.16;
-}`,
+#endif`,
       )
       .replace(
         '#include <metalnessmap_fragment>',

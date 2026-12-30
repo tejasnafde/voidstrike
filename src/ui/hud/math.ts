@@ -1,6 +1,16 @@
 import type { Quat, ShipState, Vec3 } from '../../shared/types';
 
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+/** Inner radius of the gauge ring, and of the marks inside it that show where hits come from, in design pixels. */
+export const RING = 172;
+export const HIT_RING = RING - 20;
+/** Line width of a hit mark: weight 0.4 for a graze to 1. */
+export const hitWidth = (weight: number): number => 3 + 7 * weight;
+
+/** True if the box [left, top, right, bottom] and these edges share any ground. */
+export const overlaps = (box: Float64Array, left: number, top: number, right: number, bottom: number): boolean =>
+  left < box[2]! && right > box[0]! && top < box[3]! && bottom > box[1]!;
+
 export const dist = (a: Vec3, b: Vec3): number => {
   const dx = a[0] - b[0];
   const dy = a[1] - b[1];

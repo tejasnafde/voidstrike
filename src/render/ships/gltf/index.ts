@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTFParser } from 'three/addons/loaders/GLTFLoader.js';
 import { SHIP_STATS } from '../../../shared/ships';
 import type { HardpointState, ShipClassId, Team } from '../../../shared/types';
 import type { CapitalModel, ShipModel } from '../index';
@@ -36,10 +37,13 @@ export function preloadShipModels(gl: THREE.WebGLRenderer): Promise<void> {
     MeshoptDecoder.useWorkers?.(1);
     const loader = new GLTFLoader().setKTX2Loader(pictures).setMeshoptDecoder(MeshoptDecoder);
     const names = FACTION.flatMap((f) => [...CLASSES, 'capital'].map((c) => `${f}-${c}`));
+    const lost: string[] = [];
     await Promise.all(
       names.map(async (name) => {
         try {
           const gltf = await loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
+          const pictures = await missingPictures(gltf.parser);
+          if (pictures.length > 0) lost.push(`${name}.glb (${pictures.join(', ')})`);
           prepare(gltf.scene);
           templates.set(name, gltf.scene);
         } catch (e) {
@@ -47,6 +51,7 @@ export function preloadShipModels(gl: THREE.WebGLRenderer): Promise<void> {
         }
       }),
     );
+    if (lost.length > 0) console.warn(`Ship textures did not load, plain colour instead: ${lost.join('; ')}`);
     pictures.dispose();
     MeshoptDecoder.useWorkers?.(0);
   })().catch((e: unknown) => console.warn('Ship models did not load; the code-built ones stay', e)).finally(() => { settled = true; });
@@ -92,12 +97,31 @@ export function buildCapitalModelGltf(team: Team, hardpoints: readonly Hardpoint
   return buildCapitalFrom(template, team, ENGINE_TINT[team], hardpoints);
 }
 
+/** Names of the pictures in a model file that could not be read. The loader leaves them out and goes on. */
+export async function missingPictures(parser: GLTFParser): Promise<string[]> {
+  const { textures = [], images = [] } = parser.json as { textures?: { source?: number; extensions?: { KHR_texture_basisu?: { source: number } } }[]; images?: { name?: string }[] };
+  const loaded = await Promise.all(textures.map((_, i) => parser.getDependency('texture', i) as Promise<THREE.Texture | null>));
+  return textures.flatMap((t, i) => {
+    const source = t.extensions?.KHR_texture_basisu?.source ?? t.source ?? i;
+    return loaded[i] ? [] : [images[source]?.name ?? `picture ${source}`];
+  });
+}
+
+/** The file's own numbers only scale its pictures: without them a hull would be white, all metal and glowing. */
+export function plainWithout(m: THREE.MeshStandardMaterial): void {
+  if (m.transparent) return;
+  if (!m.map) m.color.set(0x8b95a5);
+  if (!m.metalnessMap) { m.metalness = 0.15; m.roughness = 0.6; }
+  if (!m.emissiveMap) m.emissive.set(0);
+}
+
 function prepare(scene: THREE.Group): void {
   scene.updateMatrixWorld(true);
   scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const m = o.material as THREE.MeshStandardMaterial;
     for (const t of [m.map, m.normalMap, m.roughnessMap, m.aoMap, m.emissiveMap]) if (t) t.anisotropy = 8;
+    plainWithout(m);
     const g = o.geometry as THREE.BufferGeometry;
     // A moving part is stored around its own hinge: the paint needs its place on the ship.
     if (o.position.lengthSq() > 0) {
