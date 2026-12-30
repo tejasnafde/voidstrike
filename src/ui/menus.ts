@@ -20,6 +20,20 @@ interface DesktopDisplay {
   onChange(cb: (full: boolean) => void): void;
 }
 
+/** Also from electron/preload.cjs, for the desktop app that updates itself. */
+interface DesktopShell {
+  update(): keyof typeof UPDATE | null;
+  onUpdate(fn: () => void): void;
+  restart(): void;
+  playing(on: boolean): void;
+}
+const UPDATE = {
+  reload: 'A new version is ready. Restart to play it.',
+  install: 'A new version is ready. Restart to install it.',
+  page: 'A new version is out. Open the page to download it.',
+};
+export const desktopShell = (): DesktopShell | undefined => (window as { shell?: DesktopShell }).shell;
+
 interface Screen {
   el: HTMLElement;
   /** Where the plate's edge meets the top of the screen, in rem. */
@@ -281,6 +295,12 @@ export class Menus {
     ];
     // Only the desktop app can close itself.
     if (/electron/i.test(navigator.userAgent)) items.push(action('Quit', () => window.close()));
+    // One line above the list, last in the order so that nobody lands on it unasked.
+    const shell = desktopShell();
+    const news = action('', () => shell?.restart(), undefined, () => !shell?.update());
+    news.el.classList.add('news');
+    if (shell) items.push(news);
+    shell?.onUpdate(() => this.current === 'title' && this.refresh());
     const list = h('div.list', null, ...items.map((i) => i.el));
     const word = (cls: string): HTMLElement => h(`div.${cls}` as 'div', null, h('span', null, 'Void', h('i'), 'strike'));
     const el = h(
@@ -295,6 +315,9 @@ export class Menus {
         rejoin.el.style.display = off ? 'none' : '';
         // One more row, so the list starts one row higher.
         list.style.top = off ? '45rem' : '39rem';
+        const how = shell?.update();
+        news.el.style.display = how ? '' : 'none';
+        setText(news.el.firstElementChild as HTMLElement, how ? UPDATE[how] : '');
       },
     });
   }

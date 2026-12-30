@@ -1,3 +1,5 @@
+# By hand: makes and checks the packages, with no secret. For a tag v*: also signs an update and
+# puts all of it on a draft release, which a person looks at and publishes. See docs/DESKTOP.md.
 name: Desktop packages
 
 on:
@@ -9,9 +11,7 @@ on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: read
-  actions: read
+permissions: {}
 
 env:
   # For the checks on machines with no GPU at all, never in the packages. The first frames of a
@@ -19,8 +19,30 @@ env:
   SOFTWARE_GL: --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-watchdog
 
 jobs:
+  # Says no in a minute, and not after half an hour of building.
+  ready:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Is the tag right, and is the signing key there?
+        run: node electron/release.mjs ready "$GITHUB_REF_NAME"
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+
+  # Runs the tests and much code from npm, so it holds no secret and can write nothing.
   package:
-    if: ${{ !inputs.mac_run }}
+    needs: ready
+    if: ${{ !cancelled() && !inputs.mac_run && (needs.ready.result == 'success' || needs.ready.result == 'skipped') }}
     strategy:
       fail-fast: false
       matrix:
@@ -29,13 +51,17 @@ jobs:
           - { os: macos-15, script: 'desktop:mac', name: macos }
           - { os: ubuntu-latest, script: 'desktop:linux', name: linux }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
+    permissions:
+      contents: read
     env:
       # Both builds are unsigned for now.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -44,9 +70,10 @@ jobs:
             electron/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run desktop:install
       - run: npm run ${{ matrix.script }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voidstrike-${{ matrix.name }}
           path: |
@@ -54,6 +81,15 @@ jobs:
             release/*.exe
             release/*.AppImage
             release/*.tar.gz
+          if-no-files-found: error
+      - name: The game as one file, for the updater
+        if: matrix.name == 'linux'
+        run: node electron/release.mjs bundle dist "release/Voidstrike-$(node -p "require('./electron/package.json').version").bundle"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.name == 'linux'
+        with:
+          name: voidstrike-bundle
+          path: release/*.bundle
           if-no-files-found: error
 
       # The packages just uploaded are unpacked and started, not the folders they were made from.
@@ -82,7 +118,14 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2t64
           chmod +x release/*.AppImage
           xvfb-run -a -s '-screen 0 1280x720x24' node electron/check.mjs release/*.AppImage shots/appimage --ci --menu-only -- $SOFTWARE_GL
-      - uses: actions/upload-artifact@v4
+      # Packed once more, with a server on this machine and a key made on the spot.
+      - name: The packaged game updates itself
+        if: matrix.name != 'linux' && !cancelled()
+        run: node electron/check-update.mjs shots/update ${{ matrix.name == 'windows' && '--installer' || '' }}
+      - name: The packaged game updates itself (Linux)
+        if: matrix.name == 'linux' && !cancelled()
+        run: xvfb-run -a -s '-screen 0 1280x720x24' node electron/check-update.mjs shots/update -- $SOFTWARE_GL
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
           name: check-${{ matrix.name }}
@@ -94,17 +137,22 @@ jobs:
   # starts and that it has the same graphics libraries as the Apple silicon one, not that it draws.
   mac-intel:
     needs: package
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (inputs.mac_run || needs.package.result != 'skipped') }}
     runs-on: macos-15-intel
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       # Only Playwright is needed here, not Electron itself.
       - run: npm --prefix electron ci --ignore-scripts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: voidstrike-macos
           path: release
@@ -118,9 +166,41 @@ jobs:
           diff <(ls "arm64/$libs") <(ls "try/$libs")
           for lib in "try/$libs"/*.dylib; do lipo "$lib" -verify_arch x86_64; done
           node electron/check.mjs try/Voidstrike.app/Contents/MacOS/Voidstrike shots --ci --no-gl
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
           name: check-macos-intel
           path: shots
           if-no-files-found: ignore
+
+  # Holds the key, so it installs nothing: Node, files of this repository, and gh.
+  release:
+    needs: [ready, package, mac-intel]
+    # Skipped jobs before it do not count as a yes.
+    if: ${{ !cancelled() && needs.ready.result == 'success' && needs.package.result == 'success' && needs.mac-intel.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: voidstrike-*
+          path: files
+          merge-multiple: true
+      - name: Sign the update
+        run: node electron/release.mjs sign files
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      - name: Put it on a draft
+        run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

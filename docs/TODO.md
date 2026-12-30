@@ -8,30 +8,19 @@ when it is done. Work in progress lives in branches, not here.
 - Sign the packages. Windows SmartScreen and macOS Gatekeeper warn on the unsigned
   builds.
 
-## Planned: self-updating
+## Self-updating: what is left
 
-A shared updater for Electron exists in the Higher Phase project (public repo
-tejasnafde/higher-phase, branch `build`, commit 6604832, folder `desktop/`, steps in
-`desktop/README.md`). Copy it; do not build a second one. Reported checked there: 13 of 13
-checks in packaged apps on macOS arm64 and Windows. Not yet checked there: a download from
-a real GitHub release, Intel Macs, SmartScreen. Owner decisions before it goes in: making
-the signing key (one per game, never shared; if it is lost no installed copy can update
-again, and a package built without a public key can never update itself), tagging and
-releasing, and a GitHub environment for macOS signing. Keep Voidstrike ready for it:
+It is built and switched off (`docs/DESKTOP.md`, "Updates").
 
-- The shell serves the game from one folder (`dist` in `electron/main.mjs`, behind
-  `app://game/`). Keep it that way, so the folder can later point at a downloaded
-  bundle outside the package. Nothing in the game may assume it lives inside the package.
-- One version number that the game and the shell both read. Today `package.json` and
-  `electron/package.json` each say 0.1.0 and `dist/build-info.json` holds the commit.
-  Put the version in `build-info.json` when the updater arrives.
-- The sim uses its own maths (`src/shared/dmath.ts`) so a match is identical on every
-  machine and engine version; the gate checks one baseline on Linux x64, Linux arm64 and
-  Windows. Measured 2026-12-29 with `dev/mathprobe.mjs`: the engine's `Math.sin`, `cos`,
-  `atan2`, `acos`, `asin` and `exp` differ between Node 24 on x64 and arm64, and between
-  Node 24 and Electron 45, so players on different shell versions would otherwise drift.
-  An update must still not mix game bundles of different versions in one match: PROTOCOL
-  covers this.
+- The signing key is not made yet, and the GitHub environment `release` does not exist. Copies
+  packaged before the key is in `electron/updates.json` can never update themselves.
+- macOS signing is undecided. Until then a new application is downloaded by hand on a Mac; new game
+  files need no certificate.
+- Never tried against a real GitHub release: only against a server on the same machine.
+- The sim uses its own maths (`src/shared/dmath.ts`) because the engine's `Math.sin`, `cos`, `atan2`,
+  `acos`, `asin` and `exp` differ between Node 24 on x64 and arm64, and between Node 24 and
+  Electron 45 (measured 2026-12-29 with `dev/mathprobe.mjs`). An update can put the same game on
+  different Electron versions, so keep it that way.
 
 ## Known issues
 
@@ -47,5 +36,5 @@ releasing, and a GitHub environment for macOS signing. Keep Voidstrike ready for
 ## Never tested
 
 - A real Intel Mac, Linux on a real GPU (CI only starts the packages, with
-  software drawing), installing with the Windows setup.exe, and a match between two machines over a
+  software drawing), installing with the Windows setup.exe by hand, and a match between two machines over a
   real network.

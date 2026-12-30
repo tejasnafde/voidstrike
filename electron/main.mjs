@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { buildZip, formatReportStamp, sanitizeValue, stripPaths, trimGpuInfo } from './diagnostics.mjs';
+import { createUpdater } from './updater.mjs';
 
 const here = import.meta.dirname;
 const dist = app.isPackaged ? path.join(here, 'dist') : path.join(here, '..', 'dist');
@@ -57,7 +58,7 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 
-// Code comes from the package only. unsafe-eval is for three's texture transcoder,
+// Code comes from the package or from a bundle signed by us. unsafe-eval is for three's texture transcoder,
 // which builds its bindings with new Function. Sockets are open for multiplayer signaling.
 const CSP = [
   "default-src 'self'",
@@ -73,21 +74,25 @@ const CSP = [
   "frame-src 'none'",
 ].join('; ');
 
-/** Answers app://game/<path> with the file dist/<path>. */
+/** Answers app://game/<path> with that file from the updater's bundle, or from dist/ in the package. */
 async function serve(request) {
   const url = new URL(request.url);
+  let name;
   let file;
   try {
-    file = path.join(dist, decodeURIComponent(url.pathname));
+    name = decodeURIComponent(url.pathname);
+    file = path.join(dist, name);
   } catch {
     return new Response('Bad path', { status: 400 });
   }
   if (url.host !== 'game' || !file.startsWith(dist + path.sep)) return new Response('Not found', { status: 404 });
   try {
-    const body = await readFile(file);
+    const body = game.files ? game.files.get(name.slice(1)) : await readFile(file);
+    if (!body) throw new Error('not in the bundle');
     // Vite hashes everything under /assets/, so Chromium can safely reuse both HTTP
     // and V8 bytecode caches across launches while index.html always revalidates.
-    const cache = url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+    // A bundle is in memory already, and nothing of it may outlive it.
+    const cache = !game.files && url.pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
     return new Response(body, {
       headers: {
         'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
@@ -102,14 +107,17 @@ async function serve(request) {
   }
 }
 
-function readBuildInfo() {
+function readJson(file) {
   try {
-    const raw = JSON.parse(readFileSync(path.join(dist, 'build-info.json'), 'utf8'));
-    return { version: raw.version || app.getVersion(), commit: raw.commit || 'unknown' };
+    return JSON.parse(readFileSync(file, 'utf8'));
   } catch {
-    return { version: app.getVersion(), commit: 'unknown' };
+    return {};
   }
 }
+/** The commit of the game in the package. */
+const packedCommit = readJson(path.join(dist, 'build-info.json')).commit || 'unknown';
+/** Which game is on: the one in the package, or a newer one that the updater fetched. */
+const about = () => ({ version: game.version, commit: game.build ?? packedCommit, shell: app.getVersion() });
 
 // One small text file a tester can send back. Previous run is kept as voidstrike.prev.log.
 const MAX_LOG_BYTES = 1024 * 1024;
@@ -117,11 +125,9 @@ let logFile = null;
 let prevLogFile = null;
 let logBytes = 0;
 let logCapped = false;
-let buildInfo = { version: '0.0.0', commit: 'unknown' };
 function openLog() {
   logBytes = 0;
   logCapped = false;
-  buildInfo = readBuildInfo();
   try {
     const dir = app.getPath('userData');
     mkdirSync(dir, { recursive: true });
@@ -139,7 +145,7 @@ function openLog() {
     logFile = null; // The game matters more than its log.
     prevLogFile = null;
   }
-  log(`Voidstrike ${buildInfo.version} (${buildInfo.commit}), Electron ${process.versions.electron}, ${os.version()} ${os.release()} ${process.arch}`);
+  log(`Electron ${process.versions.electron}, ${os.version()} ${os.release()} ${process.arch}`);
   log(`${os.cpus()[0]?.model}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM`);
   if (debugPort !== null) {
     log(`[vs] remote debugging enabled on 127.0.0.1:${debugPort}`);
@@ -173,6 +179,110 @@ function log(line) {
 }
 
 let win = null;
+
+/** The updater, and the game it chose: { version, build, files }. */
+let updater = null;
+let game = { version: app.getVersion(), build: null, files: null };
+/** Whether the title has been drawn, or nothing better than this is to be had. */
+let up = false;
+/** Whether the page there is that of this game. Until then, what is heard comes from the one before. */
+let there = false;
+let inMatch = false;
+let slow;
+// Three minutes is long for the slowest machine that can play. A bundle that hangs gets no more.
+const HANGS = 180_000;
+const LOOK_AGAIN = 15 * 60_000;
+// What src/main.ts writes to the console when the first picture of the title is drawn, and when
+// there will be none. A newer game in this shell has to go on writing the first one: without it
+// the game counts as hung. To change it, raise minShell in updates.json.
+const DRAWN = '[vs] first-menu-frame';
+const NO_PICTURE = 'Failed to load 3D renderer';
+
+function startUpdater() {
+  const { updates } = readJson(path.join(here, 'build-info.json'));
+  const exe = app.getPath('exe');
+  updater = createUpdater({
+    folder: path.join(app.getPath('userData'), 'updates'),
+    app: updates?.app,
+    releases: updates?.releases,
+    publicKey: app.isPackaged ? updates?.publicKey : '',
+    shell: app.getVersion(),
+    // The installer leaves its way out beside the game. An unpacked zip has none.
+    installed: process.platform === 'win32' && existsSync(path.join(path.dirname(exe), `Uninstall ${app.getName()}.exe`)),
+    log,
+    onWaiting: tellUpdate,
+  });
+  // The updater itself says no when it has asked a short while ago.
+  setInterval(() => up && void updater.check(), LOOK_AGAIN);
+}
+const tellUpdate = () => up && win?.webContents.send('vs:update', updater.waiting?.how ?? null);
+const say = (text) => win?.webContents.send('vs:say', text);
+
+/** Shows a game from its beginning. */
+function open(chosen) {
+  game = chosen;
+  up = there = inMatch = false;
+  updater.pause(false);
+  const { version, commit, shell: own } = about();
+  log(`Voidstrike ${version} (${commit}), in the application ${own}`);
+  clearTimeout(slow);
+  slow = setTimeout(() => {
+    if (!game.files) return noTitle('it took too long');
+    log('The page is ended: it took too long');
+    // A page stuck in a loop would never let go of the window. Its end is heard in createWindow.
+    win?.webContents.forcefullyCrashRenderer();
+  }, HANGS);
+  void win?.loadURL(`${ORIGIN}/index.html${checking ? '?perf' : ''}`);
+}
+
+/** The title is there: this game works. */
+function titleDrawn() {
+  if (up || !there) return;
+  up = true;
+  clearTimeout(slow);
+  log('Title drawn');
+  const instead = updater.good();
+  if (instead) say(`Version ${instead} did not start. This is ${game.version}, the last one that worked.`);
+  tellUpdate();
+  void updater.check();
+}
+
+/** The game did not reach its title. False when there is no other to go back to. */
+function goBack(why) {
+  if (up) return false;
+  log(`The game ${game.version} did not get as far as its title: ${why}`);
+  clearTimeout(slow);
+  const other = updater.failed();
+  if (other) open(other);
+  return other !== null;
+}
+function noTitle(why) {
+  if (up || goBack(why)) return;
+  // The game from the package, on a computer that cannot draw it. The menu may
+  // still stand, and a newer version may be the cure, so that is looked for.
+  up = true;
+  void updater.check();
+}
+
+/** The player pressed the line about the new version. It is on the title page only. */
+async function restart() {
+  if (!up || inMatch) return;
+  const how = updater.waiting?.how;
+  if (how === 'reload') open(updater.choose());
+  else if (how === 'page') void shell.openExternal(updater.page);
+  else if (how === 'install') {
+    if (await updater.install()) return app.quit();
+    say('The new version could not be installed. The game will fetch it again.');
+    tellUpdate();
+  }
+}
+
+/** Nothing is looked for or fetched during a match. */
+function setPlaying(on) {
+  inMatch = on;
+  updater.pause(on);
+  if (!on && up) void updater.check();
+}
 
 // Full screen or a window: chosen in Settings, with F11 or from the menu, and kept for the next start.
 const displayFile = () => path.join(app.getPath('userData'), 'display.json');
@@ -242,8 +352,7 @@ async function saveDiagnosticsReport() {
       {
         createdAt: new Date().toISOString(),
         app: {
-          version: buildInfo.version,
-          commit: buildInfo.commit,
+          ...about(),
           electron: process.versions.electron,
           chrome: process.versions.chrome,
           node: process.versions.node,
@@ -343,6 +452,7 @@ function createWindow() {
       if (!event.url.startsWith(`${ORIGIN}/`)) event.preventDefault();
     });
   }
+  page.on('did-navigate', () => (there = true));
   page.on('will-attach-webview', (event) => event.preventDefault());
 
   if (checking) {
@@ -366,13 +476,17 @@ function createWindow() {
   page.on('console-message', (event) => {
     if (event.level === 'warning' || event.level === 'error') {
       log(`page ${event.level}: ${event.message}`);
+      // Nothing was caught on the way to the title. A new game goes back at once; the one in the
+      // package may still get there.
+      if (event.level === 'error' && there && !up && ((game.files && event.message.startsWith('Uncaught')) || event.message.startsWith(NO_PICTURE))) noTitle('it threw an error');
     } else if (event.level === 'info' && event.message.startsWith('[vs]')) {
       log(event.message);
+      if (event.message.startsWith(DRAWN)) titleDrawn();
     }
   });
   page.on('render-process-gone', (_event, details) => {
     log(`page process gone: ${details.reason} (${details.exitCode})`);
-    if (details.reason !== 'clean-exit') app.quit();
+    if (details.reason !== 'clean-exit' && !goBack('the page stopped')) app.quit();
   });
   page.on('unresponsive', () => log('page unresponsive'));
 
@@ -386,6 +500,7 @@ function createWindow() {
   win.on('blur', release);
   win.on('closed', () => {
     release();
+    clearTimeout(slow);
     win = null;
   });
 
@@ -399,7 +514,7 @@ function createWindow() {
     if (startsFullScreen()) win?.setFullScreen(true);
     win?.show();
   });
-  void win.loadURL(`${ORIGIN}/index.html${checking ? '?perf' : ''}`);
+  open(updater.choose());
 }
 
 // Windows needs no menu, and its shortcuts (Ctrl+W, Ctrl+R, Alt) would hit players.
@@ -434,6 +549,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     openLog();
+    startUpdater();
     const allowed = new Set(['pointerLock', 'fullscreen', 'clipboard-sanitized-write']);
     session.defaultSession.setPermissionRequestHandler((_page, permission, done) => done(allowed.has(permission)));
     session.defaultSession.setPermissionCheckHandler((_page, permission) => allowed.has(permission));
@@ -441,6 +557,9 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('vs:save-diagnostics', () => saveDiagnosticsReport());
     ipcMain.handle('vs:get-display', () => win?.isFullScreen() ?? false);
     ipcMain.on('vs:set-display', (_event, full) => setDisplay(full === true));
+    ipcMain.on('vs:restart', () => void restart());
+    ipcMain.on('vs:playing', (_event, on) => there && setPlaying(on === true));
+    ipcMain.on('vs:broken', () => there && noTitle('no page was drawn'));
     setMenu();
     createWindow();
     app.getGPUInfo('complete').then(

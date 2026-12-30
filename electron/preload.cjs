@@ -1,5 +1,6 @@
 // F3 shows frames per second, the worst frame and the GPU, for testers to read out.
-// Also gives the Settings screen its diagnostics report button and the display switch.
+// Also gives the Settings screen its diagnostics report button and the display switch,
+// tells the page when a new version can be had, and shows what the shell has to say.
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('voidstrikeDesktop', {
@@ -10,6 +11,39 @@ contextBridge.exposeInMainWorld('voidstrikeDesktop', {
     set: (full) => ipcRenderer.send('vs:set-display', full === true),
     onChange: (cb) => ipcRenderer.on('vs:display', (_event, full) => cb(full)),
   },
+});
+
+// The updater's side of the page. A game may be newer than the shell it runs in,
+// so it has to do without this, and what is here stays as it is.
+let update = null;
+let heard = () => {};
+contextBridge.exposeInMainWorld('shell', {
+  /** null, or how the new version is had: 'reload', 'install' or 'page'. */
+  update: () => update,
+  onUpdate: (fn) => void (heard = fn),
+  restart: () => ipcRenderer.send('vs:restart'),
+  /** During a match nothing is looked for, fetched or put in place. */
+  playing: (on) => ipcRenderer.send('vs:playing', on === true),
+});
+ipcRenderer.on('vs:update', (_event, how) => {
+  update = how;
+  heard();
+});
+
+// A script that cannot be fetched. What a script throws is not heard here, in a
+// world of its own: the shell reads it off the console.
+window.addEventListener('error', (event) => event.target?.tagName === 'SCRIPT' && ipcRenderer.send('vs:broken'), true);
+window.addEventListener('DOMContentLoaded', () => !document.getElementById('game') && ipcRenderer.send('vs:broken'));
+
+let line = null;
+ipcRenderer.on('vs:say', (_event, text) => {
+  line?.remove();
+  const mine = (line = document.createElement('div'));
+  mine.id = 'shell-say';
+  mine.textContent = text;
+  mine.style.cssText = 'position:fixed;right:24px;top:24px;z-index:9999;padding:8px 14px;background:#000c;color:#fff;font:16px/1.4 sans-serif;pointer-events:none';
+  document.body.append(mine);
+  setTimeout(() => mine.remove(), 10_000);
 });
 
 let box = null;
