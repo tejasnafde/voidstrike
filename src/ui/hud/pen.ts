@@ -16,6 +16,9 @@ export const sideOf = (t: Team): string => SIDE[t];
 const FACES = { text: `"${TEXT}", ${FALLBACK}`, strong: `"${STRONG}", ${FALLBACK}`, hull: `"${HULL}", ${FALLBACK}` };
 export type Face = keyof typeof FACES;
 const TAN = Math.SQRT2 - 1;
+/** Small HUD labels promote to the heavier face and stay above this pixel size so strokes stay solid. */
+const SMALL_LABEL_PX = 17;
+const MIN_LABEL_PX = 11.5;
 
 export class Pen {
   /** One design pixel at 1440 by 900. */
@@ -56,7 +59,10 @@ export class Pen {
     const key = `${face}:${size}`;
     let f = this.fontCache.get(key);
     if (f === undefined) {
-      f = `${(size * this.u).toFixed(1)}px ${FACES[face]}`;
+      const scaled = size * this.u;
+      const px = scaled < MIN_LABEL_PX ? MIN_LABEL_PX : scaled;
+      const resolved: Face = face === 'text' && scaled <= SMALL_LABEL_PX ? 'strong' : face;
+      f = `${px.toFixed(1)}px ${FACES[resolved]}`;
       if (this.fontCache.size > 64) this.fontCache.clear();
       this.fontCache.set(key, f);
     }

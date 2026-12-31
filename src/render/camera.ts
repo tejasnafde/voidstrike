@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ShipState, WorldState } from '../shared/types';
+import { clampCameraSegment } from './cameraClamp';
 import { SHIP_SIZE } from './fleet';
 import { moonSurfaceRadius, WORLD } from './worldMap';
 
@@ -46,6 +47,7 @@ export class CameraRig {
   private mode: 'none' | 'chase' | 'death' | 'spectate' = 'none';
   private following = -1;
   private pull = 0;
+  private camFrac = 1;
   private kick = 0;
   private boost = 0;
   private trauma = 0;
@@ -87,6 +89,7 @@ export class CameraRig {
 
   private cut(): void {
     this.last.set(Infinity, 0, 0);
+    this.camFrac = 1;
   }
 
   private chase(s: ShipState, dt: number): void {
@@ -117,6 +120,11 @@ export class CameraRig {
     const high = length * 0.27 + 1.5;
     this.b.set(0, high, back).applyQuaternion(this.look);
     this.pos.copy(this.a).add(this.b);
+    const clear = clampCameraSegment(this.a, this.pos);
+    // Pull in immediately so the camera never enters a wall; ease back out in open space.
+    if (clear < this.camFrac) this.camFrac = clear;
+    else this.camFrac += (clear - this.camFrac) * ease(8, dt);
+    if (this.camFrac < 1) this.pos.copy(this.a).addScaledVector(this.b, this.camFrac);
     this.camera.quaternion.copy(this.look);
     // Aim a little above the ship so the crosshair has clear sky.
     this.camera.rotateX(-0.035);
@@ -146,6 +154,8 @@ export class CameraRig {
     const a = t * 0.16;
     this.b.set(Math.sin(a) * r, r * 0.26 + t * 2, Math.cos(a) * r).applyQuaternion(this.look);
     this.a.copy(this.wreck).add(this.b);
+    const clear = clampCameraSegment(this.wreck, this.a);
+    if (clear < 1) this.a.copy(this.wreck).addScaledVector(this.b, clear);
     this.pos.lerp(this.a, ease(2.6, dt));
     this.m.lookAt(this.pos, this.wreck, this.b.set(0, 1, 0).applyQuaternion(this.look));
     this.shipQ.setFromRotationMatrix(this.m);
@@ -196,6 +206,8 @@ export class CameraRig {
     this.b.set(Math.sin(0.7 + t * 0.09) * length * 2.7, length * (0.55 + t * 0.03), Math.cos(0.7 + t * 0.09) * length * 2.7).applyQuaternion(this.look);
     this.a.set(target.pos[0], target.pos[1], target.pos[2]);
     this.pos.copy(this.a).add(this.b);
+    const clear = clampCameraSegment(this.a, this.pos);
+    if (clear < 1) this.pos.copy(this.a).addScaledVector(this.b, clear);
     this.b.set(target.vel[0], target.vel[1], target.vel[2]).multiplyScalar(0.05);
     this.m.lookAt(this.pos, this.a.add(this.b), this.b.set(0, 1, 0).applyQuaternion(this.look));
     this.camera.quaternion.setFromRotationMatrix(this.m);
@@ -237,6 +249,7 @@ export class CameraRig {
 
   reset(): void {
     this.mode = 'none';
+    this.camFrac = 1;
     this.trauma = 0;
     this.kick = 0;
     this.boost = 0;

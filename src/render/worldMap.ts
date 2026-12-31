@@ -1,4 +1,5 @@
 import type { Vec3 } from '../shared/types';
+import { CARRIER_SOLIDS } from '../shared/carrierHull';
 import * as MAP from '../shared/map';
 
 // Everything render knows about the arena comes through here. Capital ship poses
@@ -14,6 +15,7 @@ export const WORLD = {
   sunDir: MAP.BACKDROP.sunDir,
   capitals: MAP.CAPITALS,
   capitalHull: MAP.CAPITAL_HULL,
+  carrierSolids: CARRIER_SOLIDS,
   capitalHardpoints: MAP.CAPITAL_HARDPOINTS,
   capitalSize: MAP.CAPITAL_SIZE,
   hangar: MAP.HANGAR,

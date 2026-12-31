@@ -6,7 +6,7 @@ import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState,
 import { type Assist, NO_ASSIST } from './flight';
 import { capitalAt, clearSight, segmentHit } from './terrain';
 import { clamp, dist, dot, forward, normalize, rotate, lookAlong } from './vec';
-import { type Ctx, HARDPOINTS, enemyOf, hardpointOpen, isTarget, leadPoint, rand, shipById, targetPos, targetVel } from './world';
+import { type Ctx, HARDPOINTS, enemyOf, hardpointOpen, hardpointState, isTarget, leadPoint, rand, shipById, targetPos, targetVel } from './world';
 
 const DT = TICK_DT;
 
@@ -297,26 +297,31 @@ function offNose(ship: ShipState, p: Vec3): number {
   return l < 1 ? 0 : acos(clamp((x * fwd[0] + y * fwd[1] + z * fwd[2]) / l, -1, 1));
 }
 
+const isTurret = (state: Ctx['state'], id: number): boolean => hardpointState(state, id)?.kind === 'turret';
+
 function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): void {
   const { state } = ctx;
   const before = ship.lockTargetId;
   if (before >= 0 && (!isTarget(ctx, ship.team, before) || dist(targetPos(state, before)!, ship.pos) > 4500)) ship.lockTargetId = -1;
 
   if (cmd.cycleTarget && !ship.lastInput?.cycleTarget) {
-    // Nearest the crosshair first; pressing again walks outward and wraps.
-    const list: { id: number; off: number }[] = [];
-    const consider = (id: number, p: Vec3): void => {
+    // Nearest the crosshair first (ships and objective hardpoints before turrets); pressing again walks outward and wraps.
+    const list: { id: number; off: number; rank: number }[] = [];
+    const consider = (id: number, p: Vec3, penalty = 0): void => {
       const off = offNose(ship, p);
-      if (off < 0.9 && dist(p, ship.pos) < 4000) list.push({ id, off });
+      if (off < 0.9 && dist(p, ship.pos) < 4000) list.push({ id, off, rank: off + penalty });
     };
     for (const s of state.ships) if (s.alive && s.team !== ship.team) consider(s.id, s.pos);
-    for (const [id, h] of HARDPOINTS) if (h.team !== ship.team && isTarget(ctx, ship.team, id)) consider(id, h.pos);
-    list.sort((a, b) => a.off - b.off || a.id - b.id);
+    for (const [id, h] of HARDPOINTS) {
+      if (h.team !== ship.team && isTarget(ctx, ship.team, id)) consider(id, h.pos, isTurret(state, id) ? 0.25 : 0);
+    }
+    list.sort((a, b) => a.rank - b.rank || a.id - b.id);
     const at = list.findIndex((t) => t.id === ship.lockTargetId);
-    const next = list[(at + 1) % Math.max(1, list.length)];
+    // If the current target is well off the nose, snap straight to what sits under the crosshair.
+    const next = at < 0 || list[at]!.off > 0.45 ? list[0] : list[(at + 1) % Math.max(1, list.length)];
     if (next) ship.lockTargetId = next.id;
   } else if (ship.lockTargetId < 0) {
-    // Nothing chosen: take the enemy ship nearest the crosshair.
+    // Nothing chosen: take the enemy ship or visible open hardpoint nearest the crosshair (objectives before turrets).
     let best = 0.45;
     for (const s of state.ships) {
       if (!s.alive || s.team === ship.team || dist(s.pos, ship.pos) > 2500) continue;
@@ -325,6 +330,39 @@ function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): v
         best = off;
         ship.lockTargetId = s.id;
       }
+    }
+    for (const [id, h] of HARDPOINTS) {
+      if (h.team === ship.team || !isTarget(ctx, ship.team, id) || dist(h.pos, ship.pos) > 2500) continue;
+      const off = offNose(ship, h.pos);
+      const rank = off + (isTurret(state, id) ? 0.2 : 0);
+      if (rank < best && sightTo(ship.pos, h.pos)) {
+        best = rank;
+        ship.lockTargetId = id;
+      }
+    }
+  } else if (ship.pilotId !== null && ship.lockProgress === 0) {
+    // Human whose current target is out of lock view/range: acquire a visible enemy ship or objective hardpoint under the nose.
+    const curPos = targetPos(state, ship.lockTargetId)!;
+    if (offNose(ship, curPos) > 0.65 || dist(curPos, ship.pos) > MISSILE.lockRange || !sightTo(ship.pos, curPos)) {
+      let best = 0.24;
+      let pick = -1;
+      for (const s of state.ships) {
+        if (!s.alive || s.team === ship.team || dist(s.pos, ship.pos) > MISSILE.lockRange) continue;
+        const off = offNose(ship, s.pos);
+        if (off < best && sightTo(ship.pos, s.pos)) {
+          best = off;
+          pick = s.id;
+        }
+      }
+      for (const [id, h] of HARDPOINTS) {
+        if (h.team === ship.team || !isTarget(ctx, ship.team, id) || isTurret(state, id) || dist(h.pos, ship.pos) > MISSILE.lockRange) continue;
+        const off = offNose(ship, h.pos);
+        if (off < best && sightTo(ship.pos, h.pos)) {
+          best = off;
+          pick = id;
+        }
+      }
+      if (pick >= 0) ship.lockTargetId = pick;
     }
   }
   if (ship.lockTargetId !== before) ship.lockProgress = 0;

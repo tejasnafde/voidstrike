@@ -1,10 +1,11 @@
 import { TICK_DT } from '../shared/constants';
 import { exp, sin } from '../shared/dmath';
-import { BOUNDARY } from '../shared/map';
+import { BOUNDARY, CAPITAL_HARDPOINTS } from '../shared/map';
 import { EVADE, FEEL, SHIP_STATS } from '../shared/ships';
-import type { InputCmd, ShipState, Vec3 } from '../shared/types';
+import type { CapitalState, InputCmd, ShipState, Vec3 } from '../shared/types';
 import { worldDistance, worldNormal } from './terrain';
 import { clamp, dot, forward, len, normalize, spinLocal, turnToward, unrotate } from './vec';
+import { HARDPOINTS } from './world';
 
 // Moves one ship by one tick from its own state and one input. No randomness and
 // no look at other ships, so a client can replay it exactly.
@@ -142,6 +143,46 @@ function holdBoundary(ship: ShipState): void {
   // Already heading in: leave the pilot alone.
   if (dot(fwd, slide) > 0.3) return;
   turnToward(ship.rot, fwd, slide, Math.min(2.6, 0.5 + 2.4 * depth) * DT);
+}
+
+/** Push a ship out of alive capital hardpoints (shield generators, turrets, engine nozzles, bridge). */
+export function collideHardpoints(capitals: readonly CapitalState[], ship: ShipState): number {
+  const p = ship.pos;
+  const shipRadius = SHIP_STATS[ship.cls].radius;
+  let worst = -1;
+  for (let ci = 0; ci < capitals.length; ci++) {
+    const cap = capitals[ci]!;
+    if (!cap.alive) continue;
+    if (Math.abs(p[0] - cap.pos[0]) > 480 || Math.abs(p[1] - cap.pos[1]) > 260 || Math.abs(p[2] - cap.pos[2]) > 280) continue;
+    for (let hi = 0; hi < cap.hardpoints.length; hi++) {
+      const h = cap.hardpoints[hi]!;
+      if (!h.alive) continue;
+      const info = HARDPOINTS.get(h.id)!;
+      const need = shipRadius + CAPITAL_HARDPOINTS[info.index]!.radius;
+      const dx = p[0] - info.pos[0];
+      const dy = p[1] - info.pos[1];
+      const dz = p[2] - info.pos[2];
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= need * need) continue;
+      const d = Math.sqrt(d2);
+      if (d > 1e-4) {
+        normal[0] = dx / d;
+        normal[1] = dy / d;
+        normal[2] = dz / d;
+      } else {
+        normal[0] = info.up[0];
+        normal[1] = info.up[1];
+        normal[2] = info.up[2];
+      }
+      const push = need - d;
+      p[0] += normal[0] * push;
+      p[1] += normal[1] * push;
+      p[2] += normal[2] * push;
+      const hit = bounce(ship, normal, 0.35);
+      if (hit > worst) worst = hit;
+    }
+  }
+  return worst;
 }
 
 /** Push a ship out of solid ground. Returns the speed it hit with, or -1 when it touched nothing. */
