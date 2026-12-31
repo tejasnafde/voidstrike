@@ -14,7 +14,7 @@ MATS = {
     4: ('accent', (176, 128, 44), 0.5, 0.0),
     5: ('burnt', (112, 98, 90), 0.42, 1.0),
     6: ('rubber', (26, 26, 27), 0.82, 0.0),
-    7: ('suit', (172, 82, 32), 0.85, 0.0),
+    7: ('suit', (200, 92, 28), 0.85, 0.0),
     8: ('helmet', (196, 192, 184), 0.35, 0.0),
     9: ('screen', (10, 14, 16), 0.25, 0.0),
     10: ('copper', (168, 112, 76), 0.4, 1.0),
@@ -608,7 +608,7 @@ class Painter:
         # From the distance to the edge, not from the baked bevel: that is a texel wide, so along an
         # edge at an angle to the texels it came and went, which drew teeth.
         w = np.maximum(0.014, 2.4 / self.tpm)
-        rim = (1 - step(w * 0.35, w * 1.5, self.rim)) * edges
+        rim = (1 - step(w * 0.3, w * 1.25, self.rim)) * edges
         seam = np.exp(-self.pd / 0.014) * 0.5
         n = self.fine * 0.6 + self.mid * 0.4
         x = (rim * 0.75 + lead_w * 0.62 + seam * 0.5) * (0.55 + amount) + (n - 0.5) * 1.35 + (self.big - 0.5) * 0.35

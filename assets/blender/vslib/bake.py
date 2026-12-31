@@ -134,7 +134,8 @@ def unwrap(ob, angle=62, margin=0.0014):
 def rim_distance(ob, g, reach=0.05, angle=28):
     """
     Metres from every texel to the nearest outer edge of its own surface, 9 when none is near.
-    Exact at any slant, unlike a baked bevel, which is about one texel wide.
+    Exact at any slant, unlike a baked bevel, which is about one texel wide. The facets of a round
+    part are not edges, however few it has: only what the mesh marks sharp counts, or a turn above 50 degrees.
     """
     me = ob.data
     get = lambda col, name, k, kind: (lambda a: (col.foreach_get(name, a), a.reshape(-1, k) if k > 1 else a)[1])(np.zeros(len(col) * k, kind))
@@ -152,7 +153,9 @@ def rim_distance(ob, g, reach=0.05, angle=28):
     pair = np.flatnonzero((e[1:] == e[:-1]) & np.append(e[2:] != e[1:-1], True) & np.insert(e[1:-1] != e[:-2], 0, True))
     A, B = order[pair], order[pair + 1]
     n0, n1 = nrm[poly[A]], nrm[poly[B]]
-    out = ((n0 * n1).sum(1) < math.cos(math.radians(angle))) & ((n0 * (mid[poly[B]] - mid[poly[A]])).sum(1) < 0)
+    sharp = get(me.edges, 'use_edge_sharp', 1, bool)[edge[A]]
+    turn = (n0 * n1).sum(1)
+    out = (turn < np.where(sharp, math.cos(math.radians(angle)), math.cos(math.radians(50)))) & ((n0 * (mid[poly[B]] - mid[poly[A]])).sum(1) < 0)
     size = g['mask'].shape[0]
     d = np.full((size, size), 9.0, np.float32)
     P = g['P']

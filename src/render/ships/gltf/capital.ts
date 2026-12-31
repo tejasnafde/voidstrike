@@ -3,7 +3,7 @@ import { CAPITAL_HARDPOINTS, HANGAR } from '../../../shared/map';
 import type { HardpointState, Team } from '../../../shared/types';
 import type { CapitalModel } from '../index';
 import { buildFx, type LampSpec, type ShipFx } from './fx';
-import { DAMAGE, grainTexture, NOISE, pickHits } from './hull';
+import { DAMAGE, grainTexture, METAL_READ, NOISE, pickHits } from './hull';
 import { CAPITAL_LIVERY, liveryOf } from './livery';
 import { mergeParts, type Part } from './parts';
 
@@ -33,7 +33,7 @@ interface Uniforms {
 }
 
 /** Chunks that read a sheet. Each read is moved by gShift; the mip level comes from the hardware. */
-const READS = ['map_fragment', 'roughnessmap_fragment', 'metalnessmap_fragment', 'normal_fragment_maps', 'aomap_fragment', 'emissivemap_fragment'] as const;
+const READS = ['map_fragment', 'roughnessmap_fragment', 'normal_fragment_maps', 'aomap_fragment', 'emissivemap_fragment'] as const;
 
 /**
  * Both sheets tile every 64 m, on a hull of 800. So the hull is cut into sections of 13 to 38 m and
@@ -151,7 +151,7 @@ ${CAPITAL_LIVERY}`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
-        `#include <metalnessmap_fragment>
+        `${METAL_READ.replace('vMetalnessMapUv', 'vMetalnessMapUv + gShift')}
 livery(diffuseColor.rgb, roughnessFactor, metalnessFactor);
 if (uRole == 1) diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 roughnessFactor = clamp(roughnessFactor + gGloss + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);`,

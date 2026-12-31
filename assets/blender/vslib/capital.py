@@ -159,7 +159,7 @@ class Capital:
         s = np.asarray(size, dtype=float) / 2
         self.frame_box(c, (s[0], 0, 0), (0, s[1], 0), (0, 0, s[2]), **kw)
 
-    def beam(self, a, b, w, h=None, tint=0.5, up=(0, 1, 0)):
+    def beam(self, a, b, w, h=None, tint=0.5, up=(0, 1, 0), kind='plate'):
         """Bar between two points: four plain sides."""
         a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
         d = unit(b - a)
@@ -170,7 +170,7 @@ class Capital:
         ring = [-s - t, s - t, s + t, -s + t]
         for i in range(4):
             p, q = ring[i], ring[(i + 1) % 4]
-            self.face([a + p, a + q, b + q, b + p][::-1], 'plate', tint)
+            self.face([a + p, a + q, b + q, b + p][::-1], kind, tint)
 
     def rod(self, prof, c, axis=(0, 0, 1), segs=12, kind='plate', tint=1.0, kinds=None):
         """Revolved profile [(radius, along)]; outside runs with increasing `along`, inside runs back."""
@@ -279,6 +279,7 @@ class Capital:
         """
         Machines in a trench, laid out as people would: a frame every few metres, one machine
         between two frames, and a pipe that runs past them all. a runs along the trench, b across, n out.
+        All of it is 'rib', bare steel: the livery paints plating, and a navy tank reads as hull.
         """
         r = self.rng
         bays = max(1, round(L / r.uniform(8.5, 11.0)))
@@ -286,11 +287,11 @@ class Capital:
         with self.near():
             side = r.choice((0.14, 0.86))
             q = o + b * H * side + n * tall * 0.75
-            self.beam(q, q + a * L, min(0.7, H * 0.1), tint=0.42)
+            self.beam(q, q + a * L, min(0.7, H * 0.1), tint=0.9, kind='rib')
             for k in range(bays):
                 at = o + a * w * k
                 if k:
-                    self.frame_box(at + b * H / 2 + n * tall * 0.3, b * H / 2, n * tall * 0.3, a * 0.35, tint=0.5 * tint)
+                    self.frame_box(at + b * H / 2 + n * tall * 0.3, b * H / 2, n * tall * 0.3, a * 0.35, side='rib', top='rib', tint=tint)
                 if r.random() > 0.75 * density:
                     continue
                 mid = at + a * w / 2 + b * H * (0.42 if side > 0.5 else 0.58)
@@ -298,13 +299,13 @@ class Capital:
                 tone = tint * r.uniform(0.75, 1.0)
                 if pick < 0.35:                 # a tank on its side
                     R, h = min(H * 0.24, tall * 0.5), w * r.uniform(0.25, 0.36)
-                    self.rod([(R * 0.55, -h), (R, -h * 0.86), (R, h * 0.86), (R * 0.55, h)], mid + n * R, a, 8, tint=tone)
+                    self.rod([(R * 0.55, -h), (R, -h * 0.86), (R, h * 0.86), (R * 0.55, h)], mid + n * R, a, 8, kind='rib', tint=np.minimum(tone * 1.3, 1))
                 elif pick < 0.7:                # a housing with its controls beside it
-                    self.frame_box(mid - a * w * 0.1 + n * tall * 0.36, b * H * 0.24, n * tall * 0.36, a * w * 0.2, side='vents', tint=tone)
-                    self.frame_box(mid + a * w * 0.25 + n * tall * 0.22, b * H * 0.16, n * tall * 0.22, a * w * 0.08, tint=tone * 0.7)
+                    self.frame_box(mid - a * w * 0.1 + n * tall * 0.36, b * H * 0.24, n * tall * 0.36, a * w * 0.2, side='vents', top='rib', tint=tone)
+                    self.frame_box(mid + a * w * 0.25 + n * tall * 0.22, b * H * 0.16, n * tall * 0.22, a * w * 0.08, side='rib', top='rib', tint=tone)
                 else:                           # a pump: drum on a foot, standing out of the trench floor
                     R = min(H * 0.28, w * 0.24)
-                    self.rod([(R, 0), (R, tall * 0.5), (R * 0.62, tall * 0.62), (R * 0.62, tall * 0.9), (0, tall * 0.9)], mid, n, 8, tint=tone)
+                    self.rod([(R, 0), (R, tall * 0.5), (R * 0.62, tall * 0.62), (R * 0.62, tall * 0.9), (0, tall * 0.9)], mid, n, 8, kind='rib', tint=np.minimum(tone * 1.3, 1))
 
     def rail(self, pts, h=1.2, gap=4.0, tint=(0.5, 0.4, 0.2)):
         with self.near():

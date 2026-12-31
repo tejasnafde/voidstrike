@@ -29,6 +29,8 @@ void paintHull(inout vec3 color, inout float rough, inout float metal, float d, 
   paint *= 1.0 - smoothstep(0.36, 0.26, color.g / max(color.r, 1e-3)) * smoothstep(0.05, 0.12, color.r);
   // Gold is the only paint with much red, half as much green and hardly any blue.
   float gold = smoothstep(0.42, 0.28, color.b / max(color.r, 1e-3)) * smoothstep(0.3, 0.42, color.g / max(color.r, 1e-3)) * smoothstep(0.05, 0.15, color.r);
+  // Where gold paint is worn to the metal, its colour still fills whole 4 x 4 blocks of the picture: teeth.
+  color = mix(color, vec3(dot(color, vec3(0.3333))), gold * (1.0 - paint));
   // Lifts the dust off light paint. Dark plates and machinery stay dark, or the ship goes flat.
   float tone = mix(light, sqrt(light), 0.6 * smoothstep(0.35, 0.7, light));
   float navy = cover(d) * (1.0 - gold);

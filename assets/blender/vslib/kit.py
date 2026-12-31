@@ -87,14 +87,13 @@ def pilot(ship, c, lean=0.12, suit=7):
         b((s * 0.27, 0.05, -0.02), (0.05, 0.16, 0.5), m=3, bev=0.01)
     ship.lathe([(0.14, 0.03), (0.17, 0.12), (0.185, 0.3), (0.225, 0.44), (0.17, 0.53), (0.075, 0.57), (0.065, 0.64)], (x, y, z + 0.08), 10,
                squash=0.62, rot=(-PI / 2 - lean, 0, 0), mat=suit, dens=1.5, smooth=60, fix=False)
-    b((0, 0.33, -0.06), (0.26, 0.3, 0.09), (-lean, 0, 0), 3, 0.02)
+    b((0, 0.31, -0.07), (0.2, 0.13, 0.07), (-lean, 0, 0), 3, 0.015)
     for s in (-1, 1):
         ship.tube([(x + s * 0.17, y + 0.49, z + 0.07), (x + s * 0.27, y + 0.4, z + 0.04), (x + s * 0.3, y + 0.16, z - 0.1), (x + s * 0.17, y + 0.12, z - 0.42)], (0.07, 0.078, 0.058, 0.045), 7, mat=suit, dens=1.5)
         b((s * 0.16, 0.12, -0.45), (0.09, 0.09, 0.1), m=6)
         ship.tube([(x + s * 0.11, y + 0.02, z - 0.02), (x + s * 0.13, y + 0.1, z - 0.5), (x + s * 0.13, y - 0.25, z - 0.8)], (0.09, 0.075, 0.055), 7, mat=suit, dens=1.5)
         ship.tube([(x + s * 0.09, y + 0.56, z - 0.02), (x + s * 0.07, y + 0.3, z - 0.085)], 0.018, 5, mat=6, dens=1.5)
-    b((0, 0.44, -0.075), (0.17, 0.12, 0.07), (-lean, 0, 0), 3)          # chest unit with its readout
-    b((0, 0.45, -0.115), (0.09, 0.05, 0.02), (-lean, 0, 0), 9)
+    b((0.03, 0.32, -0.11), (0.07, 0.04, 0.015), (-lean, 0, 0), 9)       # readout of the chest unit
     # Helmet. (across, up) are degrees from straight ahead; k swells the shell a little.
     ship.keeping = True
     h = np.array([x, y + 0.735, z + 0.06])
@@ -109,14 +108,14 @@ def pilot(ship, c, lean=0.12, suit=7):
         pc = np.stack(np.broadcast_arrays(u[None] * 0.16 + 3, v[:, None] * 0.16 + 3), -1)
         ship.grid((p + h)[::-1], pc[::-1], mat=m, dens=2.4, smooth=smooth, fix=False)
     shell(np.linspace(-180, 180, 17), np.array([-52, -30, -5, 20, 45, 68, 89]), 1.0, 8)
-    shell(np.linspace(-76, 76, 9), np.array([-27, -10, 8, 24]), 1.07, 15)                   # visor, proud of the shell
+    shell(np.linspace(-76, 76, 9), np.array([-15, -2, 11, 24]), 1.07, 15)                   # visor, proud of the shell
     shell(np.linspace(-84, 84, 9), np.array([22, 25, 34, 40]), 1.105, 16)                   # its hood
-    shell(np.linspace(-84, 84, 9), np.array([-33, -26]), 1.09, 6)                           # rubber seal below it
+    shell(np.linspace(-84, 84, 9), np.array([-21, -14]), 1.09, 6)                           # rubber seal below it
     ship.lathe([(0.125, 0.0), (0.135, 0.02), (0.135, 0.05), (0.11, 0.06)], h + [0, -0.185, 0.0], 12, rot=(-PI / 2, 0, 0), mat=2, dens=1.5, fix=False)
     for s in (-1, 1):                    # ear pieces
         ship.lathe([(0.052, 0.0), (0.052, 0.022), (0.036, 0.034), (0.004, 0.034)], h + [s * 0.132, -0.02, 0.03], 8, rot=(0, s * PI / 2, 0), mat=3, dens=2, fix=False)
     # Oxygen mask and its hose.
-    ship.lathe([(0.004, -0.085), (0.034, -0.085), (0.044, -0.05), (0.062, 0.02)], h + [0, -0.105, -0.115], 8, squash=0.85, rot=(-0.25, 0, 0), mat=6, dens=2, fix=False)
+    ship.lathe([(0.004, -0.085), (0.034, -0.085), (0.044, -0.05), (0.062, 0.02)], h + [0, -0.085, -0.135], 8, squash=0.85, rot=(-0.25, 0, 0), mat=6, dens=2, fix=False)
     ship.keeping = False
     ship.tube([(x, y + 0.61, z - 0.12), (x + 0.06, y + 0.5, z - 0.16), (x + 0.15, y + 0.36, z - 0.12), (x + 0.2, y + 0.2, z + 0.0)], 0.022, 6, mat=6, dens=1.5)
 

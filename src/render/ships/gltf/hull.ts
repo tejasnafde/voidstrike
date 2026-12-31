@@ -73,6 +73,9 @@ export function grainTexture(): THREE.DataTexture {
   return grain;
 }
 
+/** three's metalness chunk, reading alpha: assets/blender/pack.mjs stores metal there to keep its edges clean. */
+export const METAL_READ = (THREE.ShaderChunk as Record<string, string>)['metalnessmap_fragment']!.replace('texelMetalness.b', 'texelMetalness.a');
+
 export const NOISE = /* glsl */ `
 ${ZERO}
 float vh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -207,7 +210,7 @@ ${SHIP_LIVERY}`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
-        `#include <metalnessmap_fragment>
+        `${METAL_READ}
 livery(diffuseColor.rgb, roughnessFactor, metalnessFactor);
 diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 roughnessFactor = clamp(roughnessFactor + gGrain.z * 0.22 + gScorch * 0.35 - gRim * 0.4, 0.05, 1.0);

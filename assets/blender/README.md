@@ -27,6 +27,15 @@ output. The game builds without Blender.
    empties: `engine.N` (radius, depth), `light.*` (colour, blink), `muzzle.N`,
    `fire.N`. A moving part's `boost_turn` and `boost_shift` say how it opens.
 
+Rules for detail up close: no feature under two texels of the packed file (about 6 cm on a
+fighter, 12 cm on a carrier), or it turns to noise. Equipment is laid out as single machines between
+frames (`greeble`, `clutter`, `sheets.machinery`, `_plant`), never scattered. Worn edges come from
+`bake.rim_distance`, the true distance to the edge, not from the baked bevel.
+
+A carrier's outer corners are cut back by up to 0.9 m and shaded round (`_round_box`, `_cut_corners`,
+the rim in `wing`). They only ever cut inwards, so `src/shared/carrierHull.ts` still fits. The tiling
+sheets are broken up at run time by `SECTIONS` in `src/render/ships/gltf/capital.ts`.
+
 Bakes are cached in the temp folder while the mesh is unchanged, so a paint
 change rebuilds in about 40 seconds.
 
@@ -44,5 +53,8 @@ compressed on the GPU. `run.sh` does this by itself. To repeat only this step:
 - Never edit or commit an unpacked `.glb`; `pack.test.mjs` checks.
 - Corners are rounded to a grid of 1 mm on a fighter and 3 cm on a carrier, and still
   load as floats in metres, because the hull shaders read them so.
-- A new picture kind needs a rule in `PICTURES`. ETC1S blurs hard colour edges a little within
-  4 x 4 pixels: visible with the camera at arm's length, not in play.
+- A new picture kind needs a rule in `PICTURES`. ETC1S keeps one colour per 4 x 4 pixels and only
+  varies its brightness, so two channels that switch on their own come out as whole blocks. That is
+  why `pack.mjs` moves metal from blue to alpha, which is stored apart, and why the hull shaders
+  read `texelMetalness.a`. A larger picture does not help: the blocks only get smaller.
+- What is left of it: a gold band that ends in worn paint can still show a tooth or two up close.
