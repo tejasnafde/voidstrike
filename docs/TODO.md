@@ -6,8 +6,6 @@ when it is done. Work in progress lives in branches, not here.
 ## Before a wider release
 
 - Sign the Windows packages. SmartScreen warns on the unsigned builds.
-- macOS signing is built (`docs/DESKTOP.md`, "Signing on macOS") and has never run with a real
-  certificate: set the six secrets, then try it with a `release-check/*` branch.
 - Distribution (owner, 2026-12-30, paused): a page on itch.io, and apply to GOG later.
   Releases are on GitHub today. The owner creates the accounts; upload keys come through
   the secret prompt, never chat.
@@ -16,10 +14,11 @@ when it is done. Work in progress lives in branches, not here.
 
 It is built and switched on (`docs/DESKTOP.md`, "Updates").
 
-- Copies made before the public key went in, v0.1.0 among them, can never update themselves. The
-  first signed release needs a higher version.
+- Copies made before the public key went in, v0.1.0 among them, can never update themselves:
+  0.1.2 is the first release that can.
 - On a Mac a new application is downloaded by hand, signed or not; new game files come by themselves.
-- Never tried against a real GitHub release: only against a server on the same machine.
+- Never seen updating from a real GitHub release: only against a server on the same machine.
+  The next release after 0.1.2 is the first chance.
 - The sim uses its own maths (`src/shared/dmath.ts`) because the engine's `Math.sin`, `cos`, `atan2`,
   `acos`, `asin` and `exp` differ between Node 24 on x64 and arm64, and between Node 24 and
   Electron 45 (measured 2026-12-29 with `dev/mathprobe.mjs`). An update can put the same game on
