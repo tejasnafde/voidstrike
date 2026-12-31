@@ -20,6 +20,12 @@ for (const file of files) {
     const bin = raw.subarray(28 + length);
     expect(json.extensionsRequired).toEqual(expect.arrayContaining([MESHOPT, 'KHR_texture_basisu']));
     expect(json.images.every((i) => i.mimeType === 'image/ktx2')).toBe(true);
+    // Metal is in the alpha of the orm picture, where the hull shaders read it: two streams, not one.
+    for (const image of json.images.filter((i) => i.name.endsWith('.orm'))) {
+      const at = json.bufferViews[image.bufferView].byteOffset;
+      const format = at + bin.readUInt32LE(at + 48) + 4;
+      expect((bin.readUInt16LE(format + 6) - 24) / 16, image.name).toBe(2);
+    }
     await MeshoptDecoder.ready;
     for (const mesh of json.meshes) for (const p of mesh.primitives) {
       const corners = json.accessors[p.attributes.POSITION];

@@ -17,7 +17,8 @@ const PICTURES = {
   base: { srgb: true, uastc: false, quality: 255 },
   emit: { srgb: true, uastc: false, quality: 200 },
   normal: { srgb: false, uastc: false, quality: 255 },
-  orm: { srgb: false, uastc: false, quality: 255 },
+  // With metal in alpha this is the largest picture; from 150 to 255 it only grows.
+  orm: { srgb: false, uastc: false, quality: 150 },
 };
 const MESHOPT = 'KHR_meshopt_compression';
 const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
@@ -104,6 +105,10 @@ async function picture(name, data) {
     isNormalMap: name.endsWith('.normal'),
     imageDecoder: async (buffer) => {
       const { data: px, info } = await sharp(buffer).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      // ETC1S keeps one colour per 4 x 4 pixels and only varies its brightness, so metal that switches on
+      // and off beside a steady roughness came out as whole blocks: teeth along every worn edge.
+      // Alpha is stored apart from the colours. Metal goes there, and the hull shaders read it there.
+      if (name.endsWith('.orm')) for (let i = 0; i < px.length; i += 4) { px[i + 3] = px[i + 2]; px[i + 2] = px[i + 1]; }
       return { width: info.width, height: info.height, data: px };
     },
   }));

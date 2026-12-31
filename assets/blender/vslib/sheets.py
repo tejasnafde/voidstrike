@@ -156,26 +156,103 @@ def plating(s, y0, height, rows, length, seed, groove=0.05, tones=(), spread=0.1
         y += h
 
 
-def machinery(s, y0, height, seed, count, depth, palette, big=1.0):
-    """Blocks, drums, coolers and pipework filling a trench."""
+def tube(s, x, y, w, h, z, color, upright=False, **kw):
+    """A cylinder lying in the sheet: round across its short side, its axis at height z."""
+    r = (w if upright else h) / 2
+    n = max(3, int(2 * r * s.ppm))
+    for q in range(n):
+        o = (q + 0.5) / n * 2 - 1
+        k = dict(z=z + r * 0.8 * np.sqrt(1 - o * o), color=color, **kw)
+        if upright:
+            s.rect(x + w * q / n, y, w / n, h, **k)
+        else:
+            s.rect(x, y + h * q / n, w, h / n, **k)
+
+
+def disc(s, x, y, r, z, color=None, tone=None, **kw):
+    """A round face, as strips."""
+    n = max(4, int(2 * r * s.ppm))
+    for q in range(n):
+        o = (q + 0.5) / n * 2 - 1
+        half = r * np.sqrt(1 - o * o)
+        s.rect(x - half, y - r + 2 * r * q / n, 2 * half, 2 * r / n, z=z, color=color, tone=tone, **kw)
+
+
+def machinery(s, y0, height, seed, depth, palette, runs=(1, 1), pitch=(3.6, 6.4)):
+    """
+    An open equipment bay: frames every few metres, one machine between two frames, service
+    pipes along the top and the bottom. Nothing is smaller than 0.12 m, about two texels in the
+    file: finer parts only turn to noise. The kinds take turns, so neighbours always differ.
+    """
     rng = np.random.default_rng(seed)
-    s.rect(0, y0, METRES, height, z=-depth, color=(40, 41, 43), rough=0.6, metal=0.4)
-    for _ in range(count):
-        w, h = rng.uniform(0.3, 3.0) * big, rng.uniform(0.25, 1.6) * big
-        x, y = rng.uniform(0, METRES), rng.uniform(y0, y0 + height - min(h, height))
-        h = min(h, y0 + height - y)
-        z = -depth + depth * rng.uniform(0.25, 1.0)
-        c = np.array(palette[int(rng.integers(len(palette)))]) * rng.uniform(0.7, 1.15)
-        s.rect(x, y, w, h, z=z, color=c, metal=0.3, rough=rng.uniform(0.4, 0.7))
-        k = rng.random()
-        if k < 0.3:
-            for q in np.arange(x + 0.08, x + w - 0.08, 0.2):
-                s.rect(q, y + 0.06, 0.1, h - 0.12, add=-0.12 * depth - 0.05, tone=0.6)
-        elif k < 0.55 and w > 0.8 and h > 0.5:
-            s.rect(x + w * 0.15, y + h * 0.2, w * 0.4, h * 0.6, add=0.1, tone=1.15)
-            s.rect(x + w * 0.65, y + h * 0.25, w * 0.2, h * 0.5, add=-0.1, tone=0.5)
-        elif k < 0.62:
-            s.rect(x + w * 0.4, y + h * 0.4, 0.14, 0.14, color=(220, 190, 140), emit=(1.0, 0.62, 0.25))
+    pick = lambda: np.array(palette[int(rng.integers(len(palette)))]) * rng.uniform(0.85, 1.15)
+    dark, steel = (44, 45, 47), dict(metal=0.8, rough=0.4)
+    s.rect(0, y0, METRES, height, z=-depth, color=(34, 35, 37), rough=0.65, metal=0.4)
+    cuts = np.cumsum(rng.uniform(*pitch, int(METRES / np.mean(pitch))))
+    cuts = np.concatenate([[0], cuts / cuts[-1] * METRES])
+    r = min(0.34, height * 0.045)
+    top, low = y0 + 0.25 + runs[0] * r * 2.6, y0 + height - 0.25 - runs[1] * r * 2.6
+    last = -1
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        x, w, y, h = a + 0.55, b - a - 0.8, top + 0.2, low - top - 0.4
+        z = -depth
+        c = pick()
+        kind = int(rng.integers(5))
+        kind = (kind + 1) % 5 if kind == last else kind
+        last = kind
+        if kind == 0:                                       # tanks side by side, strapped down
+            n = max(1, round(w / max(1.3, h * 0.36)))
+            for k in range(n):
+                q = x + w * k / n
+                tube(s, q + 0.1, y + 0.1, w / n - 0.2, h - 0.2, z + 0.1, c, True, metal=0.2, rough=0.4)
+                for e in (0.2, 0.72):
+                    s.rect(q + 0.1, y + h * e, w / n - 0.2, 0.2, add=0.07, color=dark, **steel)
+                s.rect(q + 0.1, y + 0.1, w / n - 0.2, 0.16, add=-0.12, tone=0.6)
+                s.rect(q + 0.1, y + h - 0.26, w / n - 0.2, 0.16, add=-0.12, tone=0.6)
+        elif kind == 1:                                     # a radiator: fins in a case, headers at both ends
+            s.rect(x, y, w, h, z=z + 0.5, color=c, metal=0.3, rough=0.5)
+            s.rect(x + 0.25, y + h * 0.16, w - 0.5, h * 0.68, z=z + 0.1, color=dark, metal=0.6)
+            for q in np.arange(x + 0.3, x + w - 0.4, 0.34):
+                s.rect(q, y + h * 0.16, 0.17, h * 0.68, z=z + 0.62, color=(128, 128, 125), **steel)
+            s.rect(x + 0.25, y + h * 0.48, w - 0.5, 0.2, z=z + 0.7, color=c * 0.8, metal=0.3)
+        elif kind == 2:                                     # a pump: stepped casing, bolted face, outlet to the pipe
+            R = min(w, h) * 0.44
+            mx, my = x + w * (0.5 if w < h * 1.3 else 0.36), y + h / 2
+            s.rect(mx - R * 0.24, top - 0.3, R * 0.48, my - top, z=z + 0.4, color=c * 0.8, **steel)
+            s.rect(mx - R * 0.7, my, R * 1.4, h / 2, z=z + 0.3, color=dark, metal=0.5)
+            for e, up, tone in ((1.0, 0.45, 0.8), (0.82, 0.75, 1.05), (0.42, 0.95, 0.7), (0.2, 1.1, 1.2)):
+                disc(s, mx, my, R * e, z + up, c * tone, metal=0.45, rough=0.42)
+            for q in np.arange(10) / 10 * 2 * np.pi:
+                disc(s, mx + np.cos(q) * R * 0.63, my + np.sin(q) * R * 0.63, 0.09, z + 0.86, (150, 148, 142), **steel)
+            if w >= h * 1.3:                                # its motor beside it
+                tube(s, mx + R * 1.15, my - h * 0.17, x + w - mx - R * 1.2, h * 0.34, z + 0.3, pick(), metal=0.3, rough=0.45)
+        elif kind == 3:                                     # cabinets: doors, a vent each, a lamp here and there
+            n = max(2, round(w / 1.25))
+            s.rect(x, y, w, h, z=z + 0.7, color=c, metal=0.1, rough=0.5)
+            for k in range(n):
+                q, d = x + w * k / n, w / n
+                s.rect(q + 0.06, y + 0.12, d - 0.12, h - 0.24, z=z + 0.8, tone=rng.uniform(0.85, 1.05))
+                for e in range(4):
+                    s.rect(q + 0.22, y + h * 0.62 + e * 0.26, d - 0.44, 0.13, z=z + 0.66, tone=0.45)
+                s.rect(q + d - 0.3, y + h * 0.42, 0.12, 0.42, z=z + 0.9, color=(150, 148, 142), **steel)
+                if rng.random() < 0.4:
+                    s.rect(q + 0.26, y + 0.42, 0.3, 0.14, color=(200, 180, 140), emit=(1.0, 0.62, 0.25) if rng.random() < 0.7 else (0.3, 0.9, 0.5))
+        else:                                               # a manifold: risers with a valve on each
+            n = max(2, round(w / 1.15))
+            for k in range(n):
+                q, g = x + w * (k + 0.5) / n, 0.2 + 0.08 * (k % 2)
+                tube(s, q - g, top - 0.3, 2 * g, low - top + 0.6, z + 0.35, c if k % 3 else pick(), True, metal=0.7, rough=0.4)
+                my = y + h * (0.34 if k % 2 else 0.62)
+                s.rect(q - g * 1.7, my - 0.36, g * 3.4, 0.72, z=z + 0.72, color=dark, **steel)
+                disc(s, q, my, 0.24, z + 0.86, (150, 62, 40) if k % 3 == 0 else (140, 138, 132), metal=0.2)
+    for n, y, d in ((runs[0], y0 + 0.25, 1), (runs[1], y0 + height - 0.25 - 2 * r, -1)):
+        for k in range(n):
+            tube(s, 0, y + d * k * r * 2.6, METRES, 2 * r, -depth * 0.45, pick(), metal=0.7, rough=0.42)
+    for a in cuts[:-1]:                                     # frames last: they pass in front, and clamp the pipes
+        s.rect(a - 0.05, y0, 0.45, height, z=-0.02, color=(84, 85, 87), metal=0.5, rough=0.5)
+        s.rect(a + 0.1, y0, 0.15, height, z=-0.16, tone=0.7)
+        for q in (y0 + 0.2, y0 + height - 0.3 - 2 * r):
+            s.rect(a - 0.2, q, 0.75, 2 * r + 0.1, z=0.02, color=dark, **steel)
 
 
 def pipework(s, y0, height, seed, count, z, r=(0.07, 0.3)):
@@ -240,10 +317,8 @@ def trim_sheet(size, pal, seed):
         plating(s, y[n], dict(ROWS)[n], (1.0, 2.2), (2.0, 7.0), seed + int(y[n]), tones=pal['swaps'], spread=0.1)
     windows(s, y['decks'], 3, seed + 1, warm=pal['warm'])
     windows(s, y['deck'], 1, seed + 2, 0.55, warm=pal['warm'])
-    machinery(s, y['machinery'], 10, seed + 3, 420, 1.3, pal['parts'])
-    pipework(s, y['machinery'] + 0.4, 9.2, seed + 4, 5, -0.5)
-    machinery(s, y['pipes'], 6, seed + 5, 90, 0.9, pal['parts'], 0.7)
-    pipework(s, y['pipes'] + 0.2, 5.6, seed + 6, 9, -0.35)
+    machinery(s, y['machinery'], 10, seed + 3, 1.3, pal['parts'], (2, 1))
+    machinery(s, y['pipes'], 6, seed + 5, 0.9, pal['parts'], (3, 1), (5.0, 8.5))
     rng = np.random.default_rng(seed + 7)
     x = 0.4
     while x < METRES - 3:          # vents: louvred banks between posts

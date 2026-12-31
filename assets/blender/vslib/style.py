@@ -11,8 +11,9 @@ UMBRA_MATS = {
     0: ('hull', (64, 63, 65), 0.55, 0.0),
     1: ('hull2', (50, 50, 53), 0.55, 0.0),
     4: ('accent', (100, 28, 24), 0.55, 0.0),
-    7: ('suit', (70, 66, 60), 0.85, 0.0),
-    8: ('helmet', (96, 30, 26), 0.4, 0.0),
+    7: ('suit', (92, 74, 54), 0.85, 0.0),
+    8: ('helmet', (112, 32, 27), 0.4, 0.0),
+    16: ('hood', (150, 144, 130), 0.45, 0.0),
 }
 
 
@@ -91,13 +92,22 @@ def history(p, guns=(), exhausts=(), vents=(), streaks=0.75, grime=1.05, chips=0
     p.heat_tint((5,))
 
 
+def visor(p):
+    """What a visor mirrors of the sky above and the panel below: a cockpit is too dark to light it."""
+    m = (p.mat == 15)[:, None]
+    up = p.N[:, 1:2]
+    sky = np.clip((up - 0.02) / 0.3, 0, 1) * np.clip((0.62 - up) / 0.12, 0, 1)
+    p.emit += m * (sky * np.array([0.30, 0.22, 0.12], np.float32) + np.clip(-up * 2.5, 0, 1) * np.array([0.03, 0.05, 0.055], np.float32))
+
+
 def cockpit_glow(p, cockpits, color):
     """Lit screens, and their light on the pilot."""
     scr = p.mat == 9
     p.emit[scr] = np.asarray(color, np.float32) * 0.6
     p.emit *= (0.25 + 1.2 * ((p.t * 38 % 1 < 0.5) & (p.fine > 0.42)))[:, None]
+    visor(p)
     for x, y, z in cockpits:
-        p.cockpit_light((x, y + 0.02, z - 0.75), color, 0.8, 0.8, 0.5)
+        p.cockpit_light((x, y + 0.02, z - 0.75), color, 0.8, 0.3, 0.5)
         p.cockpit_light((x, y + 0.7, z + 0.1), (0.9, 0.82, 0.7), 0.9, 0.45, 0.5)
 
 

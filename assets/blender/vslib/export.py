@@ -119,7 +119,7 @@ def peak_mb():
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576)
 
 
-def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=1.6, bevel=0.018, limit=13600, out_size=None):
+def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=1.6, bevel=0.018, limit=14400, out_size=None):
     """The whole back half of the pipeline for a fighter."""
     from . import paint
     t0 = time.time()
@@ -138,6 +138,7 @@ def finish_ship(ship, painter_fn, size=2048, samples=24, lod_ratio=0.2, ao_dist=
     b = bake.Baker(body, size, samples, ao_dist, bevel)
     body['ship'] = ship.name
     g = b.cached()
+    g['rim'] = bake.rim_distance(body, g)
     p = paint.Painter(g, ship.rng.randrange(1, 9999), getattr(ship, 'mats', None))
     print(f'PAINT {len(p.idx)} texels, {np.median(p.tpm):.0f} per metre', flush=True)
     painter_fn(p)

@@ -14,7 +14,7 @@ MATS = {
     4: ('accent', (176, 128, 44), 0.5, 0.0),
     5: ('burnt', (112, 98, 90), 0.42, 1.0),
     6: ('rubber', (26, 26, 27), 0.82, 0.0),
-    7: ('suit', (120, 92, 58), 0.85, 0.0),
+    7: ('suit', (200, 92, 28), 0.85, 0.0),
     8: ('helmet', (196, 192, 184), 0.35, 0.0),
     9: ('screen', (10, 14, 16), 0.25, 0.0),
     10: ('copper', (168, 112, 76), 0.4, 1.0),
@@ -22,6 +22,8 @@ MATS = {
     12: ('hot', (40, 34, 30), 0.6, 0.6),
     13: ('visor', (14, 12, 10), 0.08, 0.2),
     14: ('lamp', (210, 205, 190), 0.3, 0.0),
+    15: ('goggles', (150, 104, 44), 0.14, 1.0),
+    16: ('hood', (176, 128, 44), 0.42, 0.0),
 }
 PAINTED = (0, 1, 4)
 
@@ -140,6 +142,7 @@ class Painter:
         self.s, self.t = pick(g.pop('pc')).astype(np.float32).T
         self.edge = pick(g.pop('edge'))
         self.ao = pick(g.pop('ao'))
+        self.rim = pick(g.pop('rim')).astype(np.float32)      # metres to the nearest outer edge
         self.TN = pick(g.pop('TN'))
         # g is emptied as it is read: the full-size grids are the memory peak.
         self.seed = seed
@@ -160,7 +163,7 @@ class Painter:
         self.cav = np.ones(n, np.float32)     # small-scale occlusion
         self.painted = np.isin(self.mat, PAINTED)
         self.tpm = self._texels_per_metre()
-        self.ao = self._soften(self.ao)
+        self.ao = self._soften(self._uncover(self.ao))
         self.edge = self._soften(self.edge)
         self.big = fbm(self.P * 0.55, 3, 3.1)
         self.mid = fbm(self.P * 2.3, 4, 17.0)
@@ -185,6 +188,22 @@ class Painter:
             m = np.where(np.isnan(f), b, np.where(np.isnan(b), f, (f + b) / 2))
             out.append(np.nan_to_num(m).reshape(-1)[self.idx])
         return out
+
+    def _uncover(self, a, rounds=4):
+        """
+        Texels sunk in another part bake black, and their stair steps show along the line where
+        the two parts meet. Nobody sees those texels, so they take the shade of the open ones beside them.
+        """
+        g = self.to_grid(np.where(a < 0.03, np.nan, a))
+        for _ in range(rounds):
+            s, c = np.zeros_like(g), np.zeros_like(g)
+            for ax, d in ((0, 1), (0, -1), (1, 1), (1, -1)):
+                n = np.roll(g, d, ax)
+                s += np.nan_to_num(n)
+                c += ~np.isnan(n)
+            g = np.where(np.isnan(g) & (c > 0), s / np.maximum(c, 1), g)
+        g = g.reshape(-1)[self.idx]
+        return np.where(np.isnan(g), a, g)
 
     def _soften(self, a, keep=2):
         """3 x 3 blur inside islands: hides the stair steps of a bake where parts meet."""
@@ -402,59 +421,83 @@ class Painter:
         self.h[i] += g * 0.006
 
     def greeble(self, i, a, b, w, h, seed=0, cell=0.22, depth=0.09, colors=None):
-        """Dense small machinery as a height field over the given texels: blocks, pipes, finned coolers, junctions."""
+        """
+        Machinery as a height field over the given texels: lanes of single machines between
+        frames, with a pipe along every lane. The kinds take turns, so a bay reads as parts
+        and not as a maze. Nothing is finer than `fine`, two texels of the file: less is noise.
+        """
         rng = np.random.default_rng(seed + 100)
+        (p, q, L, W) = (a, b, w, h) if w >= h else (b, a, h, w)
+        lanes = max(1, round(W / (cell * 2.4)))
+        T = W / lanes
+        fine = float(np.clip(4.5 / max(np.median(self.tpm[i]), 1), 0.02, 0.07))
         z = np.zeros(len(i), np.float32)
-        tone = np.zeros(len(i), np.float32)
-        count = int(w * h / (cell * cell) * 1.5) + 4
-        cavity = np.full(len(i), 1.0, np.float32)
-        for k in range(count):
-            x, y = rng.uniform(-w / 2, w / 2), rng.uniform(-h / 2, h / 2)
-            sw, sh = cell * rng.uniform(0.25, 1.4), cell * rng.uniform(0.2, 0.8)
-            if rng.random() < 0.5:
-                sw, sh = sh, sw
-            top = depth * rng.uniform(0.25, 1.0)
-            d = np.maximum(np.abs(a - x) - sw / 2, np.abs(b - y) - sh / 2)
-            near = d < 0.03
-            kind = rng.random()
-            body = top * (1 - step(-0.008, 0.002, d))
-            if kind < 0.22:
-                body = body * (0.72 + 0.28 * (((a - x) / 0.05) % 1 > 0.42))
-            elif kind < 0.42:
-                rr = np.hypot(a - x, b - y)
-                body = top * (1 - step(sh * 0.4 - 0.006, sh * 0.4, rr)) * np.where(rr < sh * 0.2, 0.6, 1)
-            up = near & (body > z)
-            z[up] = body[up]
-            tone[up] = rng.random()
-            low = near & (d > 0)
-            cavity[low] = np.minimum(cavity[low], 0.45 + d[low] / 0.03 * 0.55)
-        for k in range(max(2, int((w + h) / cell * 0.7))):
-            along = rng.random() < 0.7
-            p, q = (a, b) if along else (b, a)
-            L, W = (w, h) if along else (h, w)
-            y = rng.uniform(-W / 2, W / 2)
-            jog = rng.uniform(-L / 2, L / 2)
-            shift = rng.choice([-1, 1]) * rng.uniform(0.04, 0.12)
-            line = y + shift * step(jog - 0.04, jog + 0.04, p)
-            r = rng.uniform(0.012, 0.026)
-            e = np.abs(q - line)
-            pipe = np.where(e < r, depth * rng.uniform(0.5, 1.05) + np.sqrt(np.maximum(r * r - e * e, 0)) - r, 0)
-            clamp_ = (np.abs((p / 0.31) % 1 - 0.5) < 0.05) & (e < r * 1.5)
-            pipe = np.where(clamp_, pipe + 0.008, pipe)
-            up = pipe > z
-            z[up] = pipe[up]
-            tone[up] = 2 + rng.random()
-            low = (e > r) & (e < r + 0.03)
-            cavity[low] = np.minimum(cavity[low], 0.5 + (e[low] - r) / 0.03 * 0.5)
-        self.h[i] = z - depth
-        self.cav[i] = cavity * (0.5 + 0.5 * np.clip(z / depth, 0, 1))
         base = colors or [(84, 86, 88), (128, 127, 122), (158, 148, 124), (104, 88, 68), (66, 68, 72)]
         pal = np.stack([lin(c) for c in base])
-        pick = np.where(tone >= 2, (tone * 13).astype(int) % len(base), (tone * 9).astype(int) % len(base))
-        c = pal[pick] * (0.7 + 0.6 * (tone % 1))[:, None]
-        self.col[i] = c
-        self.metal[i] = np.where(tone >= 2, 0.8, 0.25)
-        self.rough[i] = 0.42 + 0.25 * (tone % 1)
+        col = np.tile(lin((40, 41, 43)), (len(i), 1)).astype(np.float32)
+        metal = np.full(len(i), 0.4, np.float32)
+
+        def put(where, top, color, m=0.3):
+            up = where & (top > z)
+            z[up] = np.broadcast_to(top, z.shape)[up]
+            col[up] = color
+            metal[up] = m
+        steel, dark = lin((150, 148, 144)), lin((58, 59, 62))
+        lane = np.clip(np.floor((q + W / 2) / T), 0, lanes - 1)
+        y = q + W / 2 - (lane + 0.5) * T                       # across the lane, from its middle
+        pipe = max(fine * 0.8, T * 0.07)
+        room = T - (2.6 * pipe if T > 9 * fine else 0)          # what the pipe leaves for machines
+        mid = y - (T - room) / 2
+        last = -1
+        for j in range(lanes):
+            here = lane == j
+            x = -L / 2
+            while x < L / 2 - 1e-6:
+                d = max(rng.uniform(0.9, 1.7) * T, 7 * fine)
+                if L / 2 - x - d < 0.6 * d:
+                    d = L / 2 - x
+                k = here & (p >= x) & (p < x + d)
+                s, half = p - x - d / 2, d / 2 - 1.6 * fine
+                c = pal[int(rng.integers(len(pal)))] * rng.uniform(0.85, 1.2)
+                kind = int(rng.integers(5))
+                kind = (kind + 1) % 5 if kind == last else kind
+                last = kind
+                inside = k & (np.abs(s) < half) & (np.abs(mid) < room * 0.42)
+                if kind == 0:                                   # a tank with two straps
+                    r = np.clip(np.abs(mid) / (room * 0.4), 0, 1)
+                    put(inside, depth * (0.2 + 0.7 * np.sqrt(1 - r * r)), c, 0.2)
+                    put(inside & (np.abs(np.abs(s) - half * 0.55) < fine * 0.6), depth * (0.32 + 0.7 * np.sqrt(1 - r * r)), steel, 0.9)
+                elif kind == 1:                                 # a cooler: fins across the lane
+                    put(inside, 0.3 * depth, dark, 0.6)
+                    put(inside & ((s / (2.6 * fine)) % 1 < 0.5), 0.8 * depth, steel, 0.85)
+                elif kind == 2:                                 # a pump: round, stepped, with its motor
+                    R = min(half, room * 0.42)
+                    r = np.hypot(s + half - R, mid)
+                    for e, top, t in ((1.0, 0.45, 0.8), (0.74, 0.75, 1.1), (0.34, 0.95, 0.6)):
+                        put(inside & (r < R * e), depth * top, c * t, 0.5)
+                    put(inside & (s > -half + 2 * R + fine) & (np.abs(mid) < room * 0.22), depth * 0.6, dark, 0.6)
+                elif kind == 3:                                 # a cabinet: doors with a gap between them
+                    n = max(1, round(half / max(room * 0.45, 3 * fine)))
+                    e = np.abs(((s + half) / (2 * half) * n) % 1 - 0.5) * 2 * half / n
+                    put(inside, 0.45 * depth, dark, 0.3)
+                    put(inside & (half / n - e > fine * 0.45), 0.72 * depth, c, 0.1)
+                    put(inside & (half / n - e > fine * 1.2) & (np.abs(mid - room * 0.18) < fine * 0.6), 0.86 * depth, steel, 0.8)
+                else:                                           # risers across the lane
+                    n = max(1, int(half / (1.6 * fine)))
+                    n = min(n, 4)
+                    r = np.abs(((s + half) / (2 * half) * n) % 1 - 0.5) * 2 / 0.62
+                    put(k & (np.abs(s) < half) & (r < 1), depth * (0.25 + 0.5 * np.sqrt(np.maximum(1 - r * r, 0))), c, 0.75)
+                    put(k & (np.abs(s) < half) & (np.abs(mid) < fine), 0.85 * depth, steel, 0.8)
+                put(k & (np.abs(np.abs(s) - d / 2) < fine * 0.7), depth * 0.97, lin((92, 93, 95)), 0.5)     # frame
+                x += d
+            if T > room:
+                r = np.clip(np.abs(y + T / 2 - 1.3 * pipe) / pipe, 0, 1)
+                put(here & (r < 1), depth * 0.62 + pipe * 0.6 * np.sqrt(1 - r * r), pal[int(rng.integers(len(pal)))], 0.8)
+        self.h[i] = z - depth
+        self.cav[i] = 0.32 + 0.68 * np.clip(z / (0.7 * depth), 0, 1)
+        self.col[i] = col
+        self.metal[i] = metal
+        self.rough[i] = 0.42 + 0.2 * (metal < 0.35)
         self.pd[i] = 9
         self.painted[i] = False
 
@@ -562,14 +605,18 @@ class Painter:
     def chips(self, amount=0.5, primer=(112, 108, 84), metal=(158, 154, 148), lead=1.0, edges=1.0):
         """Paint off down to primer and bare metal: rims, leading edges, plate seams, stone hits."""
         lead_w = np.clip(-self.N[:, 2] - 0.35, 0, 1) * 1.5 * lead
-        rim = np.clip(self.edge * 9, 0, 1) * edges
+        # From the distance to the edge, not from the baked bevel: that is a texel wide, so along an
+        # edge at an angle to the texels it came and went, which drew teeth.
+        w = np.maximum(0.014, 2.4 / self.tpm)
+        rim = (1 - step(w * 0.3, w * 1.25, self.rim)) * edges
+        rim = rim * np.where(self.mat == 4, 0.35, 1.0)      # accent bands are narrow: full wear leaves no paint on them
         seam = np.exp(-self.pd / 0.014) * 0.5
         n = self.fine * 0.6 + self.mid * 0.4
         x = (rim * 0.75 + lead_w * 0.62 + seam * 0.5) * (0.55 + amount) + (n - 0.5) * 1.35 + (self.big - 0.5) * 0.35
         spots = noise(self.P * 24.0, 31.0)
         x = np.maximum(x, (spots - 0.86) * 5 * (0.2 + lead_w + 0.4 * self.big))
-        a = step(0.52, 0.56, x) * self.painted
-        b = step(0.62, 0.66, x) * self.painted
+        a = step(0.50, 0.59, x) * self.painted
+        b = step(0.60, 0.69, x) * self.painted
         self.mix(a, primer, 0.7, 0.0)
         self.mix(b, metal, 0.36, 1.0)
         self.h -= a * 0.0008 + b * 0.0006

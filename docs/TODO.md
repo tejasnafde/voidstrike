@@ -27,17 +27,12 @@ It is built and switched on (`docs/DESKTOP.md`, "Updates").
 
 ## Known issues
 
-- Carrier hull edges are sharp and the plating repeats.
-- Equipment bays look like a maze close up, and pilots are simple shapes.
 - The HUD hides a target marker behind a carrier using the old simple boxes, while the sim's
   collision and line of sight now follow the hull (`src/shared/carrierHull.ts`). Make the HUD
   use the same shape. Ships still pass through generators, turrets and engine nozzles.
 - The camera can clip through the wall inside the station tunnel.
 - The orange missile direction arrow can touch the Hull number, and the target caption can
   cross the right gauge.
-- `assets/blender/shoot.mjs` and `shoot-game.mjs` get 403 for the texture decoder when run in
-  a worktree whose `node_modules` is a link; `dev/readme-shots.mjs` has the fix
-  (`server.fs.allow` with the real path).
 - HUD labels are thin at small sizes.
 - Painted edges on ships are slightly jagged close up since texture compression.
 

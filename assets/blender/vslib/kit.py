@@ -87,21 +87,37 @@ def pilot(ship, c, lean=0.12, suit=7):
         b((s * 0.27, 0.05, -0.02), (0.05, 0.16, 0.5), m=3, bev=0.01)
     ship.lathe([(0.14, 0.03), (0.17, 0.12), (0.185, 0.3), (0.225, 0.44), (0.17, 0.53), (0.075, 0.57), (0.065, 0.64)], (x, y, z + 0.08), 10,
                squash=0.62, rot=(-PI / 2 - lean, 0, 0), mat=suit, dens=1.5, smooth=60, fix=False)
-    b((0, 0.33, -0.06), (0.26, 0.3, 0.09), (-lean, 0, 0), 3, 0.02)
+    b((0, 0.31, -0.07), (0.2, 0.13, 0.07), (-lean, 0, 0), 3, 0.015)
     for s in (-1, 1):
         ship.tube([(x + s * 0.17, y + 0.49, z + 0.07), (x + s * 0.27, y + 0.4, z + 0.04), (x + s * 0.3, y + 0.16, z - 0.1), (x + s * 0.17, y + 0.12, z - 0.42)], (0.07, 0.078, 0.058, 0.045), 7, mat=suit, dens=1.5)
         b((s * 0.16, 0.12, -0.45), (0.09, 0.09, 0.1), m=6)
         ship.tube([(x + s * 0.11, y + 0.02, z - 0.02), (x + s * 0.13, y + 0.1, z - 0.5), (x + s * 0.13, y - 0.25, z - 0.8)], (0.09, 0.075, 0.055), 7, mat=suit, dens=1.5)
         ship.tube([(x + s * 0.09, y + 0.56, z - 0.02), (x + s * 0.07, y + 0.3, z - 0.085)], 0.018, 5, mat=6, dens=1.5)
-    # Helmet: shell, brow, visor, oxygen mask and hose.
+    b((0.03, 0.32, -0.11), (0.07, 0.04, 0.015), (-lean, 0, 0), 9)       # readout of the chest unit
+    # Helmet. (across, up) are degrees from straight ahead; k swells the shell a little.
     ship.keeping = True
-    h = np.array([x, y + 0.72, z + 0.07])
-    a = np.linspace(-PI / 2, PI / 2, 7)
-    ship.lathe([(max(0.004, 0.145 * math.cos(t)), 0.165 * math.sin(t)) for t in a], h, 12, rot=(PI / 2, 0, 0), mat=8, dens=2, smooth=60)
-    ship.lathe([(0.004, -0.152), (0.07, -0.142), (0.112, -0.105), (0.128, -0.05)], h + [0, 0.0, -0.012], 14, squash=0.72, mat=13, dens=2, smooth=60)
+    h = np.array([x, y + 0.735, z + 0.06])
+
+    def shell(across, up, k, m, smooth=60):
+        u, v = np.radians(across), np.radians(up)
+        p = np.zeros((len(v), len(u), 3))
+        jaw = np.where(v < 0, 1 + 0.16 * np.sin(v), 1)[:, None]        # narrower towards the jaw
+        p[..., 0] = 0.142 * k * jaw * np.sin(u)[None] * np.cos(v)[:, None]
+        p[..., 1] = 0.165 * k * np.sin(v)[:, None]
+        p[..., 2] = -0.172 * k * np.cos(u)[None] * np.cos(v)[:, None]
+        pc = np.stack(np.broadcast_arrays(u[None] * 0.16 + 3, v[:, None] * 0.16 + 3), -1)
+        ship.grid((p + h)[::-1], pc[::-1], mat=m, dens=2.4, smooth=smooth, fix=False)
+    shell(np.linspace(-180, 180, 17), np.array([-52, -30, -5, 20, 45, 68, 89]), 1.0, 8)
+    shell(np.linspace(-76, 76, 9), np.array([-15, -2, 11, 24]), 1.07, 15)                   # visor, proud of the shell
+    shell(np.linspace(-84, 84, 9), np.array([22, 25, 34, 40]), 1.105, 16)                   # its hood
+    shell(np.linspace(-84, 84, 9), np.array([-21, -14]), 1.09, 6)                           # rubber seal below it
+    ship.lathe([(0.125, 0.0), (0.135, 0.02), (0.135, 0.05), (0.11, 0.06)], h + [0, -0.185, 0.0], 12, rot=(-PI / 2, 0, 0), mat=2, dens=1.5, fix=False)
+    for s in (-1, 1):                    # ear pieces
+        ship.lathe([(0.052, 0.0), (0.052, 0.022), (0.036, 0.034), (0.004, 0.034)], h + [s * 0.132, -0.02, 0.03], 8, rot=(0, s * PI / 2, 0), mat=3, dens=2, fix=False)
+    # Oxygen mask and its hose.
+    ship.lathe([(0.004, -0.085), (0.034, -0.085), (0.044, -0.05), (0.062, 0.02)], h + [0, -0.085, -0.135], 8, squash=0.85, rot=(-0.25, 0, 0), mat=6, dens=2, fix=False)
     ship.keeping = False
-    b((0, 0.63, -0.09), (0.1, 0.09, 0.1), m=6)
-    ship.tube([(x, y + 0.6, z - 0.12), (x + 0.05, y + 0.45, z - 0.15), (x + 0.17, y + 0.3, z - 0.06)], 0.022, 6, mat=6, dens=1.5)
+    ship.tube([(x, y + 0.61, z - 0.12), (x + 0.06, y + 0.5, z - 0.16), (x + 0.15, y + 0.36, z - 0.12), (x + 0.2, y + 0.2, z + 0.0)], 0.022, 6, mat=6, dens=1.5)
 
 
 def dash(ship, c, w=0.7):
@@ -116,8 +132,9 @@ def dash(ship, c, w=0.7):
         for q in range(4):
             ship.box((x + s * (w / 2 - 0.02), y - 0.112, z + 0.25 + q * 0.2), (0.09, 0.012, 0.12), bevel=0, mat=9, dens=2)
     ship.tube([(x, y - 0.5, z + 0.42), (x, y - 0.22, z + 0.5), (x, y - 0.12, z + 0.46)], (0.02, 0.018, 0.03), 6, mat=6, dens=1.5)
-    # Gunsight: bracket and tilted glass.
-    ship.box((x, y + 0.26, z - 0.02), (0.12, 0.09, 0.14), bevel=0, mat=3, dens=1.5)
+    # Gunsight: a low projector and the tilted glass above it.
+    ship.box((x, y + 0.235, z - 0.06), (0.12, 0.035, 0.16), bevel=0, mat=3, dens=1.5)
+    ship.box((x, y + 0.3, z - 0.04), (0.13, 0.11, 0.008), (-0.6, 0, 0), bevel=0, mat=9, dens=3)
 
 
 def canopy(ship, keys, hoops, rails=(0.02,), top_bar=True, stations=10, segs=16, bar=0.055, mat=1, a0=-0.12):
@@ -218,7 +235,7 @@ def missile(ship, c, length=2.1, r=0.11, mat=1, band=4, pylon=0.18):
 
 
 def clutter(ship, o, u, v, n, w, h, count=18, seed=0, height=0.12, mats=(3, 3, 11, 1, 2), pipes=5):
-    """Small boxes, drums and pipes on a patch: origin o, axes u and v, normal n."""
+    """Equipment on a patch: origin o, axes u (along) and v, normal n. count is the most small parts it may use."""
     import random
     rng = random.Random(seed)
     o, u, v, n = (np.asarray(q, dtype=float) for q in (o, u, v, n))
@@ -228,25 +245,36 @@ def clutter(ship, o, u, v, n, w, h, count=18, seed=0, height=0.12, mats=(3, 3, 1
     rx = math.atan2(m[2, 1], m[2, 2])
     rz = math.atan2(m[1, 0], m[0, 0])
     assert np.allclose(rot_matrix((rx, ry, rz)), m, atol=1e-3), m
-    for _ in range(count):
-        a, b = rng.uniform(-w / 2, w / 2) * 0.86, rng.uniform(-h / 2, h / 2) * 0.86
-        sa, sb, t = rng.uniform(0.08, 0.34), rng.uniform(0.07, 0.2), height * rng.uniform(0.4, 1.1)
-        sa, sb = min(sa, w * 0.4), min(sb, h * 0.4)
-        p = o + u * a + v * b + n * t / 2
-        if rng.random() < 0.28:
-            r = min(sb, sa) * 0.6
-            ship.lathe([(0.005, -t / 2), (r, -t / 2), (r, t / 2 - 0.015), (r - 0.015, t / 2), (0.005, t / 2)], p, 8,
-                       rot=(rx - PI / 2, ry, rz) if abs(ry) < 1e-3 and abs(rz) < 1e-3 else (rx, ry, rz), mat=rng.choice(mats), dens=0.8)
-        else:
-            ship.box(p, (sb, t, sa), (rx, ry, rz), bevel=0, mat=rng.choice(mats), dens=0.9)
-    for _ in range(pipes):
-        b0 = rng.uniform(-h / 2, h / 2) * 0.8
-        b1 = max(-h * 0.42, min(h * 0.42, b0 + rng.uniform(-0.2, 0.2)))
-        j = rng.uniform(-0.25, 0.25) * w
-        t = height * rng.uniform(0.5, 1.1)
-        r = rng.uniform(0.014, 0.03)
-        path = [o - u * w * 0.48 + v * b0 + n * t, o + u * (j - 0.05) + v * b0 + n * t, o + u * (j + 0.05) + v * b1 + n * t, o + u * w * 0.48 + v * b1 + n * t]
-        ship.tube(path, r, 5, mat=rng.choice((10, 2, 6, 2)), dens=0.8)
+    rot = (rx, ry, rz)
+    at = lambda p, q, r: o + u * p + v * q + n * r
+    # One machine after another along the bay, a frame between them, two service pipes past them all.
+    units = max(1, min(5, round(w / max(0.26, h * 0.95)), count // 2))
+    L, lane, wide = w * 0.96 / units, h * 0.12, h * 0.56
+    first = rng.randrange(3)
+    for k in range(units):
+        c = -w * 0.48 + L * (k + 0.5)
+        if k:
+            ship.box(at(c - L / 2, 0, height * 0.42), (h * 0.92, height * 0.84, 0.035), rot, bevel=0, mat=1, dens=0.8)
+        long = L * 0.76
+        kind = (first + k) % 3
+        if kind == 0:               # a tank between two straps
+            r = min(wide * 0.5, height * 0.62)
+            ship.lathe([(r * 0.5, -long / 2), (r, -long * 0.38), (r, long * 0.38), (r * 0.5, long / 2)], at(c, lane, r * 0.95), 8, rot=rot, mat=2 if k % 2 else 8, dens=0.9, smooth=50, fix=False, cap=(True, True))
+            for e in (-0.24, 0.24):
+                ship.box(at(c + long * e, lane, r * 0.95), (r * 2.12, r * 2.12, 0.03), rot, bevel=0, mat=11, dens=0.7)
+        elif kind == 1:             # a finned cooler
+            ship.box(at(c, lane, height * 0.3), (wide, height * 0.6, long), rot, bevel=0, mat=11, dens=0.9)
+            for e in range(4):
+                ship.box(at(c + long * (e - 1.5) * 0.23, lane, height * 0.52), (wide * 0.9, height * 0.8, long * 0.09), rot, bevel=0, mat=2, dens=0.8)
+        else:                       # an electronics box with a cover and a plug
+            ship.box(at(c - long * 0.08, lane, height * 0.38), (wide, height * 0.76, long * 0.72), rot, bevel=0, mat=mats[3 % len(mats)], dens=1.0)
+            ship.box(at(c - long * 0.08, lane, height * 0.8), (wide * 0.7, height * 0.12, long * 0.5), rot, bevel=0, mat=3, dens=1.0)
+            ship.box(at(c + long * 0.4, lane, height * 0.28), (wide * 0.4, height * 0.5, long * 0.2), rot, bevel=0, mat=10, dens=0.8)
+    for k in range(min(pipes, 2)):
+        r = max(0.014, min(0.026, h * 0.05))
+        q = -h * (0.42 - 0.13 * k)
+        t = height * (0.62 + 0.2 * k)
+        ship.tube([at(-w * 0.48, q, 0), at(-w * 0.44, q, t), at(w * 0.44, q, t), at(w * 0.48, q, 0)], r, 6, mat=(10, 2)[k], dens=0.8)
 
 
 def lamp(ship, name, pos, color, blink=0.0, phase=0.0, size=0.05):

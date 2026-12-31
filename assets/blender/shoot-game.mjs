@@ -2,7 +2,7 @@
 // With `flight` it flies straight on from the launch, through the enemy hangar, then along its own hull
 // Same rules as shoot.mjs: checks the machine, one page, stops everything after.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
@@ -14,7 +14,12 @@ mkdirSync(out, { recursive: true });
 const server = await createServer({
   cacheDir: join(tmpdir(), 'voidstrike-shoot-vite'),
   logLevel: 'error',
-  server: { port: 5263, strictPort: false, hmr: false, watch: null, forwardConsole: false },
+  server: {
+    port: 5263, strictPort: false, hmr: false, watch: null, forwardConsole: false,
+    // In a git worktree node_modules may be a link to another checkout. Vite then refuses the
+    // texture decoder (403) and every ship loses its paint.
+    fs: { allow: ['.', realpathSync('node_modules')] },
+  },
   optimizeDeps: { entries: ['index.html', 'dev/models.html'] },
 });
 let browser;

@@ -240,7 +240,8 @@ def paint(p):
     lines = (np_frac(p.t * 38) < 0.5) * (p.fine > 0.42)
     p.emit[scr] = (0.05, 0.42, 0.5)
     p.emit *= (0.25 + 1.2 * lines)[:, None]
-    p.cockpit_light((0, 0.62, -0.75), (0.22, 0.62, 0.72), 0.8, 0.9)
+    style.visor(p)
+    p.cockpit_light((0, 0.62, -0.75), (0.22, 0.62, 0.72), 0.8, 0.32)
     p.cockpit_light((0, 1.3, 0.1), (0.9, 0.82, 0.7), 0.9, 0.4)
 
 

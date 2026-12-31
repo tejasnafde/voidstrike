@@ -21,6 +21,9 @@ test('hull shaders touch the picture coordinates only when there is a picture', 
     const glsl = fragment(m);
     // three declares vMapUv only with USE_MAP.
     expect(glsl).toContain('vMapUv');
+    // pack.mjs stores metal in alpha; in blue there is a copy of the roughness.
+    expect(glsl).toContain('texelMetalness.a');
+    expect(glsl).not.toContain('texelMetalness.b');
     expect(glsl.replace(/#ifdef USE_MAP\n[\s\S]*?#endif/g, '')).not.toContain('vMapUv');
   }
 });

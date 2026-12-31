@@ -11,8 +11,8 @@ At high quality, 1440x900, on the M1 Air:
 | Longest frame in a match | 50 ms | under 34 ms |
 | JS heap | 220 MB | 180 to 216 MB |
 | Longest frame at the menu, shaders cached | 50 ms | 41 to 83 ms with sound |
-| Models on disk | 14 MB | 12.7 MB |
-| Model textures on the GPU | 60 MB | 27 MB on a Mac |
+| Models on disk | 14 MB | 13.5 MB |
+| Model textures on the GPU | 60 MB | about 34 MB on a Mac (computed) |
 
 ## Third pass: first launch, sound, draw calls
 Measured on 2026-12-28 on the same M1 Air. "Before" is commit `8c0a52c`, "after" the end of this
@@ -167,7 +167,11 @@ Low is no faster than before on this Mac, though it draws 19 to 58% fewer triang
 - **First launch.** The driver finishes a shader at its first draw and blocks for up to 217 ms
   here. Direct3D compiles slower still.
 - **Medium frame time**, see the third pass.
-- **Picture quality.** ETC1S makes painted edges slightly blocky within about 11 m of a ship.
+- **Picture quality.** ETC1S makes painted edges slightly blocky within about 11 m of a ship. Since
+  2026-12-31 metalness has its own channel (alpha), which took out the large teeth; small steps stay
+  at worn wing edges. It costs 0.8 MB on disk and about 7 MB on the GPU (computed).
+- **Carrier hull shader.** It now reads the plating in sections, each with its own offset and tone.
+  Its frame cost has not been measured.
 - **Not tested:** an integrated Intel GPU, Windows, the desktop app and `file://`, and
   changing quality in the middle of a match.
 
