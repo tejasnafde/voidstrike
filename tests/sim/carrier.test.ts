@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { CAPITALS, CAPITAL_HARDPOINTS, CAPITAL_HULL } from '../../src/shared/map';
 import { SHIP_STATS } from '../../src/shared/ships';
-import type { Vec3 } from '../../src/shared/types';
+import type { HardpointKind, Vec3 } from '../../src/shared/types';
 import { sightTo } from '../../src/sim/combat';
 import { capitalAt, capitalPoint, clearSight, segmentHit, worldDistance } from '../../src/sim/terrain';
+import { lookAlong } from '../../src/sim/vec';
+import { duel, input, inputs, place, run } from './helpers';
 
 const BIGGEST = Math.max(...Object.values(SHIP_STATS).map((s) => s.radius));
 
@@ -90,5 +92,44 @@ describe.each([0, 1] as const)('carrier of team %i', (team) => {
       const step = Math.abs(at([p[0] + r() * 0.5, p[1] + r() * 0.5, p[2] + r() * 0.5]) - d);
       expect(step, `${p}`).toBeLessThan(0.9);
     }
+  });
+
+  test.each<HardpointKind>(['shieldgen', 'turret', 'engine', 'bridge'])('ships collide with alive %s hardpoints and pass through destroyed ones', (kind) => {
+    const idx = CAPITAL_HARDPOINTS.findIndex((h) => h.kind === kind);
+    const spec = CAPITAL_HARDPOINTS[idx]!;
+    const center = world(spec.localPos);
+    const up = capitalPoint([0, 0, 0], cap.rot, spec.up, [0, 0, 0]);
+    const shipRadius = SHIP_STATS.fighter.radius;
+    const { sim, a } = duel(3000, { mode: 'fleet' });
+    // Approach straight along -up from outside the hardpoint sphere.
+    const approach: Vec3 = [-up[0], -up[1], -up[2]];
+    const start: Vec3 = [center[0] + up[0] * (spec.radius + shipRadius + 25), center[1] + up[1] * (spec.radius + shipRadius + 25), center[2] + up[2] * (spec.radius + shipRadius + 25)];
+    place(a, start);
+    a.rot = lookAlong(approach);
+    a.vel = [approach[0] * 180, approach[1] * 180, approach[2] * 180];
+    let minD = Infinity;
+    let scraped = false;
+    for (let i = 0; i < 30; i++) {
+      const evs = run(sim, 1, inputs([0, input({ throttle: 1 })]));
+      if (evs.some((e) => e.type === 'scrape' && e.shipId === 0)) scraped = true;
+      const d = Math.hypot(a.pos[0] - center[0], a.pos[1] - center[1], a.pos[2] - center[2]);
+      if (d < minD) minD = d;
+    }
+    expect(scraped, kind).toBe(true);
+    expect(minD, kind).toBeGreaterThanOrEqual(spec.radius + shipRadius - 0.5);
+
+    // Once destroyed, the hardpoint no longer blocks a ship at its centre.
+    const deadSim = duel(3000, { mode: 'fleet' });
+    deadSim.sim.state.capitals[team]!.hardpoints[idx]!.alive = false;
+    place(deadSim.a, start);
+    deadSim.a.rot = lookAlong(approach);
+    deadSim.a.vel = [approach[0] * 180, approach[1] * 180, approach[2] * 180];
+    let deadMinD = Infinity;
+    for (let i = 0; i < 20; i++) {
+      run(deadSim.sim, 1, inputs([0, input({ throttle: 1 })]));
+      const d = Math.hypot(deadSim.a.pos[0] - center[0], deadSim.a.pos[1] - center[1], deadSim.a.pos[2] - center[2]);
+      if (d < deadMinD) deadMinD = d;
+    }
+    expect(deadMinD, `destroyed ${kind}`).toBeLessThan(spec.radius + shipRadius - 5);
   });
 });

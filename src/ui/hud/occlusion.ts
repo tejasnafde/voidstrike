@@ -1,10 +1,10 @@
 // Line-of-sight occlusion against static map colliders (station, asteroids, moon, capital hulls).
-// Uses only src/shared/map.ts (no src/sim imports) and reuses scratch buffers for zero per-call GC.
+// Uses only src/shared/map.ts and src/shared/carrierHull.ts (no src/sim imports) and reuses scratch buffers.
 
+import { CARRIER_SOLIDS, type ConvexCollider } from '../../shared/carrierHull';
 import {
   ASTEROIDS,
   CAPITALS,
-  CAPITAL_HULL,
   MOON,
   STATION,
   moonSurfaceRadius,
@@ -61,13 +61,21 @@ interface CompiledArc {
   br2: number;
 }
 
+interface CompiledConvex {
+  kind: 'convex';
+  cx: number; cy: number; cz: number;
+  br2: number;
+  /** Outward face planes [nx, ny, nz, offset] relative to (cx, cy, cz). */
+  faces: Float64Array;
+}
+
 type CompiledShape = CompiledBox | CompiledCapsule | CompiledTube | CompiledArc;
 
 interface CompiledCapital {
   id: number;
   cx: number; cy: number; cz: number;
   br2: number;
-  parts: readonly (CompiledBox | CompiledTube)[];
+  parts: readonly (CompiledConvex | CompiledTube)[];
 }
 
 const tmpA: Vec3 = [0, 0, 0];
@@ -155,12 +163,85 @@ function compileShape(c: Collider): CompiledShape {
   }
 }
 
-function toWorldPart(c: BoxCollider | TubeCollider, pos: Vec3, rot: Quat): CompiledBox | CompiledTube {
+/** Outward face planes [nx, ny, nz, offset] of a small convex point set. */
+function hullFaces(points: readonly Vec3[]): number[] {
+  const faces: number[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const [ax, ay, az] = points[i]!;
+    for (let j = i + 1; j < points.length; j++) {
+      const ux = points[j]![0] - ax;
+      const uy = points[j]![1] - ay;
+      const uz = points[j]![2] - az;
+      for (let k = j + 1; k < points.length; k++) {
+        const vx = points[k]![0] - ax;
+        const vy = points[k]![1] - ay;
+        const vz = points[k]![2] - az;
+        let nx = uy * vz - uz * vy;
+        let ny = uz * vx - ux * vz;
+        let nz = ux * vy - uy * vx;
+        const len = Math.hypot(nx, ny, nz);
+        if (len < 1e-3) continue;
+        nx /= len;
+        ny /= len;
+        nz /= len;
+        const d = nx * ax + ny * ay + nz * az;
+        let above = 0;
+        let below = 0;
+        for (let m = 0; m < points.length; m++) {
+          const p = points[m]!;
+          const e = nx * p[0] + ny * p[1] + nz * p[2] - d;
+          if (e > 1e-4) above++;
+          else if (e < -1e-4) below++;
+        }
+        if (above && below) continue;
+        const s = above ? -1 : 1;
+        let known = false;
+        for (let f = 0; f < faces.length; f += 4) {
+          if (s * (nx * faces[f]! + ny * faces[f + 1]! + nz * faces[f + 2]!) > 1 - 1e-9) {
+            known = true;
+            break;
+          }
+        }
+        if (!known) faces.push(s * nx, s * ny, s * nz, s * d);
+      }
+    }
+  }
+  return faces;
+}
+
+function compileConvex(c: ConvexCollider): CompiledConvex {
+  let loX = Infinity, loY = Infinity, loZ = Infinity;
+  let hiX = -Infinity, hiY = -Infinity, hiZ = -Infinity;
+  for (let i = 0; i < c.points.length; i++) {
+    const p = c.points[i]!;
+    if (p[0] < loX) loX = p[0];
+    if (p[1] < loY) loY = p[1];
+    if (p[2] < loZ) loZ = p[2];
+    if (p[0] > hiX) hiX = p[0];
+    if (p[1] > hiY) hiY = p[1];
+    if (p[2] > hiZ) hiZ = p[2];
+  }
+  const cx = (loX + hiX) * 0.5;
+  const cy = (loY + hiY) * 0.5;
+  const cz = (loZ + hiZ) * 0.5;
+  let r2 = 0;
+  const local: Vec3[] = c.points.map((p): Vec3 => {
+    const lx = p[0] - cx;
+    const ly = p[1] - cy;
+    const lz = p[2] - cz;
+    const d2 = lx * lx + ly * ly + lz * lz;
+    if (d2 > r2) r2 = d2;
+    return [lx, ly, lz];
+  });
+  return { kind: 'convex', cx, cy, cz, br2: r2, faces: Float64Array.from(hullFaces(local)) };
+}
+
+function toWorldPart(c: ConvexCollider | TubeCollider, pos: Vec3, rot: Quat): CompiledConvex | CompiledTube {
   const at = (p: Vec3): Vec3 => {
     rotateInto(rot, p[0], p[1], p[2], tmpA);
     return [tmpA[0] + pos[0], tmpA[1] + pos[1], tmpA[2] + pos[2]];
   };
-  if (c.shape === 'box') return compileBox({ shape: 'box', pos: at(c.pos), rot, half: c.half });
+  if (c.shape === 'convex') return compileConvex({ shape: 'convex', points: c.points.map(at) });
   return compileTube({ shape: 'tube', a: at(c.a), b: at(c.b), outer: c.outer, inner: c.inner });
 }
 
@@ -191,8 +272,8 @@ const COMPILED_CAPITALS: readonly CompiledCapital[] = CAPITALS.map((cap) => ({
   cx: cap.pos[0],
   cy: cap.pos[1],
   cz: cap.pos[2],
-  br2: 470 * 470,
-  parts: CAPITAL_HULL.map((part) => toWorldPart(part.collider, cap.pos, cap.rot)),
+  br2: 500 * 500,
+  parts: CARRIER_SOLIDS[cap.team].map((part) => toWorldPart(part.collider, cap.pos, cap.rot)),
 }));
 
 // Module-level scratch for segment-sphere intervals (zero heap allocations).
@@ -278,6 +359,40 @@ function hitBox(
     if (t0 > t1) return false;
   }
 
+  return true;
+}
+
+function hitConvex(
+  ax: number, ay: number, az: number,
+  dx: number, dy: number, dz: number, len2: number,
+  tMin: number, tMax: number,
+  convex: CompiledConvex,
+): boolean {
+  if (!hitSphere(ax, ay, az, dx, dy, dz, len2, tMin, tMax, convex.cx, convex.cy, convex.cz, convex.br2)) return false;
+  const ox = ax - convex.cx;
+  const oy = ay - convex.cy;
+  const oz = az - convex.cz;
+  let t0 = tMin;
+  let t1 = tMax;
+  const faces = convex.faces;
+  for (let i = 0; i < faces.length; i += 4) {
+    const nx = faces[i]!;
+    const ny = faces[i + 1]!;
+    const nz = faces[i + 2]!;
+    const num = faces[i + 3]! - (ox * nx + oy * ny + oz * nz);
+    const denom = dx * nx + dy * ny + dz * nz;
+    if (Math.abs(denom) < 1e-9) {
+      if (num < 0) return false;
+    } else {
+      const t = num / denom;
+      if (denom > 0) {
+        if (t < t1) t1 = t;
+      } else if (t > t0) {
+        t0 = t;
+      }
+      if (t0 > t1) return false;
+    }
+  }
   return true;
 }
 
@@ -435,7 +550,7 @@ function hitArc(
   const uz = dz * invLen;
   let s = t0 * len;
   const sEnd = t1 * len;
-  for (let i = 0; i < 32 && s <= sEnd; i++) {
+  for (let i = 0; i < 64 && s <= sEnd; i++) {
     const d = arcSdf(arc, ax + ux * s, ay + uy * s, az + uz * s);
     if (d <= 0) return true;
     s += d > 2 ? d : 2;
@@ -531,8 +646,8 @@ export function isOccluded(from: Vec3, to: Vec3, skipCapitalId = -1): boolean {
     const parts = cap.parts;
     for (let j = 0; j < parts.length; j++) {
       const part = parts[j]!;
-      if (part.kind === 'box') {
-        if (hitBox(ax, ay, az, dx, dy, dz, len2, tMin, tMax, part)) return true;
+      if (part.kind === 'convex') {
+        if (hitConvex(ax, ay, az, dx, dy, dz, len2, tMin, tMax, part)) return true;
       } else if (hitTube(ax, ay, az, dx, dy, dz, len2, tMin, tMax, part)) {
         return true;
       }

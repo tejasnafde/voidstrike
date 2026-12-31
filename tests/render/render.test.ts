@@ -1,5 +1,6 @@
 import { EVADE } from '../../src/shared/ships';
 import { CameraRig } from '../../src/render/camera';
+import { staticWorldDistance } from '../../src/render/cameraClamp';
 import { SimMatch } from '../../src/render/dev/simMatch';
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
@@ -72,4 +73,30 @@ test('the bots match on the dev page plays past the warm-up and hands over the s
   }
   expect(match.state.tick).toBeGreaterThan(60 * 39);
   expect(shots).toBeGreaterThan(0);
+});
+
+test('the chase camera pulls inside the station tunnel instead of clipping through its wall', () => {
+  const { state } = new SimMatch(3);
+  const ship = state.ships[0]!;
+  // Inside ring-tunnel at 150 deg (radius 1400, bore inner radius 66), close to the +Z wall
+  // and facing -Z so the default chase offset behind the ship extends past z = 66 into solid wall.
+  const ang = (150 * Math.PI) / 180;
+  const cx = Math.cos(ang) * 1400;
+  const cy = Math.sin(ang) * 1400;
+  ship.pos = [cx, cy, 46];
+  ship.rot = [0, 0, 0, 1];
+  ship.vel = [0, 0, -150];
+  ship.boosting = false;
+  const rig = new CameraRig();
+  rig.update(state, 0, 1 / 60);
+  const cam = rig.camera.position;
+  // Unclamped chase offset would sit > 26 m behind z = 46 (z > 72, outside the 66 m bore).
+  expect(cam.z).toBeLessThan(63.5);
+  expect(staticWorldDistance(cam.x, cam.y, cam.z)).toBeGreaterThanOrEqual(3);
+
+  // In open space the camera sits at its full chase distance.
+  ship.pos = [0, 1500, 0];
+  rig.reset();
+  rig.update(state, 0, 1 / 60);
+  expect(rig.camera.position.distanceTo(new THREE.Vector3(0, 1500, 0))).toBeGreaterThan(25);
 });

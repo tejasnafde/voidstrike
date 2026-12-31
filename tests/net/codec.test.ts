@@ -50,7 +50,7 @@ const full: Required<ShipState> = {
   coolDelay: 0.3,
   overheated: true,
   missileCooldown: 0.7,
-  missileReload: 16,
+  missileReload: 11,
   shieldDelay: 4,
   spawnProtect: 2.5,
   lastInput: input({ seq: 40_000, pitch: -1, yaw: 0.25, roll: 1, throttle: 1, boost: true, fireSecondary: true, evade: -1 }),

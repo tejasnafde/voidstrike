@@ -5,7 +5,8 @@ when it is done. Work in progress lives in branches, not here.
 
 ## Before a wider release
 
-- Sign the Windows packages. SmartScreen warns on the unsigned builds.
+- Decided against (owner, 2026-12-31): signing the Windows packages, so SmartScreen keeps
+  warning once, and most likely a TURN relay, so players behind strict routers may not connect.
 - Distribution (owner, 2026-12-30, paused): a page on itch.io, and apply to GOG later.
   Releases are on GitHub today. The owner creates the accounts; upload keys come through
   the secret prompt, never chat.

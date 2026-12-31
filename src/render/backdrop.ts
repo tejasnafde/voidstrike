@@ -57,7 +57,7 @@ void main(){
   vec3 q = p;
   vec3 s1 = normalize(vec3(-.45, -.36, .80)); vec3 s2 = normalize(vec3(.72, .30, .62)); vec3 s3 = normalize(vec3(-.95, .12, -.1));
   // Walk the sample back through the flow: jets plus eddies that grow at the shear lines.
-  for (int i = 0; i < 22; i++) {
+  for (int i = 0; i < 22 + uZero; i++) {
     float j = jets(q.y);
     float shear = abs(jets(q.y + .012) - jets(q.y - .012)) * 9.;
     vec3 east = normalize(cross(vec3(0., 1., 0.), q) + 1e-5);
