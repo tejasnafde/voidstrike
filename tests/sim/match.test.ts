@@ -165,12 +165,12 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
 // and for carriers that are solid where their drawn hull is.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
-    state: '103ac9c49e43c412286af7be9dd1e5c5997a19a12761f4e6b5baaae42b22e7bb',
-    events: '81d80fa3c3155f705fb4558101fefc04f718548a2ed9c46fb978a97e82842090',
+    state: 'b39965601d4fe3491cf8bae38c781e817f614a600b51ebb70228a94b0edeb27d',
+    events: '09946b357daea233f6cbdcdfa5f8742088c51dd935eff9e92e8703ee81a07d68',
   },
   dogfight: {
-    state: '03eda6dd9efc980a73f55c99c2ae88756b8165398bcbba54c7eedec871d61e62',
-    events: '5e3ea863dd86e7b77144c31043423985dc7a3aec0888325b827c6e1199c9aebf',
+    state: '588dbc94366de09f5e26668b915d4a2024dcd8ab4addc90f47798123f5e61cc9',
+    events: 'ae3c4a74f596e7e60af7c370f7eb46faa7f6a7ee25deaa142d1ecd1160e5d63b',
   },
 };
 

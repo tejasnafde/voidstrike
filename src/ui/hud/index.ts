@@ -978,7 +978,7 @@ export class Hud {
       pen.line(hot ? DANGER : INK, 3.4);
       if (me.overheated) pen.text('Guns too hot', x, by + 21 * u, 15, DANGER, 'center');
     }
-    if (this.refused) pen.text(this.refused, x, y + (me.overheated ? 82 : 66) * u, 19, DANGER, 'center', 'strong', clamp((REFUSED_LIFE - this.refusedAge) * 4, 0, 1));
+    if (this.refused) pen.text(this.refused === 'NO MISSILES' && me.missileReload ? `NO MISSILES  NEXT IN ${Math.ceil(me.missileReload)} S` : this.refused, x, y + (me.overheated ? 82 : 66) * u, 19, DANGER, 'center', 'strong', clamp((REFUSED_LIFE - this.refusedAge) * 4, 0, 1));
     this.drawFlash(x, y, this.hitMark, 0.18, 8, 7, 2.2);
     this.drawFlash(x, y, this.killMark, 0.55, 13, 13, 4);
   }
