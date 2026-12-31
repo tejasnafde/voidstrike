@@ -77,6 +77,7 @@ function pendingOfflineSession(config: MatchConfig): GameSession {
   let inner: GameSession | null = null;
   let notice: { text: string; fatal: boolean } | null = null;
   let disposed = false;
+  const mode = config.mode ?? 'fleet';
   void loadNetWithRetry(() => {
     if (!disposed) notice = { text: 'Retrying match load...', fatal: false };
   }).then(
@@ -92,7 +93,7 @@ function pendingOfflineSession(config: MatchConfig): GameSession {
   );
   return {
     role: 'offline',
-    match: config.killLimit === undefined ? { mode: config.mode ?? 'fleet' } : { mode: config.mode ?? 'fleet', killLimit: config.killLimit },
+    match: config.killLimit === undefined ? { mode } : { mode, killLimit: config.killLimit },
     get localShipId() {
       return inner ? inner.localShipId : null;
     },
@@ -101,6 +102,13 @@ function pendingOfflineSession(config: MatchConfig): GameSession {
     },
     get notice() {
       return inner ? inner.notice ?? null : notice;
+    },
+    get loading() {
+      if (inner) return inner.loading ?? null;
+      return notice?.fatal ? null : { rejoin: false, mode, left: null, crew: [] };
+    },
+    markReady() {
+      inner?.markReady?.();
     },
     update(dtSec, cmd) {
       return inner ? inner.update(dtSec, cmd) : BOOT_STATE;
@@ -520,12 +528,17 @@ const desktopLog = createDesktopLog(canvas);
 
 // Lazy-loaded 3D renderer: starts immediately after menu mount so the hangar appears promptly.
 let renderer: (GameRenderer & RendererStats) | null = null;
+let rendererFailed = false;
 const BEHIND_PROJ = { x: 0, y: 0, behind: true };
 
 let session: GameSession | null = null;
 // The last frame of the running match, redrawn while an offline match is paused.
 let held: FrameResult | null = null;
 let missileHeld = false;
+/** A driver that never says its shaders are done must not keep a player out for ever. */
+const WARM_GIVE_UP_MS = 60_000;
+let sessionAt = 0;
+let matchDrawn = false;
 let missileLogs = 0;
 const pausedFrame: FrameResult = { state: BOOT_STATE.state, events: EMPTY_EVENTS };
 
@@ -538,6 +551,8 @@ const ui = createUI(uiRoot, {
     session?.dispose();
     session = next;
     held = null;
+    sessionAt = performance.now();
+    matchDrawn = false;
     desktopLog?.onSessionStart();
   },
   onQuit() {
@@ -579,6 +594,7 @@ void Promise.all([import('./render'), import('./render/ships')])
     });
   })
   .catch((err) => {
+    rendererFailed = true;
     console.error('Failed to load 3D renderer:', err);
   });
 
@@ -609,6 +625,20 @@ onSettingsChange((s) => {
   matchFpsCap = s.fpsCap;
 });
 
+/** Behind the loading screen: the menu picture while the match scene is made ready, then the match itself, standing still. */
+function drawLoading(s: GameSession, result: FrameResult, now: number, dt: number): void {
+  // Ready one frame after the first one was drawn, so that its cost is paid by then.
+  if (matchDrawn) s.markReady?.();
+  if (!renderer) {
+    matchDrawn = rendererFailed;
+  } else if (matchDrawn || (result.state.ships.length > 0 && (renderer.matchReady || now - sessionAt > WARM_GIVE_UP_MS))) {
+    renderer.renderMatch(result, s.localShipId, dt);
+    matchDrawn = true;
+  } else {
+    renderer.renderMenu(ui.showcase, dt);
+  }
+}
+
 let last = performance.now();
 let prevRun = 0;
 function frame(now: number): void {
@@ -633,26 +663,33 @@ function frame(now: number): void {
       const before = held?.state.ships[session.localShipId ?? -1]?.missiles;
       const result = session.update(dt, cmd);
       held = result;
-      // Why a missile press did or did not launch, for reading the log after a test flight.
-      if (cmd.fireSecondary && !missileHeld && missileLogs++ < 60) {
-        const me = result.state.ships[session.localShipId ?? -1];
-        if (me) {
-          const fired = before !== undefined && me.missiles < before;
-          const why = fired ? 'launched' : me.missiles <= 0 ? 'refused: none left' : me.lockTargetId < 0 ? 'refused: no target' : me.lockProgress < 1 ? 'refused: lock not complete' : 'refused: reloading';
-          console.info(`[vs] missile press ${why}; left trigger ${input.pad.lt.toFixed(2)}, missiles ${me.missiles}, target ${me.lockTargetId}, lock ${me.lockProgress.toFixed(2)}, reload ${(me.missileCooldown ?? 0).toFixed(2)}`);
+      if (session.loading) {
+        if (!hidden) {
+          drawLoading(session, result, now, dt);
+          ui.update(result, session, dt);
         }
+      } else {
+        // Why a missile press did or did not launch, for reading the log after a test flight.
+        if (cmd.fireSecondary && !missileHeld && missileLogs++ < 60) {
+          const me = result.state.ships[session.localShipId ?? -1];
+          if (me) {
+            const fired = before !== undefined && me.missiles < before;
+            const why = fired ? 'launched' : me.missiles <= 0 ? 'refused: none left' : me.lockTargetId < 0 ? 'refused: no target' : me.lockProgress < 1 ? 'refused: lock not complete' : 'refused: reloading';
+            console.info(`[vs] missile press ${why}; left trigger ${input.pad.lt.toFixed(2)}, missiles ${me.missiles}, target ${me.lockTargetId}, lock ${me.lockProgress.toFixed(2)}, reload ${(me.missileCooldown ?? 0).toFixed(2)}`);
+          }
+        }
+        missileHeld = cmd.fireSecondary;
+        if (!hidden) renderer?.renderMatch(result, session.localShipId, dt);
+        audio.update(result, session.localShipId, dt);
+        const shake = rumbleFor(result, session.localShipId);
+        if (shake) input.rumble(shake.weak, shake.strong, shake.ms);
+        if (!hidden) ui.update(result, session, dt);
       }
-      missileHeld = cmd.fireSecondary;
-      if (!hidden) renderer?.renderMatch(result, session.localShipId, dt);
-      audio.update(result, session.localShipId, dt);
-      const shake = rumbleFor(result, session.localShipId);
-      if (shake) input.rumble(shake.weak, shake.strong, shake.ms);
-      if (!hidden) ui.update(result, session, dt);
     }
   } else if (!hidden) {
     renderer?.renderMenu(ui.showcase, dt);
     ui.update(null, null, dt);
   }
-  if (desktopLog) desktopLog.onFrame(now, gapMs, performance.now() - tStart, session !== null, renderer);
+  if (desktopLog) desktopLog.onFrame(now, gapMs, performance.now() - tStart, session !== null && (matchDrawn || !session.loading), renderer);
 }
 requestAnimationFrame(frame);

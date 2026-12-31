@@ -517,6 +517,10 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     get scene() {
       return world?.scene ?? null;
     },
+    get matchReady() {
+      // A bay that cannot be built never warms the world either: waiting would gain nothing.
+      return world ? !world.warm : broken && !building;
+    },
     renderMatch(frame: FrameResult, localShipId, dtSec) {
       const x = ready(false, true)!;
       menuSince = 0;

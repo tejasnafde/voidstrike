@@ -81,6 +81,13 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
       menus.open(null);
     }
     last = frame;
+    if (session.loading) {
+      menus.showLoading(session.loading);
+      menus.update(nav);
+      flightMode();
+      return;
+    }
+    if (menus.current === 'loading') menus.open(null);
     const localId = session.localShipId;
     const direct = localId !== null && localId >= 0 ? state.ships[localId] : undefined;
     const me = direct && direct.id === localId ? direct : state.ships.find((s) => s.id === localId);
@@ -122,7 +129,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
       return { cls: menus.setup.cls, team: menus.setup.team, clearLeft: menus.clearLeft };
     },
     get paused() {
-      return playing?.role === 'offline' && last?.state.phase !== 'ended' && menus.current !== null;
+      return playing?.role === 'offline' && last?.state.phase !== 'ended' && menus.current !== null && menus.current !== 'loading';
     },
     get menuOpen() {
       return menus.current !== null;

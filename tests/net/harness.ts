@@ -80,7 +80,7 @@ export class World {
   }
 
   /** A program that starts from nothing but what the last one saved, and goes back to its match. */
-  async rejoin(saved: SavedMatch): Promise<Player> {
+  async rejoin(saved: SavedMatch, loaded = true): Promise<Player> {
     this.useStorage(saved);
     let done = false;
     const joining = joinLobby(saved.code, 'Someone else', this.deps).finally(() => (done = true));
@@ -89,6 +89,7 @@ export class World {
     const lobby = await joining;
     let session: GameSession | undefined;
     lobby.onStart((s) => (session = s));
+    if (loaded) session!.markReady?.();
     const p: Player = { id: lobby.selfId, lobby, session: session!, events: [], frame: { state: undefined as never, events: [] }, asleep: false, steer: () => input() };
     this.players.push(p);
     return p;
@@ -107,8 +108,8 @@ export class World {
     return joining;
   }
 
-  /** Host plus clients, match started. */
-  async start(clients: number, durationSec = 300): Promise<void> {
+  /** Host plus clients, match started. loaded: every machine has it ready at once. */
+  async start(clients: number, durationSec = 300, loaded = true): Promise<void> {
     const host = await this.host();
     const lobbies = [host];
     for (let n = 1; n <= clients; n++) lobbies.push(await this.join(host.code, `Client ${n}`));
@@ -116,6 +117,7 @@ export class World {
       lobby.onStart((session) => {
         const p: Player = { id: lobby.selfId, lobby, session, events: [], frame: { state: undefined as never, events: [] }, asleep: false, steer: () => input() };
         this.players.push(p);
+        if (loaded) session.markReady?.();
       });
     }
     host.start({ durationSec, botSkill: 0.5 });

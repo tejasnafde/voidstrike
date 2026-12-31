@@ -124,9 +124,12 @@ export class ClientCore {
     this.reconcile(state, first);
   }
 
-  update(sec: number, input: InputCmd): FrameResult {
-    this.latch.frame(input);
-    this.acc = Math.min(this.acc + sec, 0.25);
+  /** input: null while the match loads here. Nothing is flown then, but the host still hears pings. */
+  update(sec: number, input: InputCmd | null): FrameResult {
+    if (input) {
+      this.latch.frame(input);
+      this.acc = Math.min(this.acc + sec, 0.25);
+    }
     let ticked = false;
     while (this.acc >= TICK_DT) {
       this.acc -= TICK_DT;

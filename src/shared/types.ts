@@ -232,6 +232,17 @@ export interface FrameResult {
   events: SimEvent[];
 }
 
+/** Who a match waits for. Plain data: src/ui/loading.ts draws it. */
+export interface LoadingState {
+  /** Back into a match that is already running. */
+  rejoin: boolean;
+  mode: GameMode;
+  /** Seconds until the match starts without those who are not ready; null when no clock runs. */
+  left: number | null;
+  /** Every seat. name is null for a bot. */
+  crew: { name: string | null; team: Team; cls: ShipClassId; ready: boolean; self: boolean }[];
+}
+
 /** src/net. Hides whether the match is offline, hosted here, or hosted by a peer. */
 export interface GameSession {
   readonly role: 'offline' | 'host' | 'client';
@@ -252,6 +263,10 @@ export interface GameSession {
   readonly notice?: { text: string; fatal: boolean } | null;
   /** What is being played, so the HUD of a joined match can name the goal. The UI knows it for matches it started itself. */
   readonly match?: { mode: GameMode; killLimit?: number };
+  /** Set until this player may fly: show the loading screen, keep calling update(), and call markReady() once the scene is warm. */
+  readonly loading?: LoadingState | null;
+  /** This machine has the match loaded and has drawn its first frame. */
+  markReady?(): void;
   /** Call once per rendered frame with real elapsed seconds and the latest local input. */
   update(dtSec: number, input: InputCmd): FrameResult;
   dispose(): void;
@@ -334,6 +349,8 @@ export interface GameRenderer {
   renderMenu(showcase: Showcase, dtSec: number): void;
   /** Project a world point to CSS pixels; behind is true when it is behind the camera. */
   project(world: Vec3): { x: number; y: number; behind: boolean };
+  /** renderMatch will not stall on models or shaders. renderMenu gets it there in the background. */
+  readonly matchReady?: boolean;
   resize(width: number, height: number, pixelRatio: number): void;
   /** What the graphics driver is and how the picture came out, for a bug report. Plain JSON. */
   diagnostics?(): Record<string, unknown>;

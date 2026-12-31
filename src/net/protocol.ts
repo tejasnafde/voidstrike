@@ -4,7 +4,7 @@ import type { Seat } from './snapshot';
 import { CLASSES, INPUT, Reader, Writer } from './wire';
 
 /** Raise on any change to the wire format or to how ships fly: peers with another number are turned away. */
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 
 /** First byte of every packet between peers. */
 export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, pong: 5 } as const;
@@ -36,6 +36,11 @@ export type Control =
   | { t: 'match'; config: MatchConfig; order: string[]; seats: Seat[] }
   /** To an old host that was cut off and plays on alone: the others went on here. */
   | { t: 'moved' }
+  /** Who has the match loaded. The first snapshot says that it has started. */
+  | { t: 'loading'; ready: string[] }
+  // Match, client to host
+  /** The match is loaded here: this player can fly. */
+  | { t: 'ready' }
   // Match, client to the peer it expects to be the new host
   | { t: 'rejoin' }
   // Match, from a peer whose game was restarted to anyone in the room
@@ -100,6 +105,8 @@ const CONTROL: { readonly [T in Control['t']]: Check } = {
   rejoin: () => true,
   match: shape({ config: matchConfig, order, seats }),
   moved: () => true,
+  loading: shape({ ready: list(text, 0, MAX_PLAYERS) }),
+  ready: () => true,
   back: shape({ protocol: finite }),
   host: shape({ id: text }),
 };

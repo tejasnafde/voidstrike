@@ -40,6 +40,13 @@ the sim runs.
   and kill-feed messages reliably. Clients predict their own ship and replay
   unacknowledged inputs on each snapshot, and interpolate everything else about
   100 ms in the past.
+- **Loading:** a match starts with its sim held at the first tick and a loading
+  screen on every machine. Each one says `ready` once its renderer has the scene
+  warm and has drawn a frame; the host tells all who is ready (`loading`) and
+  starts when everyone still linked is, or after 20 seconds. The first snapshot
+  tells the clients that it started. A bot flies for a player who still loads.
+  A restarted game that rejoins shows the same screen until it is ready. The
+  state is `GameSession.loading`; only `src/ui/loading.ts` draws it.
 - **Host migration:** every client keeps the latest full snapshot. When the
   host is lost, the next peer in a fixed order (lobby join order) calls
   `sim.restore(snapshot)`, becomes host, and the others reconnect to it through
