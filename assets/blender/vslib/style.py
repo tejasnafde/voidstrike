@@ -11,8 +11,9 @@ UMBRA_MATS = {
     0: ('hull', (64, 63, 65), 0.55, 0.0),
     1: ('hull2', (50, 50, 53), 0.55, 0.0),
     4: ('accent', (100, 28, 24), 0.55, 0.0),
-    7: ('suit', (70, 66, 60), 0.85, 0.0),
-    8: ('helmet', (96, 30, 26), 0.4, 0.0),
+    7: ('suit', (92, 74, 54), 0.85, 0.0),
+    8: ('helmet', (112, 32, 27), 0.4, 0.0),
+    16: ('hood', (150, 144, 130), 0.45, 0.0),
 }
 
 
@@ -97,7 +98,7 @@ def cockpit_glow(p, cockpits, color):
     p.emit[scr] = np.asarray(color, np.float32) * 0.6
     p.emit *= (0.25 + 1.2 * ((p.t * 38 % 1 < 0.5) & (p.fine > 0.42)))[:, None]
     for x, y, z in cockpits:
-        p.cockpit_light((x, y + 0.02, z - 0.75), color, 0.8, 0.8, 0.5)
+        p.cockpit_light((x, y + 0.02, z - 0.75), color, 0.8, 0.3, 0.5)
         p.cockpit_light((x, y + 0.7, z + 0.1), (0.9, 0.82, 0.7), 0.9, 0.45, 0.5)
 
 

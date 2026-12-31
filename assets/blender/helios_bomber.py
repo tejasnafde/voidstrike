@@ -154,4 +154,4 @@ def paint(p, ship):
 
 _ = math
 if __name__ == '__main__':
-    style.main(NAME, build, paint, limit=12600)
+    style.main(NAME, build, paint, limit=13400)

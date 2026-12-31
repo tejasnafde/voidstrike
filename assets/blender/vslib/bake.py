@@ -131,6 +131,49 @@ def unwrap(ob, angle=62, margin=0.0014):
     return area
 
 
+def rim_distance(ob, g, reach=0.05, angle=28):
+    """
+    Metres from every texel to the nearest outer edge of its own surface, 9 when none is near.
+    Exact at any slant, unlike a baked bevel, which is about one texel wide.
+    """
+    me = ob.data
+    get = lambda col, name, k, kind: (lambda a: (col.foreach_get(name, a), a.reshape(-1, k) if k > 1 else a)[1])(np.zeros(len(col) * k, kind))
+    co = get(me.vertices, 'co', 3, np.float32)
+    co = np.stack([co[:, 0], co[:, 2], -co[:, 1]], 1)
+    start, total = get(me.polygons, 'loop_start', 1, np.int32), get(me.polygons, 'loop_total', 1, np.int32)
+    vert, edge = get(me.loops, 'vertex_index', 1, np.int32), get(me.loops, 'edge_index', 1, np.int32)
+    uv = get(me.uv_layers[0].data, 'uv', 2, np.float32)
+    nrm, mid = get(me.polygons, 'normal', 3, np.float32), get(me.polygons, 'center', 3, np.float32)
+    poly = np.repeat(np.arange(len(start)), total)
+    loop = np.arange(len(vert))
+    after = np.where(loop + 1 == (start + total)[poly], start[poly], loop + 1)
+    order = np.argsort(edge, kind='stable')
+    e = edge[order]
+    pair = np.flatnonzero((e[1:] == e[:-1]) & np.append(e[2:] != e[1:-1], True) & np.insert(e[1:-1] != e[:-2], 0, True))
+    A, B = order[pair], order[pair + 1]
+    n0, n1 = nrm[poly[A]], nrm[poly[B]]
+    out = ((n0 * n1).sum(1) < math.cos(math.radians(angle))) & ((n0 * (mid[poly[B]] - mid[poly[A]])).sum(1) < 0)
+    size = g['mask'].shape[0]
+    d = np.full((size, size), 9.0, np.float32)
+    P = g['P']
+    for i in np.concatenate([A[out], B[out]]):
+        j = after[i]
+        a, b = co[vert[i]], co[vert[j]]
+        ab = b - a
+        L2 = float(ab @ ab)
+        if L2 < 1e-10:
+            continue
+        t0, t1 = uv[i] * size, uv[j] * size
+        pad = min(14, math.ceil(reach * math.hypot(*(t1 - t0)) / math.sqrt(L2)) + 2)
+        x0, y0 = (max(0, int(min(t0[k], t1[k])) - pad) for k in (0, 1))
+        x1, y1 = (min(size, int(max(t0[k], t1[k])) + pad + 1) for k in (0, 1))
+        q = P[y0:y1, x0:x1] - a
+        t = np.clip((q @ ab) / L2, 0, 1)
+        box = d[y0:y1, x0:x1]
+        np.minimum(box, np.linalg.norm(q - t[..., None] * ab, axis=-1), out=box)
+    return d
+
+
 def _image(name, size):
     img = bpy.data.images.new(name, size, size, alpha=True, float_buffer=True)
     img.colorspace_settings.name = 'Non-Color'

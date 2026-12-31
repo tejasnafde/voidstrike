@@ -32,6 +32,59 @@ interface Uniforms {
   uShield: { value: number };
 }
 
+/** Chunks that read a sheet. Each read is moved by gShift; the mip level comes from the hardware. */
+const READS = ['map_fragment', 'roughnessmap_fragment', 'metalnessmap_fragment', 'normal_fragment_maps', 'aomap_fragment', 'emissivemap_fragment'] as const;
+
+/**
+ * Both sheets tile every 64 m, on a hull of 800. So the hull is cut into sections of 13 to 38 m and
+ * each reads the sheet from a place of its own: nothing lines up twice. A section is also what
+ * a yard would weld on in one piece, so it has its own tone and gloss, a seam, and now and then
+ * a painted walkway or work zone. That is the scale between a plate and the whole ship.
+ * The jump in the read at a border picks a small mip there, a plain pixel or two under the seam.
+ */
+const SECTIONS = /* glsl */ `
+uniform int uTrim;
+vec2 gShift = vec2(0.0);
+vec3 gPaint = vec3(1.0);
+float gGloss = 0.0;
+void sections(vec2 uv) {
+  if (uRole != 1) return;
+  vec2 m = uv * 64.0;
+  // Rows of the trim sheet, in metres from its top: decks to 16, then machinery, pipes and vents to 38.
+  // What lies below that has doors and control rooms no seam should cut.
+  if (uTrim == 1 && fract(uv.y) * 64.0 > 38.0) return;
+  float px = max(fwidth(m.x) + fwidth(m.y), 1e-4);
+  float row, dy = 1e3;
+  if (uTrim == 1) {
+    row = floor(uv.y) * 32.0 + min(floor(fract(uv.y) * 16.0), 4.0);
+  } else {
+    float y = m.y / 19.0;
+    row = floor(y);
+    float lo = row + (vh(vec3(row, 3.0, 1.0)) - 0.5) * 0.5, hi = row + 1.0 + (vh(vec3(row + 1.0, 3.0, 1.0)) - 0.5) * 0.5;
+    if (y < lo) { row -= 1.0; dy = lo - y; } else if (y > hi) { row += 1.0; dy = y - hi; } else dy = min(y - lo, hi - y);
+    dy *= 19.0;
+  }
+  float x = m.x / 26.0 + vh(vec3(row, 7.0, 2.0)) * 7.0;
+  float c = floor(x), dx;
+  float a = c + (vh(vec3(c, row, 5.0)) - 0.5) * 0.5, b = c + 1.0 + (vh(vec3(c + 1.0, row, 5.0)) - 0.5) * 0.5;
+  if (x < a) { c -= 1.0; dx = a - x; } else if (x > b) { c += 1.0; dx = x - b; } else dx = min(x - a, b - x);
+  dx *= 26.0;
+  float h = vh(vec3(c, row, 11.0)), k = vh(vec3(row, c, 23.0)), t = vh(vec3(c, row, 37.0));
+  // The trim sheet may only move along its rows.
+  gShift = uTrim == 1 ? vec2(h, 0.0) : vec2(h, k);
+  gPaint = (1.0 + (t - 0.5) * 0.2) * mix(vec3(1.03, 1.0, 0.96), vec3(0.96, 1.0, 1.04), k);
+  gGloss = (h - 0.5) * 0.16;
+  float d = min(dx, dy);
+  float wide = uTrim == 1 ? 0.3 : 0.16;
+  float seam = (1.0 - smoothstep(wide, wide + px, d)) * min(1.0, wide * 2.0 / px);
+  float lip = (1.0 - smoothstep(wide * 0.8, wide * 0.8 + px, abs(d - wide * 2.0))) * min(1.0, wide / px);
+  gPaint *= (1.0 - 0.62 * seam) * (1.0 + 0.16 * lip);
+  if (uTrim == 0) {
+    float zone = t > 0.72 ? 1.0 - smoothstep(0.14, 0.14 + px, abs(d - 1.7)) : t < 0.2 ? 1.0 - smoothstep(1.5, 1.5 + px, abs(dy - 5.0)) : 0.0;
+    gPaint *= 1.0 - zone * (t > 0.72 ? 0.5 * min(1.0, 0.3 / px) : 0.2);
+  }
+}`;
+
 let black: THREE.DataTexture | null = null;
 function dark(): THREE.DataTexture {
   if (!black) {
@@ -55,6 +108,7 @@ export function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, 
       uLivery: { value: livery },
       uLight: { value: light },
       uRole: { value: ROLES.indexOf(role) },
+      uTrim: { value: source.name === 'trim' ? 1 : 0 },
       uBay: { value: new THREE.Vector3(...HANGAR.half) },
       uBayAt: { value: new THREE.Vector3(...HANGAR.center) },
       uBurner: { value: new THREE.Vector2(BURNER.z, BURNER.radius) },
@@ -62,7 +116,9 @@ export function capitalMaterial(source: THREE.MeshStandardMaterial, role: Role, 
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aPart;\nuniform int uRole;\nvarying vec3 vHull;\nvarying float vRole;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull = uRole == 4 ? aPart.xyz : position;\nvRole = uRole == 4 ? aPart.w : float(uRole);');
-    sh.fragmentShader = sh.fragmentShader
+    // Last of all the edits, so the ones below still find the chunks they follow.
+    const open = (code: string): string => READS.reduce((all, name) => all.replace(`#include <${name}>`, (THREE.ShaderChunk as Record<string, string>)[name]!.replace(/texture2D\( (\w+), (\w+Uv) \)/g, 'texture2D( $1, $2 + gShift )')), code);
+    sh.fragmentShader = open(sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
@@ -75,8 +131,10 @@ uniform vec2 uBurner;
 uniform sampler2D uGrain;
 ${NOISE}
 ${DAMAGE}
+${SECTIONS}
 ${CAPITAL_LIVERY}`,
       )
+      .replace('#include <map_fragment>', '#ifdef USE_MAP\nsections(vMapUv);\n#endif\n#include <map_fragment>')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -86,6 +144,7 @@ ${CAPITAL_LIVERY}`,
   float g = texture2D(uGrain, vMapUv * 23.0).z - 0.5 + (texture2D(uGrain, vMapUv * 2.7).z - 0.5) * 0.8;
   diffuseColor.rgb *= 1.0 + g * 0.2;
 #endif
+  diffuseColor.rgb *= gPaint;
   // Broad fading, so the tiling sheet never reads as a repeat from far away.
   diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vHull * vec3(0.021, 0.034, 0.013) + 3.0);
 }`,
@@ -95,7 +154,7 @@ ${CAPITAL_LIVERY}`,
         `#include <metalnessmap_fragment>
 livery(diffuseColor.rgb, roughnessFactor, metalnessFactor);
 if (uRole == 1) diffuseColor.rgb = battleDamage(diffuseColor.rgb);
-roughnessFactor = clamp(roughnessFactor + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);`,
+roughnessFactor = clamp(roughnessFactor + gGloss + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -124,7 +183,7 @@ roughnessFactor = clamp(roughnessFactor + gScorch * 0.35 - gRim * 0.3, 0.05, 1.0
   totalEmissiveRadiance += LIT * gLit * (1.0 - gScorch) * (1.0 - gHole);
   totalEmissiveRadiance += gGlow;
 }`,
-      );
+      ));
   };
   m.customProgramCacheKey = () => 'voidstrike-capital';
   return m;

@@ -27,6 +27,7 @@ PI = math.pi
 M = sheets.METRES
 ROW_H = dict(sheets.ROWS)
 MATS = ('plate', 'trim')
+BEVEL_FROM = 3.0  # a box whose thinnest side is this many metres gets its edges cut
 STEP = 15.0      # longest face edge along the hull, so the corner shading has somewhere to live
 HARDPOINTS = [('shieldgen', (-180, 14, 210), 1), ('shieldgen', (180, 14, 210), 1), ('shieldgen', (0, -74, 150), -1),
               ('turret', (0, 53, -230), 1), ('turret', (0, -53, -230), -1), ('turret', (-72, 77, -40), 1), ('turret', (72, 77, -40), 1),
@@ -40,8 +41,8 @@ class Part:
     def __init__(self):
         self.f = []
 
-    def add(self, pts, uv, mat, tint, far):
-        self.f.append((pts, uv, mat, tint, far))
+    def add(self, pts, uv, mat, tint, far, nrm=None):
+        self.f.append((pts, uv, mat, tint, far, nrm))
 
 
 class Capital:
@@ -59,8 +60,11 @@ class Capital:
 
     # ---------------------------------------------------------------- faces
 
-    def face(self, pts, kind='plate', tint=1.0, phase=None):
-        """One polygon. Quads on trim rows run bottom left, bottom right, top right, top left."""
+    def face(self, pts, kind='plate', tint=1.0, phase=None, nrm=None):
+        """
+        One polygon. Quads on trim rows run bottom left, bottom right, top right, top left.
+        nrm: a normal per corner, for faces that should shade as if they were round.
+        """
         p = np.asarray(pts, dtype=float)
         n = np.cross(p[1] - p[0], p[2] - p[0])
         if np.linalg.norm(n) < 1e-6 and len(p) > 3:
@@ -84,7 +88,14 @@ class Capital:
             uv = np.stack([u0 + (p - p[0]) @ a / M, np.where(np.arange(len(p)) < 2, v0, v1)], 1)
             _ = L
         t = np.broadcast_to(np.asarray(tint, dtype=float), (3,))
-        self.cur.add(p, uv, 0 if kind == 'plate' else 1, t, self.far)
+        self.cur.add(p, uv, 0 if kind == 'plate' else 1, t, self.far, nrm)
+
+    def chamfer(self, pts, nrm, tint=1.0):
+        """A cut edge. Its corners carry the normals of the faces they touch, so it shades as a rounded one. Any winding."""
+        p, n = np.asarray(pts, dtype=float), np.asarray(nrm, dtype=float)
+        if np.dot(np.cross(p[1] - p[0], p[2] - p[0]) + np.cross(p[2] - p[0], p[-1] - p[0]), n.sum(0)) < 0:
+            p, n = p[::-1], n[::-1]
+        self.face(p, 'plate', np.minimum(np.asarray(tint, dtype=float) * 1.12, 1), None, n)
 
     def wall(self, bl, br, tr, tl, kind='plate', tint=1.0, phase=None):
         """A quad cut into pieces along its length."""
@@ -114,11 +125,35 @@ class Capital:
             x = -x
         b = [c - x - y - z, c + x - y - z, c + x - y + z, c - x - y + z]
         t = [c + (-x - z) * taper + y, c + (x - z) * taper + y, c + (x + z) * taper + y, c + (-x + z) * taper + y]
+        small = 2 * min(np.linalg.norm(q) for q in (x * taper, y, z * taper))
+        if small >= BEVEL_FROM:
+            self._round_box(b, t, min(0.09 * small, 0.9), side, top, bottom, tint, end or side)
+            return
         for i, (j, k) in enumerate(((1, 0), (2, 1), (3, 2), (0, 3))):
             self.wall(b[j], b[k], t[k], t[j], (end or side) if i % 2 == 0 else side, tint)
         self.wall(t[3], t[2], t[1], t[0], top, tint)
         if bottom:
             self.wall(b[0], b[1], b[2], b[3], 'plate', tint)
+
+    def _round_box(self, b, t, r, side, top, bottom, tint, end):
+        """frame_box with its upright and top edges cut back by r. It never leaves the box it replaces."""
+        cut = lambda ring, i, j: ring[i] + unit(ring[j] - ring[i]) * r
+        low = lambda i, j: cut(t, i, j) + unit(b[i] - t[i]) * r
+        lid = [t[i] + (unit(t[(i + 1) % 4] - t[i]) + unit(t[i - 1] - t[i])) * r for i in range(4)]
+        up = unit(np.cross(t[2] - t[3], t[1] - t[2]))
+        out = {}
+        for i, (j, k) in enumerate(((1, 0), (2, 1), (3, 2), (0, 3))):
+            self.wall(cut(b, j, k), cut(b, k, j), low(k, j), low(j, k), end if i % 2 == 0 else side, tint)
+            out[j, k] = out[k, j] = unit(np.cross(b[k] - b[j], t[j] - b[j]))
+        self.wall(lid[3], lid[2], lid[1], lid[0], top, tint)
+        for i in range(4):
+            n, p = (i + 1) % 4, (i - 1) % 4
+            a, c = out[i, n], out[i, p]
+            self.chamfer([cut(b, i, n), low(i, n), low(i, p), cut(b, i, p)], [a, a, c, c], tint)
+            self.chamfer([low(i, n), low(n, i), lid[n], lid[i]], [a, a, up, up], tint)
+            self.chamfer([low(i, n), low(i, p), lid[i]], [a, c, up], tint)
+        if bottom:
+            self.face([q for i in range(4) for q in (cut(b, i, (i - 1) % 4), cut(b, i, (i + 1) % 4))], 'plate', tint)
 
     def box(self, c, size, **kw):
         s = np.asarray(size, dtype=float) / 2
@@ -153,13 +188,18 @@ class Capital:
                     p = p[:3]
                 elif r0 < 1e-3:
                     p = [p[0], p[2], p[3]]
-                self.face(p, kd if len(p) == 4 else 'plate', tint, ph + 2 * PI * max(r0, r1) * k / segs / M if kd != 'plate' else None)
+                # Shaded round: each corner looks straight away from the axis, tilted with the profile.
+                q = np.array([u * math.cos(2 * PI * j / segs) + v * math.sin(2 * PI * j / segs) for j in (k, k + 1, k + 1, k)]) * (z1 - z0) - w * (r1 - r0)
+                q = q / max(1e-9, np.linalg.norm(q[0]))
+                q = q[:3] if r1 < 1e-3 else q[[0, 2, 3]] if r0 < 1e-3 else q
+                self.face(p, kd if len(p) == 4 else 'plate', tint, ph + 2 * PI * max(r0, r1) * k / segs / M if kd != 'plate' else None, q if segs >= 8 else None)
 
     def sweep(self, sec, stations, cap=(True, True), clutter=1.0, cy=0.0):
         """
         Section [(x, y, kind, tint)] counter-clockwise seen from the stern, each kind
         covering the edge to the next point, through stations (z, scale x, scale y[, dy]).
         """
+        sec = _cut_corners(sec)
         n = len(sec)
         st = [tuple(s) + (0.0,) * (4 - len(s)) for s in stations]
         at = lambda s, q: np.array([q[0] * s[1], cy + (q[1] - cy) * s[2] + s[3], s[0]])
@@ -170,6 +210,14 @@ class Capital:
                 if q[2] is None or math.hypot(q[0] - r[0], q[1] - r[1]) < 1e-4:
                     continue
                 a, b, c, d = at(s0, q), at(s0, r), at(s1, r), at(s1, q)
+                if q[2] == 'edge':
+                    look = lambda i, j: unit(np.cross(at(s0, sec[j]) - at(s0, sec[i]), at(s1, sec[i]) - at(s0, sec[i])))
+                    before, after = look(i - 1, i), look((i + 1) % n, (i + 2) % n)
+                    m = max(1, math.ceil((s1[0] - s0[0]) / (2 * STEP)))
+                    for g in range(m):
+                        e, f = g / m, (g + 1) / m
+                        self.chamfer([a + (d - a) * e, b + (c - b) * e, b + (c - b) * f, a + (d - a) * f], [before, after, after, before], q[3])
+                    continue
                 ph = phase[i] + s0[0] / M
                 if q[2] == 'plate':
                     self.wall(b, c, d, a, 'plate', q[3])
@@ -207,6 +255,9 @@ class Capital:
         if up is not None and np.dot(n, up) < 0:
             n = -n
         r = self.rng
+        if kind in ('machinery', 'pipes') and not size:
+            self._plant(np.asarray(o, dtype=float), a, b, n, L, H, min(tall, 2.2), density, np.asarray(tint))
+            return
         with self.near():
             for _ in range(int(L * H * rate * density + r.random())):
                 su = min(r.uniform(lo, hi), L * 0.7)
@@ -223,6 +274,37 @@ class Capital:
                 else:
                     side = 'machinery' if kind != 'plate' and k < 0.7 else 'plate'
                     self.frame_box(p + n * h / 2, b * sv / 2, n * h / 2, a * su / 2, side=side, top='plate' if k < 0.8 else 'machinery', tint=tn, taper=r.choice([1, 1, 0.86]))
+
+    def _plant(self, o, a, b, n, L, H, tall, density, tint):
+        """
+        Machines in a trench, laid out as people would: a frame every few metres, one machine
+        between two frames, and a pipe that runs past them all. a runs along the trench, b across, n out.
+        """
+        r = self.rng
+        bays = max(1, round(L / r.uniform(8.5, 11.0)))
+        w = L / bays
+        with self.near():
+            side = r.choice((0.14, 0.86))
+            q = o + b * H * side + n * tall * 0.75
+            self.beam(q, q + a * L, min(0.7, H * 0.1), tint=0.42)
+            for k in range(bays):
+                at = o + a * w * k
+                if k:
+                    self.frame_box(at + b * H / 2 + n * tall * 0.3, b * H / 2, n * tall * 0.3, a * 0.35, tint=0.5 * tint)
+                if r.random() > 0.75 * density:
+                    continue
+                mid = at + a * w / 2 + b * H * (0.42 if side > 0.5 else 0.58)
+                pick = r.random()
+                tone = tint * r.uniform(0.75, 1.0)
+                if pick < 0.35:                 # a tank on its side
+                    R, h = min(H * 0.24, tall * 0.5), w * r.uniform(0.25, 0.36)
+                    self.rod([(R * 0.55, -h), (R, -h * 0.86), (R, h * 0.86), (R * 0.55, h)], mid + n * R, a, 8, tint=tone)
+                elif pick < 0.7:                # a housing with its controls beside it
+                    self.frame_box(mid - a * w * 0.1 + n * tall * 0.36, b * H * 0.24, n * tall * 0.36, a * w * 0.2, side='vents', tint=tone)
+                    self.frame_box(mid + a * w * 0.25 + n * tall * 0.22, b * H * 0.16, n * tall * 0.22, a * w * 0.08, tint=tone * 0.7)
+                else:                           # a pump: drum on a foot, standing out of the trench floor
+                    R = min(H * 0.28, w * 0.24)
+                    self.rod([(R, 0), (R, tall * 0.5), (R * 0.62, tall * 0.62), (R * 0.62, tall * 0.9), (0, tall * 0.9)], mid, n, 8, tint=tone)
 
     def rail(self, pts, h=1.2, gap=4.0, tint=(0.5, 0.4, 0.2)):
         with self.near():
@@ -283,6 +365,25 @@ class Capital:
         self.empties.append((f'light{len(self.empties)}', tuple(np.asarray(pos, dtype=float)), dict(color=color, blink=float(blink), phase=float(phase), size=float(size))))
 
 
+def _cut_corners(sec):
+    """Cut the outer corners of a section back by up to a metre. The points it adds have the kind 'edge'."""
+    # Two spans that meet flush leave the same point twice: the first one covers nothing.
+    sec = [q for i, q in enumerate(sec) if math.hypot(q[0] - sec[(i + 1) % len(sec)][0], q[1] - sec[(i + 1) % len(sec)][1]) > 1e-4]
+    p = np.array([q[:2] for q in sec], dtype=float)
+    out = []
+    for i, q in enumerate(sec):
+        a, b = p[i] - p[i - 1], p[(i + 1) % len(sec)] - p[i]
+        la, lb = np.linalg.norm(a), np.linalg.norm(b)
+        r = min(0.9, la * 0.3, lb * 0.3)
+        turn = math.atan2(a[0] * b[1] - a[1] * b[0], a @ b) if min(la, lb) > 1e-4 else 0
+        if r < 0.45 or turn < math.radians(20) or q[2] is None or sec[i - 1][2] is None:
+            out.append(q)
+            continue
+        tint = np.maximum(q[3], sec[i - 1][3])
+        out += [(*(p[i] - a / la * r), 'edge', tint), (*(p[i] + b / lb * r), q[2], q[3])]
+    return out
+
+
 class _Near:
     """Faces made inside `with ship.near():` are left out of the far mesh."""
 
@@ -335,9 +436,19 @@ def wing(s, side, st, edge, tint=1.0, clutter=1.0):
     """Slab wing from stations (x, z lead, z trail, y low, y high) out from the root; edge lists (kind, share[, tint])."""
     P = lambda q, z, y: (side * q[0], y, z)
     total = sum(e[1] for e in edge)
+    C, tip = 0.7, st[-1]
+    # Top and bottom stop short of the rim by C, and the rim's own height by C: the strip between is the cut edge.
+    X = lambda q: (q[0] - (C if q is tip else 0),)
     for a, b in zip(st[:-1], st[1:]):
-        facing(s, P(a, a[2], a[4]), P(b, b[2], b[4]), P(b, b[1], b[4]), P(a, a[1], a[4]), (0, 1, 0), 'plate', tint)
-        facing(s, P(a, a[2], a[3]), P(b, b[2], b[3]), P(b, b[1], b[3]), P(a, a[1], a[3]), (0, -1, 0), 'plate', tint)
+        for k, up in ((4, 1), (3, -1)):
+            facing(s, P(X(a), a[2] - C, a[k]), P(X(b), b[2] - C, b[k]), P(X(b), b[1] + C, b[k]), P(X(a), a[1] + C, a[k]), (0, up, 0), 'plate', tint)
+            for i, d in ((1, 1), (2, -1)):
+                flat, out = (0, up, 0), unit(np.multiply(np.cross(np.subtract(P(b, b[i], 0), P(a, a[i], 0)), (0, 1, 0)), 1))
+                out = out if out[2] * d < 0 else -out
+                s.chamfer([P(X(a), a[i] + d * C, a[k]), P(X(b), b[i] + d * C, b[k]), P(b, b[i], b[k] - up * C), P(a, a[i], a[k] - up * C)], [flat, flat, out, out], tint)
+            if b is tip:
+                flat, out = (0, up, 0), (side, 0, 0)
+                s.chamfer([P(X(b), b[1] + C, b[k]), P(X(b), b[2] - C, b[k]), P(b, b[2], b[k] - up * C), P(b, b[1], b[k] - up * C)], [flat, flat, out, out], tint)
         z0, z1 = max(a[1], b[1]), min(a[2], b[2])      # only where both ends have wing under them
         s.clutter(P(a, z0, a[4]), (0, 0, z1 - z0), np.subtract(P(b, z0, b[4]), P(a, z0, a[4])), 'plate', clutter * 1.6, tint, up=(0, 1, 0))
     runs = [((a, 1), (b, 1), (0, 0, -1)) for a, b in zip(st[:-1], st[1:])] + [((a, 2), (b, 2), (0, 0, 1)) for a, b in zip(st[:-1], st[1:])]
@@ -346,7 +457,7 @@ def wing(s, side, st, edge, tint=1.0, clutter=1.0):
         t = 0
         for e in edge:
             f0, f1 = t / total, (t + e[1]) / total
-            y = lambda q, f: q[3] + (q[4] - q[3]) * f
+            y = lambda q, f: q[3] + C + (q[4] - q[3] - 2 * C) * f
             facing(s, P(a, a[i], y(a, f0)), P(b, b[j], y(b, f0)), P(b, b[j], y(b, f1)), P(a, a[i], y(a, f1)), ref, e[0], e[2] if len(e) > 2 else tint)
             t += e[1]
 
@@ -543,6 +654,19 @@ def _mesh(name, faces, mats, dist, ao=True):
     me.color_attributes.render_color_index = 0
     for m in mats:
         me.materials.append(m)
+    # Flat everywhere, except on cut edges and round things, which bring their own.
+    flat = []
+    for f in faces:
+        if f[5] is not None:
+            flat.append(np.asarray(f[5], dtype=float))
+            continue
+        p = f[0]
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        if np.linalg.norm(n) < 1e-6:
+            n = np.cross(p[2] - p[0], p[-1] - p[0])
+        flat.append(np.repeat(unit(n)[None], len(p), 0))
+    me.polygons.foreach_set('use_smooth', [True] * len(faces))
+    me.normals_split_custom_set(to_blender(np.concatenate(flat)).tolist())
     return me
 
 

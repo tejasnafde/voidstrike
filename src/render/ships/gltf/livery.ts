@@ -25,6 +25,8 @@ float cover(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-4), 0.0, 1.0); }
 void paintHull(inout vec3 color, inout float rough, inout float metal, float d, float strip, float line, vec3 at) {
   float light = dot(color, vec3(0.3333)) / 0.44;
   float paint = 1.0 - smoothstep(0.2, 0.5, metal);
+  // Red and orange are never hull paint: stencils, warning marks and the pilot's suit keep them.
+  paint *= 1.0 - smoothstep(0.36, 0.26, color.g / max(color.r, 1e-3)) * smoothstep(0.05, 0.12, color.r);
   // Gold is the only paint with much red, half as much green and hardly any blue.
   float gold = smoothstep(0.42, 0.28, color.b / max(color.r, 1e-3)) * smoothstep(0.3, 0.42, color.g / max(color.r, 1e-3)) * smoothstep(0.05, 0.15, color.r);
   // Lifts the dust off light paint. Dark plates and machinery stay dark, or the ship goes flat.
