@@ -4,7 +4,7 @@ import { SHIP_STATS } from '../shared/ships';
 import type { CapitalState, InputCmd, MatchConfig, PlayerSlot, ShipClassId, ShipState, Sim, SimEvent, Team, Vec3, WorldState } from '../shared/types';
 import { type BotBrain, CALL_SIGNS, newBrain, thinkBot } from './bots';
 import { CAPITAL_HULL_HP, aimAssist, breakLocks, damageShip, launch, stepProjectiles, stepTurrets, stepWeapons } from './combat';
-import { bounce, collideTerrain, stepFlight } from './flight';
+import { bounce, collideHardpoints, collideTerrain, stepFlight } from './flight';
 import { clamp, dist, normalize } from './vec';
 import { type Ctx, NEUTRAL } from './world';
 
@@ -242,7 +242,7 @@ export function createSim(config: MatchConfig): Sim {
         breakLocks(ctx, s);
         ctx.events.push({ type: 'evade', shipId: s.id, dir: cmd.evade as -1 | 1 });
       }
-      const hit = collideTerrain(s);
+      const hit = Math.max(collideHardpoints(state.capitals, s), collideTerrain(s));
       if (hit > 12) {
         ctx.events.push({ type: 'scrape', shipId: s.id, pos: [...s.pos], speed: hit });
         damageShip(ctx, s, (hit - 12) * 1.15, s.id, s.pos);
