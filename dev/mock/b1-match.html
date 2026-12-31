@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><title>1 Hull plate: match loading</title><link rel="stylesheet" href="lib/mock.css" />
+<style>
+  /* --cx: where the seam crosses half height. x(y) = cx + (45rem - y) * slant */
+  .side { position: absolute; inset: 0; color: var(--ink); }
+  .side canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .side[data-team="0"] { clip-path: polygon(0 0, calc(50% + 50vh * var(--slant) - 1.6rem) 0, calc(50% - 50vh * var(--slant) - 1.6rem) 100%, 0 100%); }
+  .side[data-team="1"] { clip-path: polygon(calc(50% + 50vh * var(--slant) + 1.6rem) 0, 100% 0, 100% 100%, calc(50% - 50vh * var(--slant) + 1.6rem) 100%); }
+  .seam { position: absolute; inset: 0; background: linear-gradient(#0000, #0000); }
+  .seam i { position: absolute; inset: 0; }
+  .seam i:nth-child(1) { background: #f0ad18; clip-path: polygon(calc(50% + 50vh * var(--slant) - 1.7rem) 0, calc(50% + 50vh * var(--slant) - .5rem) 0, calc(50% - 50vh * var(--slant) - .5rem) 100%, calc(50% - 50vh * var(--slant) - 1.7rem) 100%); }
+  .seam i:nth-child(2) { background: #cf1f2b; clip-path: polygon(calc(50% + 50vh * var(--slant) + .5rem) 0, calc(50% + 50vh * var(--slant) + 1.7rem) 0, calc(50% - 50vh * var(--slant) + 1.7rem) 100%, calc(50% - 50vh * var(--slant) + .5rem) 100%); }
+  h1 { position: absolute; top: 6.2rem; font: 13.4rem/.8 var(--hull); text-transform: uppercase; white-space: nowrap; }
+  [data-team="0"] h1 { right: calc(50% - 9.6rem + 3.4rem); } [data-team="1"] h1 { left: calc(50% + 11.2rem + 3rem); }
+  .meta { position: absolute; top: 20rem; font: 2rem/2.4rem var(--text); color: var(--dim); white-space: nowrap; }
+  .meta b { color: var(--ink); }
+  [data-team="0"] .meta { right: calc(50% - 6.2rem + 3.4rem); } [data-team="1"] .meta { left: calc(50% + 7.6rem + 3rem); }
+  h2 { position: absolute; top: 29.4rem; font: 2.6rem/1 var(--hull); text-transform: uppercase; }
+  [data-team="0"] h2 { left: 6rem; } [data-team="1"] h2 { right: 6rem; }
+  ol { position: absolute; top: 34rem; left: 0; right: 0; }
+  li { position: absolute; top: calc(var(--i) * 7.8rem); height: 7.2rem; display: flex; align-items: center; gap: 1.8rem; }
+  /* Rows run from the screen's edge to the seam, so each one ends a little further along the cut. */
+  [data-team="0"] li { left: 0; right: calc(50% + 3rem - (45rem - 34rem - (var(--i) * 7.8rem)) * var(--slant)); padding-left: 6rem; clip-path: polygon(0 0, 100% 0, calc(100% - 7.2rem * var(--slant)) 100%, 0 100%); }
+  [data-team="1"] li { right: 0; left: calc(50% + 3rem + (45rem - 34rem - 7.2rem - (var(--i) * 7.8rem)) * var(--slant)); padding-right: 6rem; flex-direction: row-reverse; clip-path: polygon(calc(7.2rem * var(--slant)) 0, 100% 0, 100% 100%, 0 100%); }
+  li::before { content: ""; position: absolute; inset: 0; background: var(--well); opacity: .72; }
+  li > * { position: relative; }
+  li .art { width: 7rem; height: 7rem; flex: none; stroke: var(--well); }
+  li .who { flex: 1; } [data-team="1"] .who { text-align: right; }
+  li b { display: block; font-size: 2.5rem; line-height: 2.9rem; }
+  li small { display: block; font-size: 1.6rem; line-height: 2rem; color: var(--dim); }
+  li.self::before { background: var(--ink); opacity: 1; } li.self { color: var(--plate); } li.self small { color: inherit; opacity: .75; } li.self .art { stroke: var(--ink); }
+  li.bot b { font-family: var(--text); }
+  .mark { width: 13rem; height: 100%; flex: none; overflow: hidden; }
+  .mark i { position: absolute; inset: 0; background: var(--sig); }
+  [data-team="0"] .mark { clip-path: polygon(calc(7.2rem * var(--slant)) 0, 100% 0, 100% 100%, 0 100%); } [data-team="1"] .mark { clip-path: polygon(0 0, 100% 0, calc(100% - 7.2rem * var(--slant)) 100%, 0 100%); }
+  .mark span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 2.4rem/1 var(--strong); }
+  .mark svg { width: 4.4rem; }
+  .ready .mark span { color: var(--sigink); }
+  .wait .mark { background: color-mix(in srgb, var(--sig) 26%, var(--well)); }
+  .wait.self .mark { background: #94783a; color: var(--sigink); }
+  .bot .mark i { opacity: 0; } .bot .mark span { color: var(--dim); } .bot .mark svg { width: 3rem; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 9rem; padding: 0 6rem; background: #0b0a0a; color: #efe8e2; display: flex; align-items: center; justify-content: space-between; }
+  .foot b { font-size: 2.2rem; }
+</style></head>
+<body>
+  <div class="side" data-team="0"><canvas></canvas><h1>Fleet</h1><p class="meta"><b>Derelict ring</b></p><h2>Helios Vanguard</h2><ol></ol></div>
+  <div class="side" data-team="1"><canvas></canvas><h1>Assault</h1><p class="meta"><b>10 minutes</b></p><h2>Umbra Syndicate</h2><ol></ol></div>
+  <div class="seam"><i></i><i></i></div>
+  <div class="foot"></div>
+<script src="lib/data.js"></script><script src="lib/mock.js"></script>
+<script>
+  document.querySelectorAll('.side canvas').forEach((c, t) => VS.paintHull(c, t, innerWidth, innerHeight, t ? 21 : 5));
+  VS.$('.foot').innerHTML = `${VS.keys}<b></b>`;
+  const lists = document.querySelectorAll('ol');
+  VS.seats.forEach((team, t) => (lists[t].innerHTML = team.map((p, i) => `<li style="--i:${i}" class="${p.self ? 'self' : ''} ${p.bot ? 'bot' : ''}">${VS.ship(p.cls, t, t ? -90 : 90)}<div class="who"><b>${p.name}</b><small>${VS.className[p.cls]}${p.bot ? ', bot' : p.host ? ', host' : ''}</small></div><div class="mark"><i></i><span></span></div></li>`).join('')));
+  VS.playMatch(() => {
+    VS.seats.forEach((team, t) => team.forEach((p, i) => {
+      const li = lists[t].children[i], ok = p.load >= 1;
+      li.classList.toggle('ready', ok); li.classList.toggle('wait', !ok);
+      li.querySelector('.mark i').style.transform = `translateX(${(t ? 1 : -1) * (1 - p.load) * 100}%)`;
+      const html = ok ? VS.tick : Math.round(p.load * 100) + '%', s = li.querySelector('.mark span');
+      if (s.dataset.v !== html) { s.dataset.v = html; s.innerHTML = html; }
+    }));
+    VS.$('.foot b').textContent = VS.readyLine();
+  });
+</script></body></html>

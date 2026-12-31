@@ -1,0 +1,22 @@
+@import "font.css";
+/* Tokens and the 14 degree cut are copied from src/ui/style.ts. 1rem is a hundredth of 1440 by 900, as in the game. */
+html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  --slant: .249; --go: cubic-bezier(.16, .84, .24, 1);
+  --text: "Voidstrike Text", "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  --strong: "Voidstrike Strong", "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  --hull: "Voidstrike Hull", "Bahnschrift", "DIN Alternate", "Segoe UI", sans-serif;
+  position: fixed; inset: 0; overflow: hidden; background: #07090a; color: #efe8e2; font: 1.7rem/1.35 var(--text); user-select: none;
+}
+b { font-weight: normal; font-family: var(--strong); }
+ol { list-style: none; }
+[data-team="0"] { --plate: #d9dcd5; --well: #c7cbc3; --ink: #14191c; --dim: #515a5e; --line: rgba(20, 25, 28, .2); --sig: #f0ad18; --sigink: #14191c; }
+[data-team="1"] { --plate: #1d1819; --well: #2c2425; --ink: #efe8e2; --dim: #a99b95; --line: rgba(239, 232, 226, .17); --sig: #cf1f2b; --sigink: #fff4ee; }
+svg { display: block; }
+.art { fill: currentColor; stroke-width: .28; stroke-linejoin: bevel; }
+.tick { fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: square; }
+.cap { display: inline-flex; align-items: center; justify-content: center; height: 2.6rem; min-width: 2.6rem; padding: 0 .8rem; font: 1.4rem/1 var(--strong); border: .16rem solid currentColor; white-space: nowrap; }
+.keys { display: flex; align-items: center; gap: 3.2rem; white-space: nowrap; }
+.keys span { display: flex; align-items: center; gap: .7rem; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

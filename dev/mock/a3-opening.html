@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><title>3 Derelict ring: opening</title><link rel="stylesheet" href="lib/mock.css" />
+<style>
+  body { background: #0b0808; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .word { position: absolute; left: 5.4rem; top: 7.6rem; font: 24.6rem/.8 var(--hull); text-transform: uppercase; }
+  .word span { display: block; }
+  .word span + span { margin-top: 2.4rem; }
+  .steps { position: absolute; left: 6rem; bottom: 5rem; font: 2rem/3.4rem var(--text); color: #a99b95; }
+  .steps li { display: flex; } .steps li span { width: 12rem; } .steps b { color: #efe8e2; } .steps .now span { color: #efe8e2; font-family: var(--strong); }
+  .pct { position: absolute; right: 5rem; bottom: 4.6rem; font: 9rem/.72 var(--hull); }
+</style></head>
+<body data-team="1">
+  <canvas id="back"></canvas><canvas id="ring"></canvas>
+  <div class="word" role="heading" aria-label="Voidstrike"><span>Void</span><span>Strike</span></div>
+  <ol class="steps"></ol><div class="pct"></div>
+<script src="lib/data.js"></script><script src="lib/mock.js"></script><script src="lib/station.js"></script>
+<script>
+  const { $, rem } = VS, u = rem(), W = innerWidth, H = innerHeight;
+  const back = VS.canvas($('#back')), ring = VS.canvas($('#ring'));
+  const r = VS.rng(5);
+  for (let i = 0; i < 150; i++) { back.fillStyle = `rgba(239,232,226,${.12 + r() ** 4 * .6})`; const z = r() < .1 ? 2 : 1; back.fillRect(r() * W, r() * H, z, z); }
+  VS.drawGiant(back, W - 36 * u, 44 * u, 60 * u, ['#7e1920', '#8f1d25', '#6d171d', '#a0222b', '#5a1418', '#86303a']);
+  const s = (33 * u) / 1400, cx = W - 47 * u, cy = 43 * u;
+  for (const [x, y, , rad, v] of VS.rocks) if (!(cx + x * s * .92 < 80 * u && cy - y * s < 52 * u)) VS.drawRock(back, cx + x * s * .92, cy - y * s, rad * s * 1.1, v, '#171112', '#2a2021');
+  VS.playOpening((p) => {
+    ring.clearRect(0, 0, W, H);
+    VS.drawStation(ring, cx, cy, s, p, { hull: '#0f0b0c', off: '#2b1e20', lit: '#efe8e2', now: '#f0ad18', edge: '#3a2a2c' });
+    $('.pct').textContent = Math.round(p * 100);
+    const steps = VS.steps(p), now = steps.findIndex((q) => q[1] < 1);
+    $('.steps').innerHTML = steps.map(([n, , t], i) => `<li class="${i === now ? 'now' : ''}"><span>${n}</span><b>${t}</b></li>`).join('');
+  });
+</script></body></html>

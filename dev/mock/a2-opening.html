@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><title>2 Hangar lights: opening</title><link rel="stylesheet" href="lib/mock.css" />
+<style>
+  /* Ten lamps, ten letters. Each lamp owns one bay: its beam, its slice of the ship and floor, its letter.
+     Only opacity changes after the first paint. */
+  body { background: #040404; }
+  .bay { position: absolute; top: 0; bottom: 0; width: 10%; left: calc(var(--i) * 10%); }
+  .lamp { position: absolute; top: 3.4rem; left: 1rem; right: 1rem; height: 1.1rem; background: #191514; clip-path: polygon(.5rem 0, calc(100% - .5rem) 0, 100% 100%, 0 100%); }
+  .lamp i, .beam, .pool, .slice, .letter i { opacity: 0; transition: opacity .12s; }
+  .on .lamp i, .on .beam, .on .pool, .on .letter i { opacity: 1; }
+  .lamp i { position: absolute; inset: 0; background: #fff1de; }
+  .beam { position: absolute; top: 4.5rem; left: -40%; right: -40%; height: 57rem; background: linear-gradient(rgba(255, 226, 196, .17), rgba(255, 214, 180, .035) 60%, transparent); clip-path: polygon(33% 0, 67% 0, 100% 100%, 0 100%); }
+  .pool { position: absolute; top: 53rem; left: -70%; right: -70%; height: 11rem; background: radial-gradient(closest-side, rgba(255, 220, 190, .2), transparent); }
+  .ship, .slice { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: url(img/umbra-open.webp) 50% 5.5rem / 117rem 55.5rem no-repeat; }
+  .floor { position: absolute; left: 0; right: 0; bottom: 0; top: 56rem; background: linear-gradient(#0d0b0b, #060505); }
+  .hull { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+  .ship.dark { filter: brightness(.24) saturate(.45); }
+  .slice { filter: brightness(1.35) contrast(1.06); -webkit-mask: linear-gradient(90deg, transparent calc(var(--i) * 10% - 3.5%), #000 calc(var(--i) * 10% + 2%), #000 calc(var(--i) * 10% + 8%), transparent calc(var(--i) * 10% + 13.5%)); mask: linear-gradient(90deg, transparent calc(var(--i) * 10% - 3.5%), #000 calc(var(--i) * 10% + 2%), #000 calc(var(--i) * 10% + 8%), transparent calc(var(--i) * 10% + 13.5%)); }
+  .slice.on { opacity: 1; }
+  .letter { position: absolute; top: 62.4rem; left: 0; right: 0; text-align: center; font: 21rem/.72 var(--hull); color: #1b1717; }
+  .letter i { position: absolute; inset: 0; font-style: normal; color: #efe8e2; }
+  .next .letter { color: #5e161b; }
+  .next .lamp { background: #5e161b; }
+  .line { position: absolute; left: 1.6rem; right: 1.6rem; bottom: 3.4rem; display: flex; gap: 4rem; font: 2rem/2.4rem var(--text); color: #83766f; }
+  .line b { color: #efe8e2; margin-left: .8rem; } .line .pct { margin-left: auto; font: 2.6rem/2.4rem var(--strong); color: #efe8e2; }
+</style></head>
+<body data-team="1">
+  <div class="floor"></div>
+  <div id="bays"></div>
+  <div class="hull"><div class="ship dark"></div></div>
+  <div class="line"></div>
+<script src="lib/data.js"></script><script src="lib/mock.js"></script>
+<script>
+  const { $ } = VS, word = 'VOIDSTRIKE';
+  $('#bays').innerHTML = [...word].map((c, i) => `<div class="bay" style="--i:${i}"><div class="beam"></div><div class="pool"></div><div class="lamp"><i></i></div><div class="letter">${c}<i>${c}</i></div></div>`).join('');
+  $('.hull').insertAdjacentHTML('beforeend', [...word].map((_, i) => `<div class="slice" style="--i:${i}"></div>`).join(''));
+  const bays = document.querySelectorAll('.bay'), slices = document.querySelectorAll('.slice');
+  VS.playOpening((p) => {
+    const n = Math.floor(p * 10 + 1e-6);
+    bays.forEach((b, i) => { b.classList.toggle('on', i < n); b.classList.toggle('next', i === n); slices[i].classList.toggle('on', i < n); });
+    $('.line').innerHTML = VS.steps(p).map(([name, , t]) => `<span>${name}<b>${t}</b></span>`).join('') + `<span class="pct">${Math.round(p * 100)}%</span>`;
+  });
+</script></body></html>
