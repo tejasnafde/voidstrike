@@ -4,7 +4,7 @@ import type { Quat, Vec3 } from '../shared/types';
 import { buildFont, outline } from './font/build';
 import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
-import { clock, HIT_RING, hitWidth, leadPoint, metres, missileRefusal, overlaps, radarPoint, RING, screenAngle, toLocal } from './hud/math';
+import { clock, HIT_RING, hitWidth, leadPoint, metres, missileRefusal, overlaps, radarPoint, RING, rotate, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
 import { Pen } from './hud/pen';
 import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
@@ -226,17 +226,29 @@ describe('HUD marker occlusion', () => {
     expect(isOccluded([gx, gy, -400], [gx, gy, 400])).toBe(false);
   });
 
-  it('blocks line of sight through the station ring, hub wall, spoke, and module', () => {
+  it('blocks line of sight through the station ring, tunnel wall, hub wall, drum, spoke, and module', () => {
     // Across ring-east (20..95 deg, solid arc at radius 1400).
     const rad = (50 * Math.PI) / 180;
     const rx = Math.cos(rad) * STATION.ringRadius;
     const ry = Math.sin(rad) * STATION.ringRadius;
     expect(isOccluded([rx, ry, -400], [rx, ry, 400])).toBe(true);
-    // Through the solid hub wall (radius 55..150 m).
+    // Through the station tunnel wall (110..190 deg, outer 100, inner 66) vs clear along its open bore.
+    const tun = (150 * Math.PI) / 180;
+    const tx = Math.cos(tun) * STATION.ringRadius;
+    const ty = Math.sin(tun) * STATION.ringRadius;
+    expect(isOccluded([tx, ty, -300], [tx, ty, 300])).toBe(true);
+    const t0 = (145 * Math.PI) / 180;
+    const t1 = (155 * Math.PI) / 180;
+    expect(isOccluded([Math.cos(t0) * STATION.ringRadius, Math.sin(t0) * STATION.ringRadius, 0], [Math.cos(t1) * STATION.ringRadius, Math.sin(t1) * STATION.ringRadius, 0])).toBe(false);
+    // Through the solid hub wall (radius 55..150 m) and drum (radius 145..240 m).
     expect(isOccluded([100, 0, -500], [100, 0, 500])).toBe(true);
+    expect(isOccluded([190, 0, -300], [190, 0, 300])).toBe(true);
     // Across spoke-ne (57 deg, from 230 to 1325 m, radius 20 m).
     const sp = (57 * Math.PI) / 180;
     expect(isOccluded([Math.cos(sp) * 700, Math.sin(sp) * 700, -200], [Math.cos(sp) * 700, Math.sin(sp) * 700, 200])).toBe(true);
+    // Across module-a bolted outside the ring at 38 deg.
+    const mod = (38 * Math.PI) / 180;
+    expect(isOccluded([Math.cos(mod) * 1520, Math.sin(mod) * 1520, -200], [Math.cos(mod) * 1520, Math.sin(mod) * 1520, 200])).toBe(true);
   });
 
   it('blocks line of sight through asteroids and stays clear beside them', () => {
@@ -263,6 +275,22 @@ describe('HUD marker occlusion', () => {
     expect(isOccluded([-190, 0, z - 400], [-190, 0, z + 400], cap.id)).toBe(false);
     // Straight through the open hangar passage (local z=-40 -> world x=+40).
     expect(isOccluded([40, 0, z - 400], [40, 0, z + 400])).toBe(false);
+  });
+
+  it('matches carrierHull wing shapes instead of the old rough wing boxes', () => {
+    const worldOf = (team: 0 | 1, local: Vec3): Vec3 => {
+      const cap = CAPITALS[team];
+      const r = rotate(cap.rot, local);
+      return [cap.pos[0] + r[0], cap.pos[1] + r[1], cap.pos[2] + r[2]];
+    };
+    // Empty corner beside Helios wing tip (inside old CAPITAL_HULL box, outside real swept wing).
+    expect(isOccluded(worldOf(0, [-205, 80, 128]), worldOf(0, [-205, -80, 128]))).toBe(false);
+    expect(isOccluded(worldOf(0, [205, 80, 292]), worldOf(0, [205, -80, 292]))).toBe(false);
+    // Real Helios wing tip is solid.
+    expect(isOccluded(worldOf(0, [-206, 80, 220]), worldOf(0, [-206, -80, 220]))).toBe(true);
+    // Umbra port wing corner is empty, while its fuller starboard back corner is solid.
+    expect(isOccluded(worldOf(1, [-205, 80, 128]), worldOf(1, [-205, -80, 128]))).toBe(false);
+    expect(isOccluded(worldOf(1, [200, 80, 280]), worldOf(1, [200, -80, 280]))).toBe(true);
   });
 });
 
