@@ -33,6 +33,7 @@ It is built and switched on (`docs/DESKTOP.md`, "Updates").
 - The orange missile direction arrow can touch the Hull number, and the target caption can
   cross the right gauge.
 - HUD labels are thin at small sizes.
+- Painted edges on ships are slightly jagged close up since texture compression.
 
 ## Never tested
 

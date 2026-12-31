@@ -609,6 +609,7 @@ class Painter:
         # edge at an angle to the texels it came and went, which drew teeth.
         w = np.maximum(0.014, 2.4 / self.tpm)
         rim = (1 - step(w * 0.3, w * 1.25, self.rim)) * edges
+        rim = rim * np.where(self.mat == 4, 0.35, 1.0)      # accent bands are narrow: full wear leaves no paint on them
         seam = np.exp(-self.pd / 0.014) * 0.5
         n = self.fine * 0.6 + self.mid * 0.4
         x = (rim * 0.75 + lead_w * 0.62 + seam * 0.5) * (0.55 + amount) + (n - 0.5) * 1.35 + (self.big - 0.5) * 0.35
