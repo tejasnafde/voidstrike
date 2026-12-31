@@ -3,7 +3,7 @@ import { ASTEROIDS, CAPITALS, MOON, STATION } from '../shared/map';
 import type { Quat, Vec3 } from '../shared/types';
 import { buildFont, outline } from './font/build';
 import { GLYPHS } from './font/glyphs';
-import { FONT_STYLES } from './font';
+import { FONT_STYLES, STRONG, TEXT } from './font';
 import { captionSide, clock, HIT_RING, hitWidth, leadPoint, metres, MISSILE_RING, missileRefusal, overlaps, radarPoint, RING, rotate, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
 import { Pen } from './hud/pen';
@@ -114,6 +114,28 @@ describe('HUD room', () => {
     expect(fill).toBeCloseTo(0.8);
     expect(edges.some(([alpha, width]) => alpha > 0.8 && width >= 3)).toBe(true);
     expect(c.lineJoin).toBe('miter');
+  });
+
+  it('promotes small HUD text labels to the heavier face with a readable size floor', () => {
+    const seen: string[] = [];
+    const c = {
+      font: '',
+      globalAlpha: 1, lineWidth: 0, lineJoin: 'miter',
+      strokeText: () => {},
+      fillText: () => seen.push(c.font),
+    };
+    const pen = new Pen(c as unknown as CanvasRenderingContext2D);
+    pen.resetState(0.72);
+    pen.text('Generator 620 m', 0, 0, 13, '#eceee8', 'left', 'text', 1);
+    pen.resetState(1);
+    pen.text('Hull', 0, 0, 14, '#eceee8', 'right', 'text', 1);
+    pen.text('Heading', 0, 0, 20, '#eceee8', 'left', 'text', 1);
+    expect(seen[0]).toContain('11.5px');
+    expect(seen[0]).toContain(STRONG);
+    expect(seen[1]).toContain('14.0px');
+    expect(seen[1]).toContain(STRONG);
+    expect(seen[2]).toContain('20.0px');
+    expect(seen[2]).toContain(TEXT);
   });
 });
 

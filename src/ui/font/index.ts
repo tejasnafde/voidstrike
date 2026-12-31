@@ -8,7 +8,7 @@ export const STRONG = 'Voidstrike Strong';
 export const HULL = 'Voidstrike Hull';
 
 export const FONT_STYLES: readonly FontStyle[] = [
-  { family: TEXT, stroke: 74, width: 0.94, side: 52 },
+  { family: TEXT, stroke: 86, width: 0.94, side: 52 },
   { family: STRONG, stroke: 108, width: 0.98, side: 46 },
   { family: HULL, stroke: 146, width: 0.92, side: 30 },
 ];
