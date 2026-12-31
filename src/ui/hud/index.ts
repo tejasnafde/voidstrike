@@ -10,7 +10,7 @@ import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
 import { labelFor } from '../labels';
 import { FLAGSHIP_BOXES, FLAGSHIP_MARKS } from '../plans';
-import { clamp, clock, dist, HIT_RING, hitWidth, leadPointInto, metres, type MissileRefusal, missileRefusal, overlaps, radarPointInto, RING, rotateInto, screenAngle, toLocalInto } from './math';
+import { captionSide, clamp, clock, dist, HIT_RING, hitWidth, leadPointInto, metres, MISSILE_RING, type MissileRefusal, missileRefusal, overlaps, radarPointInto, RING, rotateInto, screenAngle, toLocalInto } from './math';
 import { isOccluded } from './occlusion';
 import { DANGER, INK, Pen, sideOf } from './pen';
 
@@ -844,7 +844,7 @@ export class Hud {
         pen.line(DANGER, 2);
       }
       toLocalInto(me.pos, me.rot, p.pos, this.vLocal);
-      this.arrow(x, y, r + 50 * u, screenAngle(this.vLocal), DANGER, true);
+      this.arrow(x, y, MISSILE_RING * u, screenAngle(this.vLocal), DANGER, true);
     }
     if (nearest < Infinity) {
       const beat = Math.sin(this.time * (nearest < 500 ? 26 : 13)) > -0.4;
@@ -1194,21 +1194,21 @@ export class Hud {
       pen.line(color, 2.2, alpha);
     }
 
-    // Name and state stand on the side the lead marker is not.
+    // Name and state stand on the side free of the lead marker and the gauge flanks.
     leadPointInto(me.pos, t.pos, t.vel, LASER.speed, session.remoteDelaySec ?? 0, this.vLead);
     const q = this.project(this.vLead);
-    const flip = p.x + r + 150 * u > this.w || (q.x > p.x + 4 * u && p.x - r > 150 * u);
-    const s = flip ? -1 : 1;
+    const status = locked ? 'Locked' : lock > 0 ? `Lock ${Math.floor(lock * 100)}%` : t.sub;
+    const line = `${status}, ${metres(d)}`;
+    const captionW = Math.max(pen.width(t.name, 17), pen.width(line, 14, locked ? 'strong' : 'text'), 62 * u);
+    const s = captionSide(p.x, p.y, r, captionW, q.x, this.w / 2, this.sightY, this.w, u);
     const x = p.x + s * (r + 12 * u);
-    const align = flip ? 'right' : 'left';
+    const align = s < 0 ? 'right' : 'left';
     // Out of sight the bracket fades, but its caption is still there to be read.
     const ink = occluded ? 0.65 : 1;
     pen.text(t.name, x, p.y - 7 * u, 17, color, align, 'strong', ink);
-    const status = locked ? 'Locked' : lock > 0 ? `Lock ${Math.floor(lock * 100)}%` : t.sub;
-    const line = `${status}, ${metres(d)}`;
     pen.text(line, x, p.y + 10 * u, 14, INK, align, locked ? 'strong' : 'text', 0.95 * ink);
     const l = 62 * u * s;
-    const end = x + s * Math.max(pen.width(t.name, 17), pen.width(line, 14, locked ? 'strong' : 'text'), 62 * u);
+    const end = x + s * captionW;
     const back = p.x - s * r;
     this.captionBox[0] = Math.min(back, end);
     this.captionBox[1] = p.y - Math.max(r, 24 * u);

@@ -4,7 +4,7 @@ import type { Quat, Vec3 } from '../shared/types';
 import { buildFont, outline } from './font/build';
 import { GLYPHS } from './font/glyphs';
 import { FONT_STYLES } from './font';
-import { clock, HIT_RING, hitWidth, leadPoint, metres, missileRefusal, overlaps, radarPoint, RING, rotate, screenAngle, toLocal } from './hud/math';
+import { captionSide, clock, HIT_RING, hitWidth, leadPoint, metres, MISSILE_RING, missileRefusal, overlaps, radarPoint, RING, rotate, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
 import { Pen } from './hud/pen';
 import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
@@ -81,6 +81,25 @@ describe('HUD room', () => {
   it('keeps the marks of a hit inside the gauges, clear of the numbers round them', () => {
     // Half the mark and its dark edge against half the widest gauge and its own.
     expect(HIT_RING + (hitWidth(1) + 2.4) / 2).toBeLessThan(RING - (5.5 + 2.4) / 2);
+  });
+
+  it('keeps the missile direction arrow inside the hit ring, clear of the Hull and corner numbers', () => {
+    // Arrow tip (base + 13 + half of its 2.4 stroke) stays strictly inside the thickest hit arc.
+    expect(MISSILE_RING + 13 + 1.2).toBeLessThan(HIT_RING - (hitWidth(1) + 2.4) / 2);
+  });
+
+  it('flips the target caption away from the right and left gauge flanks', () => {
+    const cx = 720;
+    const cy = 450;
+    // Target inside the ring on the right side: right caption would cross the right gauge, so flip left.
+    expect(captionSide(cx + 70, cy, 20, 120, cx + 60, cx, cy, 1440, 1)).toBe(-1);
+    // Target inside the ring on the left side with lead to the right: left caption would cross the left gauge, so stay right.
+    expect(captionSide(cx - 70, cy, 20, 120, cx - 40, cx, cy, 1440, 1)).toBe(1);
+    // Target outside the right gauge: right side is clear, left would cross the right gauge.
+    expect(captionSide(cx + 220, cy, 20, 120, cx + 260, cx, cy, 1440, 1)).toBe(1);
+    // Target near the centre where both sides fit inside the ring: still dodges the lead marker.
+    expect(captionSide(cx, cy, 20, 100, cx + 30, cx, cy, 1440, 1)).toBe(-1);
+    expect(captionSide(cx, cy, 20, 100, cx - 30, cx, cy, 1440, 1)).toBe(1);
   });
 
   it('puts a dark edge under text that nearly keeps its strength when the text is faded', () => {
