@@ -106,7 +106,8 @@ async function start(exe) {
 }
 const LINE = `document.querySelector('.act.news')?.textContent ?? ''`;
 const BUILD = `document.documentElement.dataset.build ?? 'package'`;
-const offered = (words) => until(async () => (await run.ask(LINE)) === words, SOON);
+// The opening screen covers the menu and takes the clicks until the menu picture is drawn.
+const offered = (words) => until(async () => (await run.ask(`document.getElementById('opening') ? '' : ${LINE}`)) === words, SOON);
 /** A click on the line, the way a mouse makes one. */
 const press = () => run.ask(`(() => { const r = document.querySelector('.act.news').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`).then(([x, y]) =>
   run.electron.evaluate(({ BrowserWindow }, at) => {
