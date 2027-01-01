@@ -351,6 +351,8 @@ export interface GameRenderer {
   project(world: Vec3): { x: number; y: number; behind: boolean };
   /** renderMatch will not stall on models or shaders. renderMenu gets it there in the background. */
   readonly matchReady?: boolean;
+  /** Instead of renderMenu while the loading screen covers the picture: draws nothing, gets there sooner. */
+  prepareMatch?(): void;
   /** How far the menu picture is, 0..1; 1 once it has been drawn. */
   readonly menuProgress?: number;
   resize(width: number, height: number, pixelRatio: number): void;

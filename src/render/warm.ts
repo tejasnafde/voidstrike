@@ -20,6 +20,18 @@ export type Steps = Generator<number, void>;
 /** What the current step works on, for the timeline. */
 let doing = '';
 
+/** Shares of work, and the time they may take, in one frame that nobody sees. */
+const COVERED = { shares: 8, ms: 50 };
+
+/**
+ * Several shares in one frame, for when the picture is covered. One share a frame keeps the menu
+ * smooth, but ties loading to the frame rate: a busy machine at 5 frames a second took over a minute.
+ */
+export function hurry(share: () => void, done: () => boolean, clock: () => number = () => performance.now()): void {
+  const start = clock();
+  for (let i = 0; i < COVERED.shares && !done() && clock() - start < COVERED.ms; i++) share();
+}
+
 /** Runs steps until this frame's share is used up. True once there are none left. */
 export function advance(gl: THREE.WebGLRenderer, steps: Steps): boolean {
   if (gpuBehind(gl)) return false;

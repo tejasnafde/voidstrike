@@ -53,7 +53,7 @@ const CSS = /* css */ `
   .lamp { position: absolute; inset: 0 0 auto; height: 7px; background: #5a2023; }
   .ready .lamp { background: var(--lamp); }
   .who { position: absolute; inset: auto 0 0; height: 66px; padding: 9px 0 0 32px; background: #0d0a0a; }
-  .who div { display: flex; align-items: baseline; gap: 9px; width: 176px; font-size: 16px; line-height: 26px; color: var(--dim); }
+  .who div { display: flex; align-items: baseline; gap: 9px; width: 176px; height: 26px; font-size: 16px; line-height: 26px; color: var(--dim); }
   .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 22px; color: var(--ink); }
   .who small { display: block; font-size: 16px; line-height: 20px; color: var(--dim); }
   .state { position: absolute; right: 74px; bottom: 11px; font-size: 16px; line-height: 20px; color: #ffb27d; }

@@ -625,7 +625,7 @@ onSettingsChange((s) => {
   matchFpsCap = s.fpsCap;
 });
 
-/** Behind the loading screen: the menu picture while the match scene is made ready, then the match itself, standing still. */
+/** Behind the loading screen: the match scene is made ready, then drawn, standing still. */
 function drawLoading(s: GameSession, result: FrameResult, now: number, dt: number): void {
   // Ready one frame after the first one was drawn, so that its cost is paid by then.
   if (matchDrawn) s.markReady?.();
@@ -634,6 +634,8 @@ function drawLoading(s: GameSession, result: FrameResult, now: number, dt: numbe
   } else if (matchDrawn || (result.state.ships.length > 0 && (renderer.matchReady || now - sessionAt > WARM_GIVE_UP_MS))) {
     renderer.renderMatch(result, s.localShipId, dt);
     matchDrawn = true;
+  } else if (renderer.prepareMatch) {
+    renderer.prepareMatch();
   } else {
     renderer.renderMenu(ui.showcase, dt);
   }

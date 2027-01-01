@@ -22,7 +22,7 @@ import { QUALITY, type Quality } from './quality';
 import { buildCapitalModel, buildShipModel, shipModelsSettled, shipModelTextures } from './ships';
 import { createStation, type Station } from './station';
 import { Effects } from './vfx/effects';
-import { advance, type Steps, uploadTextures, warmScene, warmFilter } from './warm';
+import { advance, hurry, type Steps, uploadTextures, warmScene, warmFilter } from './warm';
 
 export type { ModelBuilders } from './fleet';
 
@@ -511,6 +511,9 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     x.post.render(scene, camera, look);
   }
 
+  // A bay that cannot be built never warms the world either: waiting would gain nothing.
+  const matchReady = (): boolean => (world ? !world.warm : broken && !building);
+
   return {
     gl,
     get scale() {
@@ -520,8 +523,13 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
       return world?.scene ?? null;
     },
     get matchReady() {
-      // A bay that cannot be built never warms the world either: waiting would gain nothing.
-      return world ? !world.warm : broken && !building;
+      return matchReady();
+    },
+    prepareMatch() {
+      hurry(() => {
+        bay();
+        if (world) warm(world);
+      }, matchReady);
     },
     get menuProgress() {
       return bayAt || plainShown ? 1 : Math.min(0.99, health.finished / BAY_STEPS);
