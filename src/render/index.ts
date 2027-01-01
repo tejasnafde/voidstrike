@@ -49,6 +49,8 @@ const REAL_MODELS: ModelBuilders = { ship: buildShipModel, capital: buildCapital
 /** Half the side of the shadow box that travels with the camera, metres. */
 const SHADOW_HALF = 720;
 
+/** Steps named with health.begin() before the bay can be drawn, from the first shaders to the bay's first draw. */
+const BAY_STEPS = 6;
 /** How long the menu waits for its bay before it shows the ship plainly, ms. */
 const BAY_PATIENCE = 6000;
 /** And how long an empty bay waits for the model files before it takes a code-built ship. */
@@ -520,6 +522,9 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     get matchReady() {
       // A bay that cannot be built never warms the world either: waiting would gain nothing.
       return world ? !world.warm : broken && !building;
+    },
+    get menuProgress() {
+      return bayAt || plainShown ? 1 : Math.min(0.99, health.finished / BAY_STEPS);
     },
     renderMatch(frame: FrameResult, localShipId, dtSec) {
       const x = ready(false, true)!;

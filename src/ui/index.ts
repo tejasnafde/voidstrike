@@ -82,7 +82,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     }
     last = frame;
     if (session.loading) {
-      menus.showLoading(session.loading);
+      menus.showLoading(session.loading, session.role === 'offline');
       menus.update(nav);
       flightMode();
       return;

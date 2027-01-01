@@ -71,6 +71,11 @@ export function createHealth(gl: THREE.WebGLRenderer, canvas: HTMLCanvasElement)
       since = now;
     },
 
+    /** Steps finished so far. */
+    get finished(): number {
+      return steps.length;
+    },
+
     /** Where the time went so far, for the log: each step, then the slowest shaders. */
     spent(): string {
       const slowest = [...compiles.values()].filter((p) => p.ms !== null).sort((a, b) => b.ms! - a.ms!).slice(0, 4);

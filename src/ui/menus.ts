@@ -853,15 +853,18 @@ export class Menus {
 
   private readonly loadingView = createLoadingView();
 
-  showLoading(state: LoadingState): void {
-    this.loadingView.draw(state);
+  showLoading(state: LoadingState, solo: boolean): void {
+    this.loadingView.draw(state, solo);
     if (this.current !== 'loading') this.open('loading');
   }
 
   private loading(): Screen {
     const leave = action('Leave match', () => this.host.quitMatch());
-    const el = h('main.screen', null, this.loadingView.el, h('div.list', { style: 'top:58rem' }, leave.el));
-    return this.screen(88, el, [leave], { hints: [HINT_PICK] });
+    leave.el.classList.add('small');
+    const el = h('main.screen.load', null, this.loadingView.el, h('div.leave', null, leave.el));
+    return this.screen(0, el, [leave], {
+      hints: [['fireSecondary', 'Missile'], ['boost', 'Boost'], ['evadeLeft', 'Evade left'], ['evadeRight', 'Evade right']],
+    });
   }
 
   private readonly pauseBoard = createBoard();

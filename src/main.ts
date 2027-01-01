@@ -639,6 +639,21 @@ function drawLoading(s: GameSession, result: FrameResult, now: number, dt: numbe
   }
 }
 
+/** The opening screen of index.html: covers the menu until its picture is there, or there will be none. */
+let opening = document.getElementById('opening');
+/** However slow the rest is, the menu can be used from here on. */
+const OPENING_MAX_MS = 15_000;
+function drawOpening(el: HTMLElement, now: number): void {
+  const done = rendererFailed || now > OPENING_MAX_MS ? 1 : renderer ? renderer.menuProgress ?? 1 : 0;
+  if (done === 1) {
+    el.remove();
+    opening = null;
+  } else {
+    // 10: this script runs and the menu is built. 25: three.js and the renderer are loaded.
+    el.style.setProperty('--progress', String(renderer ? Math.round(25 + 75 * done) : 10));
+  }
+}
+
 let last = performance.now();
 let prevRun = 0;
 function frame(now: number): void {
@@ -651,6 +666,7 @@ function frame(now: number): void {
   const dt = Math.min(Math.max(0, (now - last) / 1000), 0.1);
   last = now;
   const hidden = document.hidden;
+  if (opening) drawOpening(opening, now);
   if (session) {
     if (ui.paused && held) {
       // Paused offline: the world stands still, and its events do not play twice.
@@ -688,7 +704,9 @@ function frame(now: number): void {
     }
   } else if (!hidden) {
     renderer?.renderMenu(ui.showcase, dt);
-    ui.update(null, null, dt);
+    // A press on the opening screen must not choose something in the menu behind it.
+    if (opening) input.pollMenu();
+    else ui.update(null, null, dt);
   }
   if (desktopLog) desktopLog.onFrame(now, gapMs, performance.now() - tStart, session !== null && (matchDrawn || !session.loading), renderer);
 }

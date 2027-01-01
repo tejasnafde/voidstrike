@@ -25,6 +25,11 @@
 -> `renderer.renderMatch`, `audio.update`, `ui.update`. The session hides where
 the sim runs.
 
+The opening screen is plain HTML, CSS and one picture in `index.html`, so it
+paints before any script. `main.ts` moves its lamps from
+`GameRenderer.menuProgress` and removes it once the menu picture has been drawn,
+when the renderer fails, or 15 seconds after the page opened.
+
 ## Multiplayer: peer-to-peer, no server we pay for
 - **Topology:** star. One player hosts; the host's machine runs the only
   authoritative `Sim`, bots included. Up to 9 clients connect to it over WebRTC
@@ -46,7 +51,8 @@ the sim runs.
   starts when everyone still linked is, or after 20 seconds. The first snapshot
   tells the clients that it started. A bot flies for a player who still loads.
   A restarted game that rejoins shows the same screen until it is ready. The
-  state is `GameSession.loading`; only `src/ui/loading.ts` draws it.
+  state is `GameSession.loading`; only `src/ui/loading.ts` draws it, with the
+  pictures in `src/ui/art/seats/`.
 - **Host migration:** every client keeps the latest full snapshot. When the
   host is lost, the next peer in a fixed order (lobby join order) calls
   `sim.restore(snapshot)`, becomes host, and the others reconnect to it through

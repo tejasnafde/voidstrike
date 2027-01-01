@@ -4,7 +4,7 @@
 // screenshots: ?view=lobby&side=1&ship=bomber&pad=playstation&freeze=1&bare=1
 
 import { TICK_DT } from '../../shared/constants';
-import type { FrameResult, GameSession, MatchConfig, PadFamily, ShipClassId, ShipState, Team, WorldState } from '../../shared/types';
+import type { FrameResult, GameSession, LoadingState, MatchConfig, PadFamily, ShipClassId, ShipState, Team, WorldState } from '../../shared/types';
 import { createSim } from '../../sim';
 import { h } from '../dom';
 import { loadFonts } from '../font';
@@ -94,6 +94,16 @@ function seek(name: string, shipId: number, role: GameSession['role'] = 'offline
 // ---------------------------------------------------------------------- views
 
 const side = (): Team => ui.menus.setup.team;
+/** Players take seats on both sides in turn, the first one on ours. late: who still loads; the first one when left out. */
+function crew(names: string[], late = names.slice(0, 1)): LoadingState {
+  const classes = ['fighter', 'interceptor', 'bomber', 'fighter', 'interceptor'] as const;
+  const seats = Array.from({ length: 10 }, (_, i) => {
+    const name = names[i] ?? null;
+    return { name, team: (i % 2 ? 1 - side() : side()) as Team, cls: classes[i >> 1]!, ready: name === null || !late.includes(name), self: i === 0 };
+  });
+  return { rejoin: false, mode: 'fleet', left: null, crew: seats };
+}
+
 const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   title: { text: 'Title', go: () => ui.menus.open('title') },
   solo: { text: 'Fly solo', go: () => ui.menus.open('solo') },
@@ -107,6 +117,9 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   pause: { text: 'Pause', go: () => { seek('fight', side() * 5); ui.menus.showPause(last!.state, session!); } },
   board: { text: 'Scoreboard (hold Tab)', go: () => { seek('fight', side() * 5); dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })); } },
   notice: { text: 'Host left', go: () => { seek('fight', side() * 5, 'client').notice = { text: 'Host left, resuming', fatal: false }; } },
+  loading: { text: 'Loading, solo', go: () => ui.menus.showLoading(crew(['Tamsin']), true) },
+  loadingroom: { text: 'Loading, one seat late', go: () => ui.menus.showLoading({ ...crew(['Tamsin', 'Marlow', 'Ines', 'Okonkwo'], ['Ines']), left: 14 }, false) },
+  rejoining: { text: 'Rejoining', go: () => ui.menus.showLoading({ ...crew(['Tamsin', 'Marlow']), rejoin: true }, false) },
   lost: { text: 'Link lost', go: () => { seek('fight', side() * 5, 'client').notice = { text: 'The host left and no other pilot could take over. The match is over.', fatal: true }; } },
 };
 for (const [id, m] of Object.entries(MOMENTS)) SCREENS[id] = { text: m.text, go: () => void seek(id, side() * 5) };
