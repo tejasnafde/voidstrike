@@ -1,0 +1,246 @@
+/* Artwork from the First light sky and fighter, with a new launch deck and engine trails.
+   Roster renders and local type from Hangar lights. */
+/* One rem spans ten pixels on a 1280 by 720 display. */
+html { font-size: min(.78125vw, 1.388889vh); background: #060609; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+* { box-sizing: border-box; }
+h1, h2, p, ol { margin: 0; padding: 0; }
+main {
+  --hull: 'Voidstrike Hull', sans-serif;
+  --strong: 'Voidstrike Strong', sans-serif;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 128rem;
+  height: 72rem;
+  color: #fff5e9;
+  font: 1.8rem/1 var(--strong);
+}
+h1, h2, .wordmark { font: 1em/1 var(--hull); text-transform: uppercase; }
+.wordmark { letter-spacing: .12em; }
+.wordmark i {
+  display: inline-block;
+  transform: skew(-14deg);
+  background: #ff4331;
+  height: .78em;
+  width: .085em;
+  margin: 0 .225em -.04em .085em;
+  box-shadow: 0 0 .33em #ff260655;
+}
+
+/* Ten recessed lamps, each showing ten points of overall progress. */
+.lights { display: flex; justify-content: space-between; }
+.lights i {
+  --fill: clamp(0, (var(--progress) - var(--start)) / 10, 1);
+  width: 8.7%;
+  position: relative;
+  background: #483033;
+  box-shadow: 0 0 0 .2rem #060408, 0 .3rem .1rem #ffbbae44;
+}
+.lights i:nth-child(1) { --start: 0; }
+.lights i:nth-child(2) { --start: 10; }
+.lights i:nth-child(3) { --start: 20; }
+.lights i:nth-child(4) { --start: 30; }
+.lights i:nth-child(5) { --start: 40; }
+.lights i:nth-child(6) { --start: 50; }
+.lights i:nth-child(7) { --start: 60; }
+.lights i:nth-child(8) { --start: 70; }
+.lights i:nth-child(9) { --start: 80; }
+.lights i:nth-child(10) { --start: 90; }
+.lights i::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: calc(var(--fill) * 100%);
+  background: #fff1dd;
+  box-shadow: 0 0 .45rem #ffb587, 0 0 1.6rem #ff421e, 0 0 3.6rem #ff240e;
+}
+
+.opening {
+  --progress: 20;
+  background:
+    radial-gradient(ellipse 36rem 9rem at top left, #09060d, transparent),
+    #090709 url(img/launch.webp) center/cover;
+}
+.opening:target { --progress: 96; }
+.opening h1 {
+  margin: 6.9rem auto 0;
+  font-size: 13rem;
+  line-height: 1.2;
+  text-align: center;
+  padding-left: .12em;
+  text-shadow: 0 .5rem 2.5rem #0e0307b0;
+}
+.opening .lights {
+  position: absolute;
+  top: 57.4rem;
+  left: 15rem;
+  right: 15rem;
+  height: .62rem;
+}
+.opening .lights i::after {
+  content: "";
+  position: absolute;
+  left: -35%;
+  width: 170%;
+  top: 100%;
+  height: 12rem;
+  opacity: var(--fill);
+  background: radial-gradient(ellipse at top, #ff9b6399, #ff381b55 22%, #ff210914 50%, transparent 70%);
+  mix-blend-mode: screen;
+}
+.loading {
+  position: absolute;
+  inset: auto 0 5.3rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.8rem;
+  text-transform: uppercase;
+  color: #e2d3cc;
+  letter-spacing: .36rem;
+  font-size: 1.7rem;
+}
+.loading strong {
+  font: 3.4rem/1 var(--hull);
+  color: #fff7ee;
+  letter-spacing: .1rem;
+  counter-reset: percent var(--progress);
+}
+.loading strong::after { content: counter(percent) '%'; }
+
+.match {
+  --progress: 90;
+  padding: 0 7.2rem;
+  background: #08080c;
+}
+.match:target { --progress: 80; }
+.match:not(:target) .multi, .match:target .solo { display: none; }
+.match::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 21.5rem;
+  z-index: -1;
+  background:
+    linear-gradient(0deg, #08080c, #08080cbb 12%, transparent 34%),
+    linear-gradient(90deg, #08080c 44rem, transparent 61rem),
+    url(img/launch.webp) right 0 top -14.6rem / 85rem auto no-repeat;
+}
+.match header {
+  height: 18.9rem;
+  padding-top: 5.3rem;
+  text-shadow: 0 .2rem 1.6rem #070509;
+}
+.eyebrow {
+  display: flex;
+  align-items: center;
+  letter-spacing: .26rem;
+  font-size: 1.6rem;
+  text-transform: uppercase;
+  color: #ffb38d;
+}
+.eyebrow .wordmark {
+  color: #ffefe4;
+  font-size: 2rem;
+  border-right: 1px solid #88645b;
+  margin-right: 1.7rem;
+  padding-right: 1.5rem;
+}
+.match h1 { font-size: 6.4rem; line-height: 1.2; letter-spacing: .22rem; margin-top: .36rem; }
+.rosters { display: grid; grid-template-columns: 1fr 1fr; gap: 5.6rem; }
+.helios { --color: #ffc450; --base: #122342; --beam: #7c97c644; }
+.umbra { --color: #ff5547; --base: #271013; --beam: #e7392a33; }
+h2 {
+  display: flex;
+  align-items: center;
+  gap: 1.45rem;
+  height: 5.4rem;
+  font-size: 2.9rem;
+  letter-spacing: .12rem;
+  border-bottom: .2rem solid var(--color);
+  padding-bottom: 1.2rem;
+}
+h2 svg { width: 3.9rem; fill: var(--color); }
+ol { background: linear-gradient(95deg, var(--base), transparent 86%); }
+li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 12.8rem 16.5rem 1fr 10.5rem;
+  height: 6.6rem;
+  padding-right: 1.7rem;
+  border-bottom: 1px solid #ffffff24;
+  font-size: 2.1rem;
+}
+li img {
+  width: 11.8rem;
+  height: 6rem;
+  object-fit: contain;
+  background: radial-gradient(ellipse closest-side at 50% 57%, var(--beam), transparent);
+}
+.umbra img { filter: brightness(1.32); }
+li.you {
+  background: linear-gradient(90deg, #bd302338, #ec3b2a26 58%, transparent);
+  box-shadow: inset .4rem 0 var(--color);
+}
+li b {
+  text-transform: uppercase;
+  letter-spacing: .12rem;
+  margin-left: .5rem;
+  font: 1.3rem/1 var(--strong);
+  color: var(--color);
+  vertical-align: .2rem;
+}
+.bot { font-size: 1.85rem; color: #b8b7c1; letter-spacing: .12rem; }
+.ship { font-size: 1.8rem; color: #d4cfd0; }
+.ready {
+  justify-self: end;
+  width: 1.8rem;
+  height: 1rem;
+  transform: translateY(-.2rem) rotate(-45deg);
+  border: solid #e8e3dc;
+  border-width: 0 0 .27rem .27rem;
+}
+.pending {
+  display: flex;
+  align-items: center;
+  justify-content: end;
+  color: #ffb779;
+  font-size: 1.6rem;
+  gap: 1rem;
+}
+.pending::after {
+  content: "";
+  width: 1.5rem;
+  height: 1.5rem;
+  border: .2rem solid;
+  border-left-color: #ffb77942;
+  border-radius: 50%;
+}
+footer, .keys, .keys span, .count {
+  display: flex;
+  align-items: center;
+}
+footer { height: 14.7rem; justify-content: space-between; }
+.keys { gap: 3.4rem; color: #e1dcda; }
+kbd {
+  padding: .5rem .8rem;
+  min-width: 2.8rem;
+  text-align: center;
+  margin-right: .9rem;
+  border: 1px solid #99959a;
+  border-bottom-width: .3rem;
+  border-radius: .35rem;
+  font: 1.6rem/1 var(--strong);
+  color: #fff8ef;
+}
+kbd + kbd { margin-left: -.5rem; }
+.count {
+  gap: 2rem;
+  text-transform: uppercase;
+  font: 3.1rem/1 var(--hull);
+  letter-spacing: .12rem;
+  justify-content: end;
+}
+.count .lights { width: 20rem; height: .45rem; }
+.status p { margin-top: .9rem; text-align: right; color: #e4c1ac; font-size: 1.7rem; }

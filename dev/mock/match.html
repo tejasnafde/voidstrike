@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voidstrike | Fleet Assault</title>
+  <link rel="stylesheet" href="font.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Solo by default. Append #multi for four pilots, two still loading. -->
+  <main class="match" id="multi">
+    <header>
+      <div class="eyebrow">
+        <span class="wordmark" aria-label="Voidstrike">Void<i></i>strike</span>
+        <span class="solo">Solo</span><span class="multi">Multiplayer</span>
+      </div>
+      <h1>Fleet Assault</h1>
+    </header>
+    <div class="rosters">
+      <section class="helios">
+        <h2>
+          <svg viewBox="0 0 56 40" aria-hidden="true">
+            <path d="M0 7L22 14L28 0L34 14L56 7L48 17L34 21L28 39L22 21L8 17Z M10 21L20 24L23 32L15 28ZM46 21L36 24L33 32L41 28Z"/>
+          </svg>
+          Helios Vanguard
+        </h2>
+        <ol>
+          <li>
+            <img src="img/helios-fighter.webp" alt="">
+            <span class="bot solo">BOT</span><span class="multi">Kestrel <b>Host</b></span>
+            <span class="ship">Fighter</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+          <li>
+            <img src="img/helios-bomber.webp" alt="">
+            <span class="bot solo">BOT</span><span class="multi">Rook</span>
+            <span class="ship">Bomber</span><i class="ready solo" aria-label="Ready" role="img"></i><span class="pending multi">Loading</span>
+          </li>
+          <li>
+            <img src="img/helios-interceptor.webp" alt="">
+            <span class="bot">BOT</span><span class="ship">Interceptor</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+          <li>
+            <img src="img/helios-fighter.webp" alt="">
+            <span class="bot">BOT</span><span class="ship">Fighter</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+          <li>
+            <img src="img/helios-interceptor.webp" alt="">
+            <span class="bot">BOT</span><span class="ship">Interceptor</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+        </ol>
+      </section>
+      <section class="umbra">
+        <h2>
+          <svg viewBox="0 0 56 40" aria-hidden="true">
+            <path d="M0 0L18 8L28 25L38 8L56 0L43 26L28 39L13 26Z M20 3L28 7L36 3L28 18Z"/>
+          </svg>
+          Umbra Syndicate
+        </h2>
+        <ol>
+          <li class="you">
+            <img src="img/umbra-fighter.webp" alt="">
+            <span>Vesper <b>You</b></span><span class="ship">Fighter</span>
+            <span class="pending solo">Loading</span><i class="ready multi" aria-label="Ready" role="img"></i>
+          </li>
+          <li>
+            <img src="img/umbra-interceptor.webp" alt="">
+            <span class="bot solo">BOT</span><span class="multi">Echo</span>
+            <span class="ship">Interceptor</span><i class="ready solo" aria-label="Ready" role="img"></i><span class="pending multi">Loading</span>
+          </li>
+          <li>
+            <img src="img/umbra-bomber.webp" alt="">
+            <span class="bot">BOT</span><span class="ship">Bomber</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+          <li>
+            <img src="img/umbra-interceptor.webp" alt="">
+            <span class="bot">BOT</span><span class="ship">Interceptor</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+          <li>
+            <img src="img/umbra-fighter.webp" alt="">
+            <span class="bot">BOT</span><span class="ship">Fighter</span><i class="ready" aria-label="Ready" role="img"></i>
+          </li>
+        </ol>
+      </section>
+    </div>
+    <footer>
+      <div class="keys">
+        <span><kbd>Shift</kbd> Boost</span>
+        <span><kbd>Q</kbd><kbd>E</kbd> Evade</span>
+        <span><kbd>Right click</kbd> Missile</span>
+      </div>
+      <div class="status">
+        <div class="count">
+          <div class="lights" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+            <i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <span class="solo">9/10 ready</span><span class="multi">8/10 ready</span>
+        </div>
+        <p class="solo">Launches when you're ready</p>
+        <p class="multi">Host launches when all are ready</p>
+      </div>
+    </footer>
+  </main>
+</body>
+</html>
