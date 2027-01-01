@@ -22,7 +22,7 @@ import { QUALITY, type Quality } from './quality';
 import { buildCapitalModel, buildShipModel, shipModelsSettled, shipModelTextures } from './ships';
 import { createStation, type Station } from './station';
 import { Effects } from './vfx/effects';
-import { advance, type Steps, uploadTextures, warmScene, warmFilter } from './warm';
+import { advance, hurry, type Steps, uploadTextures, warmScene, warmFilter } from './warm';
 
 export type { ModelBuilders } from './fleet';
 
@@ -49,6 +49,8 @@ const REAL_MODELS: ModelBuilders = { ship: buildShipModel, capital: buildCapital
 /** Half the side of the shadow box that travels with the camera, metres. */
 const SHADOW_HALF = 720;
 
+/** Steps named with health.begin() before the bay can be drawn, from the first shaders to the bay's first draw. */
+const BAY_STEPS = 6;
 /** How long the menu waits for its bay before it shows the ship plainly, ms. */
 const BAY_PATIENCE = 6000;
 /** And how long an empty bay waits for the model files before it takes a code-built ship. */
@@ -509,6 +511,9 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     x.post.render(scene, camera, look);
   }
 
+  // A bay that cannot be built never warms the world either: waiting would gain nothing.
+  const matchReady = (): boolean => (world ? !world.warm : broken && !building);
+
   return {
     gl,
     get scale() {
@@ -516,6 +521,18 @@ export function createRenderer(canvas: HTMLCanvasElement, options: RendererOptio
     },
     get scene() {
       return world?.scene ?? null;
+    },
+    get matchReady() {
+      return matchReady();
+    },
+    prepareMatch() {
+      hurry(() => {
+        bay();
+        if (world) warm(world);
+      }, matchReady);
+    },
+    get menuProgress() {
+      return bayAt || plainShown ? 1 : Math.min(0.99, health.finished / BAY_STEPS);
     },
     renderMatch(frame: FrameResult, localShipId, dtSec) {
       const x = ready(false, true)!;

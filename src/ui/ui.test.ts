@@ -11,6 +11,7 @@ import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
 import { createFramePacer } from './pacer';
 import { inspectShaderErrors, type ShaderCheckGL } from './shader-errors';
 import { familyFromName } from './labels';
+import { launchLine } from './loading';
 
 const near = (a: readonly number[], b: readonly number[]): void => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 5));
 
@@ -161,6 +162,17 @@ describe('text', () => {
     expect(familyFromName('Xbox Wireless Controller (STANDARD GAMEPAD)')).toBe('xbox');
     expect(familyFromName('Pro Controller')).toBe('switch');
     expect(familyFromName(null)).toBe('generic');
+  });
+});
+
+describe('loading screen', () => {
+  const seat = { name: 'A', team: 0, cls: 'fighter', ready: false, self: true } as const;
+  const state = { rejoin: false, mode: 'fleet', left: 13.2, crew: [seat] } as const;
+  it('says what the start waits for', () => {
+    expect(launchLine({ ...state, crew: [seat] }, false)).toBe('Host launches when all are ready, in 14 s at the latest');
+    expect(launchLine({ ...state, left: null, crew: [seat] }, true)).toBe('Launches when you are ready');
+    expect(launchLine({ ...state, left: null, rejoin: true, crew: [seat] }, false)).toBe('Launches when you are ready');
+    expect(launchLine({ ...state, crew: [{ ...seat, ready: true }] }, false)).toBe('Launching');
   });
 });
 

@@ -21,6 +21,8 @@ const GOOD: { [T in Control['t']]: Extract<Control, { t: T }>[] } = {
   rejoin: [{ t: 'rejoin' }],
   match: [{ t: 'match', config, order: ['p1'], seats: [seat] }],
   moved: [{ t: 'moved' }],
+  loading: [{ t: 'loading', ready: [] }, { t: 'loading', ready: ['p1', 'p2'] }],
+  ready: [{ t: 'ready' }],
   back: [{ t: 'back', protocol: 8 }],
   host: [{ t: 'host', id: 'p1' }],
 };
@@ -38,6 +40,7 @@ const BAD: object[] = [
   { t: 'roster', order: ['p1'], seats: [{ ...seat, shipId: 10 }] }, { t: 'roster', order: ['p1'], seats: [{ ...seat, pilotId: 5 }] }, { t: 'roster', order: ['p1'], seats: [null] },
   { t: 'resume', order: ['p1'], seats: [seat] }, { t: 'resume', tick: -1, order: ['p1'], seats: [seat] }, { t: 'resume', tick: 7, seats: [seat] },
   { t: 'match', order: ['p1'], seats: [seat] }, { t: 'match', config, seats: [seat] }, { t: 'match', config, order: ['p1'] }, { t: 'match', config: { ...config, players: [] }, order: ['p1'], seats: [seat] },
+  { t: 'loading' }, { t: 'loading', ready: 'p1' }, { t: 'loading', ready: [1] },
   { t: 'back' }, { t: 'back', protocol: '8' }, { t: 'host' }, { t: 'host', id: 5 },
 ];
 

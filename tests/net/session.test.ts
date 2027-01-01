@@ -428,6 +428,9 @@ test('offline: motion is even between ticks and a tap between two ticks counts',
     { createSim: createFakeSim },
   );
   expect(s.role).toBe('offline');
+  expect(s.update(1, input()).state.tick).toBe(0);
+  s.markReady?.();
+  expect(s.loading).toBeNull();
   const events: SimEvent[] = [];
   const steps: number[] = [];
   let last: Vec3 | null = null;

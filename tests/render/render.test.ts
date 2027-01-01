@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import { canyonCrossV, canyonLongU, moonHeight } from '../../src/shared/map';
 import { FakeBattle } from '../../src/render/dev/battle';
+import { hurry } from '../../src/render/warm';
 import { InstancePool, QUAD } from '../../src/render/vfx/pool';
 import { MOON_MACRO_GLSL } from '../../src/render/worldMap';
 
@@ -15,6 +16,18 @@ test('the moon shader uses the same numbers as the sim height function', () => {
   const glsl = numbers(MOON_MACRO_GLSL);
   // 2.2 is an early-out in the sim, not part of the shape.
   for (const f of [moonHeight, canyonLongU, canyonCrossV]) for (const n of numbers(f.toString())) if (n !== 2.2) expect(glsl, `${n} from ${f.name}`).toContain(n);
+});
+
+test('behind the loading screen a frame does several shares of work, but not for long', () => {
+  let now = 0;
+  const run = (left: number, ms: number): number => {
+    const before = left;
+    hurry(() => { left--; now += ms; }, () => left === 0, () => now);
+    return before - left;
+  };
+  expect(run(100, 1)).toBe(8);
+  expect(run(3, 1)).toBe(3);
+  expect(run(100, 30)).toBe(2);
 });
 
 test('an instance pool uploads only what was written, across the wrap', () => {

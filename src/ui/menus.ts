@@ -3,15 +3,16 @@
 import { LOCAL_PILOT_ID } from '../shared/constants';
 import { savedMatch } from '../shared/saved-match';
 import { getSettings, saveSettings } from '../shared/settings';
-import type { BindingAction, GameSession, Lobby, LobbyPlayer, MatchConfig, MenuNav, PadBinder, PadControl, UIDeps, WorldState } from '../shared/types';
+import type { BindingAction, GameSession, LoadingState, Lobby, LobbyPlayer, MatchConfig, MenuNav, PadBinder, PadControl, UIDeps, WorldState } from '../shared/types';
 import { createBoard } from './board';
 import { action, choice, type Dir, type Item, keyGrid, shipRow, shipStats, slider } from './controls';
 import { h, setText } from './dom';
 import { hintKey, keycap, padCap } from './labels';
+import { createLoadingView } from './loading';
 import { SLANT } from './style';
 import { LENGTHS, LIMITS, loadSetup, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
 
-export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pad' | 'pause' | 'end' | 'lost';
+export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pad' | 'loading' | 'pause' | 'end' | 'lost';
 
 /** What electron/preload.cjs offers. */
 interface DesktopDisplay {
@@ -112,6 +113,7 @@ export class Menus {
       settings: this.settings(),
       name: this.nameScreen(),
       pad: this.padScreen(),
+      loading: this.loading(),
       pause: this.pause(),
       end: this.end(),
       lost: this.lost(),
@@ -848,6 +850,22 @@ export class Menus {
   }
 
   // -------------------------------------------------------------- in a match
+
+  private readonly loadingView = createLoadingView();
+
+  showLoading(state: LoadingState, solo: boolean): void {
+    this.loadingView.draw(state, solo);
+    if (this.current !== 'loading') this.open('loading');
+  }
+
+  private loading(): Screen {
+    const leave = action('Leave match', () => this.host.quitMatch());
+    leave.el.classList.add('small');
+    const el = h('main.screen.load', null, this.loadingView.el, h('div.leave', null, leave.el));
+    return this.screen(0, el, [leave], {
+      hints: [['fireSecondary', 'Missile'], ['boost', 'Boost'], ['evadeLeft', 'Evade left'], ['evadeRight', 'Evade right']],
+    });
+  }
 
   private readonly pauseBoard = createBoard();
   private online = false;

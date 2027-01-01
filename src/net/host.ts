@@ -105,11 +105,12 @@ export class HostCore {
     return this.sim.shipIdForPilot(this.selfId);
   }
 
-  addClient(peerId: string): boolean {
+  /** flying: false leaves the ship to a bot until setFlying(). */
+  addClient(peerId: string, flying = true): boolean {
     const home = this.homes.get(peerId);
     if (!home || this.clients.has(peerId)) return false;
     this.clients.set(peerId, new InputQueue());
-    if (this.sim.shipIdForPilot(peerId) === null) this.sim.setPilot(home.shipId, home.slot);
+    if (flying) this.setFlying(peerId, true);
     if (!this.encoder) {
       this.encoder = new SnapshotEncoder(this.template ?? this.sim.snapshot());
       this.encoder.observe(this.sim.state);
@@ -122,8 +123,15 @@ export class HostCore {
   /** The player is gone: a bot takes the ship. */
   removePlayer(peerId: string): void {
     this.clients.delete(peerId);
+    this.setFlying(peerId, false);
+  }
+
+  /** Who has the controls of this player's ship: the player or a bot. */
+  setFlying(peerId: string, on: boolean): void {
+    const home = this.homes.get(peerId);
     const shipId = this.sim.shipIdForPilot(peerId);
-    if (shipId !== null) this.sim.setPilot(shipId, null);
+    if (on && home && shipId === null) this.sim.setPilot(home.shipId, home.slot);
+    if (!on && shipId !== null) this.sim.setPilot(shipId, null);
     this.mindsDue = true;
   }
 

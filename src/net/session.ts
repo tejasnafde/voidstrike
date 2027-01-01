@@ -1,8 +1,9 @@
-import type { FrameResult, GameMode, GameSession, InputCmd, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
+import type { FrameResult, GameMode, GameSession, InputCmd, LoadingState, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
 import { checkedBrains } from './brains';
 import { ClientCore } from './client';
 import { HostCore } from './host';
 import { FloodGuard } from './limits';
+import { LOADING_MS, crewOf, shouldStart } from './loading';
 import { type Log, seconds, silent as noLog } from './log';
 import { type Control, KIND, PROTOCOL, control, packet, readControl, readInputs } from './protocol';
 import { type Seat, seatsOf } from './snapshot';
@@ -55,7 +56,9 @@ function matchOf(config: MatchConfig): { mode: GameMode; killLimit?: number } {
 
 export function createOfflineSession(config: MatchConfig, deps: Pick<SessionDeps, 'createSim'>): GameSession {
   const sim = deps.createSim(config);
-  const host = new HostCore(sim, null, new Map(), config.players[0]?.pilotId ?? '', noNetwork);
+  const selfId = config.players[0]?.pilotId ?? '';
+  const host = new HostCore(sim, null, new Map(), selfId, noNetwork);
+  let ready = false;
   return {
     role: 'offline',
     match: matchOf(config),
@@ -63,7 +66,15 @@ export function createOfflineSession(config: MatchConfig, deps: Pick<SessionDeps
       return host.localShipId;
     },
     pingMs: 0,
+    get loading() {
+      // No clock: there is nobody else to keep waiting.
+      return ready ? null : { rejoin: false, mode: config.mode ?? 'fleet', left: null, crew: crewOf(sim.state, [selfId], new Set(), selfId) };
+    },
+    markReady() {
+      ready = true;
+    },
     update(sec, input) {
+      if (!ready) return host.frame();
       host.latch.frame(input);
       host.advance(sec);
       return host.frame();
@@ -106,6 +117,12 @@ export class MatchSession implements GameSession, TransportListener {
   private lastWatch: number;
   private readonly startedAt: number;
   private gotSnapshot = false;
+  /** The sim runs. Until then the host holds it at its first tick. */
+  private begun = false;
+  private readonly startBy: number;
+  /** Who has the match loaded. The host tells everyone, so whoever takes over knows. */
+  private ready = new Set<string>();
+  private readonly rejoined: boolean;
   private sawDamage = false;
   private hidden = false;
   /** Peers that asked us to host before we knew the old host was gone. */
@@ -147,6 +164,8 @@ export class MatchSession implements GameSession, TransportListener {
       if (shipId !== null) this.homes.set(slot.pilotId, { shipId, slot });
     }
     this.startedAt = this.heardHost = this.lastRun = this.lastWatch = deps.now();
+    this.startBy = this.startedAt + LOADING_MS;
+    this.rejoined = seats !== undefined;
     this.lastFrame = { state: this.template, events: [] };
     const hostId = order[0] ?? transport.selfId;
     if (hostId === transport.selfId) {
@@ -181,10 +200,30 @@ export class MatchSession implements GameSession, TransportListener {
   get remoteDelaySec(): number {
     return this.stage.name === 'client' ? this.stage.core.remoteDelaySec : 0;
   }
+  get loading(): LoadingState | null {
+    const { selfId } = this.transport;
+    if (this.stage.name === 'lost' || (this.begun && this.ready.has(selfId))) return null;
+    return {
+      rejoin: this.rejoined,
+      mode: this.config.mode ?? 'fleet',
+      left: this.begun || this.rejoined ? null : Math.max(0, this.startBy - this.deps.now()) / 1000,
+      crew: crewOf(this.template, this.order, this.ready, selfId),
+    };
+  }
   get notice(): { text: string; fatal: boolean } | null {
     if (this.stage.name === 'lost') return LOST;
     if (this.stage.name === 'moving') return asksOldHost(this.stage) ? RECONNECTING : RESUMING;
     return this.stage.name === 'host' && this.stage.gather ? RESUMING : null;
+  }
+
+  markReady(): void {
+    const { selfId } = this.transport;
+    if (this.disposed || this.ready.has(selfId)) return;
+    this.log(`match loaded after=${seconds(this.deps.now() - this.startedAt)}`);
+    if (this.stage.name === 'host') return this.onReady(selfId);
+    this.ready.add(selfId);
+    // While another host is sought, the one who takes us in is told then.
+    if (this.stage.name === 'client') this.tellReady(this.stage.hostId);
   }
 
   update(sec: number, input: InputCmd): FrameResult {
@@ -194,8 +233,8 @@ export class MatchSession implements GameSession, TransportListener {
     const now = this.deps.now();
     this.guard.tick(now);
     if (stage.name === 'client') {
-      this.lastFrame = stage.core.update(sec, input);
-    } else if (stage.name === 'host' && !stage.gather) {
+      this.lastFrame = stage.core.update(sec, this.begun && this.ready.has(this.transport.selfId) ? input : null);
+    } else if (stage.name === 'host' && !stage.gather && this.begun) {
       stage.core.latch.frame(input);
       // After a spell without frames, runHidden() has already played most of the gap.
       stage.core.advance(this.hidden ? (now - this.lastRun) / 1000 : sec);
@@ -279,7 +318,7 @@ export class MatchSession implements GameSession, TransportListener {
     this.heardHost = this.deps.now();
     if (data[0] === KIND.snapshot) {
       if (!this.gotSnapshot) this.log(`first snapshot after=${seconds(this.deps.now() - this.startedAt)} size=${data.length}B`);
-      this.gotSnapshot = true;
+      this.gotSnapshot = this.begun = true;
       this.count(data);
       stage.core.onSnapshot(data.subarray(1));
     } else if (data[0] === KIND.events) stage.core.onEvents(body);
@@ -291,9 +330,16 @@ export class MatchSession implements GameSession, TransportListener {
     if (msg.t === 'rejoin') return this.onRejoin(peerId);
     if (msg.t === 'back') return this.onBack(peerId, msg.protocol);
     if (msg.t === 'moved') return this.onMoved(peerId);
+    if (msg.t === 'ready') return this.onReady(peerId);
     if (msg.t === 'roster' && stage.name === 'client' && peerId === stage.hostId) {
       this.order = msg.order;
       stage.core.setSeats(msg.seats);
+    } else if (msg.t === 'loading' && stage.name === 'client' && peerId === stage.hostId) {
+      const self = this.ready.has(this.transport.selfId);
+      this.ready = new Set(msg.ready);
+      // The host may not have heard ours yet, and only this machine knows when it is not true.
+      if (self) this.ready.add(this.transport.selfId);
+      else this.ready.delete(this.transport.selfId);
     } else if (msg.t === 'minds' && stage.name === 'client' && peerId === stage.hostId) {
       this.bots = msg.bots;
     } else if (msg.t === 'host-alive' && stage.name === 'moving' && peerId === stage.candidate) {
@@ -304,10 +350,41 @@ export class MatchSession implements GameSession, TransportListener {
       this.heardHost = this.deps.now();
       this.blank.clear();
       this.go({ name: 'client', core: stage.core, hostId: peerId });
+      if (this.ready.has(this.transport.selfId)) this.tellReady(peerId);
     }
   }
 
   // --------------------------------------------------------- host duties
+
+  private tellReady(hostId: string): void {
+    this.transport.send(hostId, control({ t: 'ready' }), true);
+  }
+
+  private shareReady(): void {
+    this.transport.send(null, control({ t: 'loading', ready: [...this.ready].filter((id) => this.order.includes(id)) }), true);
+  }
+
+  private onReady(peerId: string): void {
+    const { stage } = this;
+    if (stage.name !== 'host' || !this.order.includes(peerId)) return;
+    const known = this.ready.has(peerId);
+    this.ready.add(peerId);
+    if (!stage.gather && stage.core.sim.shipIdForPilot(peerId) === null) {
+      stage.core.setFlying(peerId, true);
+      stage.core.sendRoster(this.order);
+    }
+    if (!known) this.shareReady();
+  }
+
+  /** Everyone is ready, or has had time enough. Bots fly for those who still load. */
+  private begin(core: HostCore): void {
+    const late = this.order.filter((id) => !this.ready.has(id));
+    this.log(`match begins after=${seconds(this.deps.now() - this.startedAt)} still loading=${late.length}`);
+    this.begun = true;
+    this.lastRun = this.deps.now();
+    for (const id of late) core.setFlying(id, false);
+    if (late.length > 0) core.sendRoster(this.order);
+  }
 
   private readonly sendToAll = (to: string | null, data: Uint8Array<ArrayBuffer>, reliable: boolean): void => {
     // A client talks only to its host, though links to former candidates may still be open.
@@ -369,7 +446,7 @@ export class MatchSession implements GameSession, TransportListener {
   private runHidden(): void {
     const { stage } = this;
     const now = this.deps.now();
-    if (stage.name !== 'host' || stage.gather || now - this.lastRun < (this.hidden ? 1 : HIDDEN_AFTER_MS)) return;
+    if (stage.name !== 'host' || stage.gather || !this.begun || now - this.lastRun < (this.hidden ? 1 : HIDDEN_AFTER_MS)) return;
     if (!this.hidden) stage.core.latch.release();
     this.hidden = true;
     stage.core.advance((now - this.lastRun) / 1000);
@@ -410,6 +487,9 @@ export class MatchSession implements GameSession, TransportListener {
       const { missing, until } = stage.gather;
       for (const id of missing) if (this.transport.online && !this.transport.inRoom(id)) missing.delete(id);
       if (missing.size === 0 || now >= until) this.resume();
+    } else if (stage.name === 'host' && !this.begun) {
+      const humans = this.order.filter((id) => id === this.transport.selfId || this.transport.linked(id));
+      if (shouldStart(humans, this.ready, this.startBy - now)) this.begin(stage.core);
     } else if (stage.name === 'host' && this.strayed.size > 0 && now >= this.nextTell) {
       this.nextTell = now + TELL_EVERY_MS;
       this.tellStrayed(stage.core);
@@ -508,9 +588,12 @@ export class MatchSession implements GameSession, TransportListener {
       const now = this.deps.now();
       if (stage.gather) {
         this.blank.add(peerId);
+        this.ready.delete(peerId);
         this.arrived(stage.gather, peerId);
       } else if (now - (this.servedBack.get(peerId) ?? -Infinity) >= BACK_EVERY_MS) {
         this.servedBack.set(peerId, now);
+        // It loads everything again, and a bot flies until it says that it is done.
+        this.ready.delete(peerId);
         // Its old link may still look open from here.
         stage.core.removePlayer(peerId);
         this.seat(stage.core, peerId, true);
@@ -576,12 +659,13 @@ export class MatchSession implements GameSession, TransportListener {
 
   /** Late, but welcome: the bot in its ship gives the seat back. */
   private seat(core: HostCore, peerId: string, blank: boolean): void {
-    if (!core.addClient(peerId)) return;
+    if (!core.addClient(peerId, this.ready.has(peerId))) return;
     this.log(`player ${peerId} is back${blank ? ' after a restart' : ''}`);
     if (!this.order.includes(peerId)) this.order.push(peerId);
     if (blank) this.sendMatch(peerId, core);
     else this.sendResume(peerId, core);
     core.sendRoster(this.order);
+    if (blank) this.shareReady();
   }
 
   private resume(): void {
@@ -596,11 +680,14 @@ export class MatchSession implements GameSession, TransportListener {
     stage.gather = null;
     const others = this.order.filter((id) => id !== this.transport.selfId);
     // Seat everyone first: each resume message carries the whole seat list.
-    for (const id of others) stage.core.addClient(id);
+    for (const id of others) stage.core.addClient(id, this.ready.has(id));
+    // Loaded just as the old host went: it never gave us the ship.
+    if (this.ready.has(this.transport.selfId)) stage.core.setFlying(this.transport.selfId, true);
     for (const id of others) {
       if (this.blank.has(id)) this.sendMatch(id, stage.core);
       else this.sendResume(id, stage.core);
     }
+    this.shareReady();
     this.strayed = new Set(before.filter((id) => !this.blank.has(id)));
     this.blank.clear();
     this.lastRun = this.deps.now();
