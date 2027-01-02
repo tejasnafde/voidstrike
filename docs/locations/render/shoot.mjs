@@ -17,7 +17,7 @@ let failed = 0;
 for (const name of names) {
   const started = Date.now();
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-  page.setDefaultTimeout(400_000);
+  page.setDefaultTimeout(900_000);
   let bad = false;
   page.on('pageerror', (e) => { bad = true; console.log('  error:', e.message); });
   page.on('console', (m) => {

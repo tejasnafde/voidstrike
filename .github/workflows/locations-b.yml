@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        place: [sunforge, stormwell, longfall, hinge]
+        pictures: [sunforge-wow, sunforge-play, stormwell-wow, stormwell-play, longfall-wow, longfall-play, hinge-wow, hinge-play, sunforge-plan stormwell-plan longfall-plan hinge-plan]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -34,15 +34,15 @@ jobs:
         run: |
           npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" playwright@1.66.1
           "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
-      - run: node docs/locations/render/shoot.mjs pictures "$WIDTH" "$PLACE-wow" "$PLACE-play" "$PLACE-plan"
+      - run: node docs/locations/render/shoot.mjs pictures "$WIDTH" $PICTURES
         env:
           PLAYWRIGHT: ${{ runner.temp }}/playwright/node_modules/playwright/index.mjs
-          PLACE: ${{ matrix.place }}
-          WIDTH: ${{ contains(github.event.head_commit.message, '[small]') && '960' || '1600' }}
+          PICTURES: ${{ matrix.pictures }}
+          WIDTH: ${{ contains(github.event.head_commit.message, '[small]') && '800' || '1600' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: ${{ matrix.place }}
+          name: pictures-${{ strategy.job-index }}
           path: pictures/*.png
           if-no-files-found: warn
           retention-days: 7
