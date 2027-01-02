@@ -14,18 +14,13 @@ export interface LinkQuality {
   repeat: number;
 }
 
-interface Room {
-  hostId: string;
-  locked: boolean;
-}
-
 export class LoopbackNetwork implements Rooms {
   now = 0;
   readonly traffic = { packets: 0, bytes: 0 };
   private readonly peers = new Map<string, LoopbackTransport>();
   /** Everyone who was ever let in. */
   private readonly known = new Set<string>();
-  private readonly room: Room = { hostId: '', locked: false };
+  private hostId = '';
   private queue: { at: number; n: number; run: () => void }[] = [];
   private count = 0;
   private ids = 0;
@@ -42,13 +37,12 @@ export class LoopbackNetwork implements Rooms {
 
   async create(): Promise<{ code: string; transport: LoopbackTransport }> {
     const transport = this.add();
-    this.room.hostId = transport.selfId;
+    this.hostId = transport.selfId;
     return { code: 'AAA-AAA', transport };
   }
 
   async join(code: string): Promise<{ code: string; hostId: string; transport: LoopbackTransport }> {
-    if (this.room.locked) throw new Error('That match has already started.');
-    return { code, hostId: this.room.hostId, transport: this.add() };
+    return { code, hostId: this.hostId, transport: this.add() };
   }
 
   async rejoin({ code, id, token }: RoomPass): Promise<{ code: string; hostId: string; transport: LoopbackTransport }> {
@@ -58,7 +52,7 @@ export class LoopbackNetwork implements Rooms {
     const old = this.peers.get(id);
     if (old) old.dead = true;
     this.peers.set(id, transport);
-    return { code, hostId: this.room.hostId, transport };
+    return { code, hostId: this.hostId, transport };
   }
 
   /** Move time on, delivering what is due, and let promises settle in between. */
@@ -142,10 +136,6 @@ export class LoopbackNetwork implements Rooms {
   /** @internal Out of the room; its links stay. */
   signOut(id: string): void {
     this.known.delete(id);
-  }
-  /** @internal */
-  lockRoom(): void {
-    this.room.locked = true;
   }
 
   /** @internal */
@@ -262,9 +252,6 @@ export class LoopbackTransport implements Transport {
     this.net.after(wait, () => this.net.awake(peerId, () => this.net.peer(peerId)?.drop(this.selfId)));
   }
 
-  lock(): void {
-    this.net.lockRoom();
-  }
   kick(peerId: string): void {
     this.net.signOut(peerId);
   }

@@ -65,6 +65,17 @@ when the renderer fails, or 15 seconds after the page opened.
   now answers with the whole match (`match`): config, order and seats. Snapshots
   bring the rest. A host that was only cut off is told by the new one (`moved`)
   and joins it, if it plays with bots alone.
+- **Stats:** `WorldState.stats` counts damage, generators, missile hits and
+  streaks for each ship. It is not in the snapshots. It goes with the bot brains
+  (`minds`), every 2 seconds and once when the match ends, so a new host goes on
+  counting. `src/shared/awards.ts` turns it into the awards of the end board.
+- **Rematch:** the room stays open after a match, and so do its links. Whoever
+  leaves the end screen with "Back to lobby" gives the transport from the session
+  to a new lobby (`GameSession.backToLobby`). The first player of the last order
+  who is still in the room hosts it; the others say `hello` once a second until
+  that one is back too. Players on the end screen are not part of the next match.
+  The client does not use the Worker's `lock`: the host of a running match turns
+  newcomers away itself, and a peer that does not host names the one who does.
 - **Limits:** the host shuts out a peer that sends more than 300 packets a
   second, and shares the lobby with everyone at most 4 times a second. The Worker
   has its own limits, listed in `signal/README.md`.
@@ -82,8 +93,16 @@ when the renderer fails, or 15 seconds after the page opened.
   with bots: `BALANCE=1 npx vitest run tests/sim/balance.test.ts --silent=false`.
 - **Dogfight:** team deathmatch to a kill limit or the clock. Same map, capital
   ships present as terrain and spawn points but indestructible.
+- **Last Wing:** no respawns in a round, first side to 3 rounds, 7 rounds at
+  most. A round goes to the side with a ship left; after 150 s to the side with
+  more ships, then more hull and shield. `phase` is `roundover` for 4 s, then
+  `warmup` again with everybody in the hangar. `score` holds the rounds won and
+  `round` the round number. A dead pilot watches a teammate (`src/shared/watch.ts`).
 - Later: Horde (co-op against bot waves and a boss ship).
-Dead pilots respawn from their capital ship's hangar after a few seconds.
+In the other modes dead pilots respawn from their capital ship's hangar after a
+few seconds. Where a mode decides who respawns, when the battle ends and who won
+is `stepPhase` in `src/sim/index.ts`; the rules of Last Wing are in
+`src/sim/lastwing.ts`.
 
 ## The map and its scale
 The map is a static description in `src/shared/map.ts` (owned by the sim),

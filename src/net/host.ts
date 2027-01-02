@@ -182,11 +182,13 @@ export class HostCore {
     const { tick } = sim.state;
     for (let i = 0; i < events.length; i++) {
       this.outbox.push({ tick, event: events[i]! });
-      if (events[i]!.type === 'spawn') this.mindsDue = true;
+      const { type } = events[i]!;
+      // phase: the stats of a finished match go out at once.
+      if (type === 'spawn' || type === 'phase') this.mindsDue = true;
     }
     if (sim.state.bots !== undefined && (this.mindsDue || tick % TICKS_PER_MINDS === 0)) {
       this.mindsDue = false;
-      this.send(null, minds(sim.state.bots), true);
+      this.send(null, minds(sim.state.bots, sim.state.stats), true);
     }
     if (tick % TICKS_PER_SNAPSHOT !== 0) return;
     if (this.outbox.length > 0) {

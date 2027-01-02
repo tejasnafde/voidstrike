@@ -11,6 +11,9 @@ export interface Found {
   seats: Seat[];
 }
 
+/** To a peer that looks for a match this room is done with. */
+export const MATCH_OVER = 'That match is over.';
+
 /** Long enough for a change of host, which the others may be in the middle of. */
 const GIVE_UP_MS = 30_000;
 /** A peer that is signed in but does not pick up may be gone too: try the next. */

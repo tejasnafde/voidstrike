@@ -167,3 +167,39 @@ test('real snapshot size with bots', () => {
   );
   expect(mean).toBeLessThan(1400);
 });
+
+test('Last Wing: who comes back to a lost ship in a round waits, sees the round, and flies in the next', async () => {
+  const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
+  await w.start(1, 300, true, 'lastwing');
+  const guest = w.players[1]!;
+  await w.run(6);
+  const sim = w.sims[0]!;
+  const id = guest.session.localShipId!;
+  expect(guest.frame.state).toMatchObject({ phase: 'battle', round: { n: 1, winner: null } });
+  sim.state.ships[id]!.alive = false;
+  w.kill(guest);
+  await w.run(1);
+  const back = await w.rejoin(w.saved.get(guest.id)!);
+  await w.run(7);
+  expect(back.session.localShipId).toBe(id);
+  expect(back.frame.state.ships[id]).toMatchObject({ alive: false, pilotId: guest.id });
+  for (const s of sim.state.ships) if (s.team === 0) s.alive = false;
+  await w.run(1);
+  expect(back.frame.state).toMatchObject({ phase: 'roundover', score: [0, 1], round: { n: 1, winner: 1 } });
+  await w.run(8);
+  expect(back.frame.state).toMatchObject({ phase: 'battle', round: { n: 2 } });
+  expect(back.frame.state.ships[id]).toMatchObject({ alive: true, pilotId: guest.id });
+}, 60_000);
+
+test('clients have the stats of the host when the match ends, and snapshots do not carry them', async () => {
+  const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
+  await w.start(1, 40);
+  await w.run(47);
+  const host = w.sims[0]!.state;
+  const { state } = w.players[1]!.frame;
+  expect(state.phase).toBe('ended');
+  expect(host.stats!.some((s) => s.shipDamage > 0)).toBe(true);
+  state.stats!.forEach((s, id) => expect(s.shipDamage).toBeCloseTo(host.stats![id]!.shipDamage, 2));
+  const size = (s: WorldState): number => new SnapshotEncoder(host).encode(s).length;
+  expect(size(host)).toBe(size({ ...host, stats: undefined }));
+}, 60_000);

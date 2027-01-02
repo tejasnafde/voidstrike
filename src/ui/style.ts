@@ -155,6 +155,10 @@ html { font-size: max(6px, min(calc(100vh / 90), calc(100vw / 144))); }
 #vs .slab li .art { width: 4rem; height: 3.4rem; }
 #vs .slab li b { font-size: 1.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #vs .slab li small { font-size: 1.4rem; color: var(--dim); }
+#vs .slab li.won { align-content: center; row-gap: .2rem; }
+#vs .slab li.won .art, #vs .slab li.won .c { grid-row: 1 / 3; }
+#vs .slab li.won b { grid-area: 1 / 2 / 2 / 4; }
+#vs .slab li.won small { grid-area: 2 / 2 / 3 / 4; white-space: nowrap; }
 #vs .slab li .c { text-align: right; font: 1.9rem var(--strong); }
 #vs .slab li.dim { color: var(--dim); }
 #vs .slab li.dim b { font-family: var(--text); }

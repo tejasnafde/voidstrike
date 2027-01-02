@@ -173,6 +173,10 @@ const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
     state: '9b364024c50af1351ffd9a4fa1a1f9157530c923ba8b67d29fb0145c53f5cf55',
     events: 'ae3c4a74f596e7e60af7c370f7eb46faa7f6a7ee25deaa142d1ecd1160e5d63b',
   },
+  lastwing: {
+    state: 'cdab7d6b0c318ce6c21f1db28975c6a353f88ffc6b1c09b7cbf89d9f0997481b',
+    events: '6ce62ca3e74117682b529ee6211c246b24cbeed7e5225030deaa3f2dfe64719b',
+  },
 };
 
 async function sha256Hex(text: string): Promise<string> {
@@ -180,14 +184,16 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-test.each<GameMode>(['fleet', 'dogfight'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
+test.each<GameMode>(['fleet', 'dogfight', 'lastwing'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
   const sim = createSim({ seed: 42, mode, players: [], durationSec: 600, botSkill: 0.6 });
   const evParts: string[] = [];
   for (let t = 0; t < 3600; t++) {
     const evs = sim.step(NO_INPUT);
     if (evs.length) evParts.push(JSON.stringify(evs));
   }
-  const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
+  // Stats only count what happened: they came later than the baselines and have tests of their own.
+  const { stats: _, ...state } = sim.snapshot();
+  const stateHash = await sha256Hex(JSON.stringify(state));
   const eventsHash = await sha256Hex(evParts.join(''));
   expect({ state: stateHash, events: eventsHash }).toEqual(BASELINE_HASH[mode]);
 });

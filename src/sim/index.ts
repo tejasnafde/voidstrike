@@ -1,4 +1,4 @@
-import { TEAM_SIZE, TICK_DT } from '../shared/constants';
+import { LAST_WING, TEAM_SIZE, TICK_DT } from '../shared/constants';
 import { CAPITALS, CAPITAL_HARDPOINTS } from '../shared/map';
 import { SHIP_STATS } from '../shared/ships';
 import type { CapitalState, InputCmd, MatchConfig, PlayerSlot, ShipClassId, ShipState, Sim, SimEvent, Team, Vec3, WorldState } from '../shared/types';
@@ -6,6 +6,7 @@ import { type BotBrain, CALL_SIGNS, newBrain, thinkBot } from './bots';
 import { CAPITAL_HULL_HP, aimAssist, breakLocks, damageShip, launch, stepProjectiles, stepTurrets, stepWeapons } from './combat';
 import { clockWinner, newMomentum, stepMomentum } from './momentum';
 import { bounce, collideHardpoints, collideTerrain, stepFlight } from './flight';
+import { endRound, roundWinner } from './lastwing';
 import { clamp, dist, normalize } from './vec';
 import { type Ctx, NEUTRAL } from './world';
 
@@ -97,6 +98,7 @@ export function createSim(config: MatchConfig): Sim {
     ...(mode === 'fleet' && { momentum: newMomentum() }),
     rng: Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0,
     nextProjectileId: 0,
+    ...(mode === 'lastwing' && { round: { n: 1, winner: null } }),
   };
 
   // A human's seat holds null.
@@ -140,14 +142,34 @@ export function createSim(config: MatchConfig): Sim {
     setPhase('ended', ENDED_SEC);
   }
 
+  /** Speed 0 holds everyone in the hangar. */
+  function launchAll(speed: number): void {
+    brains().fill(null);
+    for (const s of state.ships) launch(ctx, s, speed);
+  }
+
+  // What a mode decides is here: who respawns (below), when the battle ends and who won (stepPhase).
+  const respawns = mode !== 'lastwing';
+
   function stepPhase(): void {
     state.timeLeft = Math.max(0, state.timeLeft - TICK_DT);
     if (state.phase === 'warmup' && state.timeLeft === 0) {
-      setPhase('battle', config.durationSec);
-      for (const s of state.ships) launch(ctx, s, LAUNCH_SPEED);
-      return;
+      setPhase('battle', mode === 'lastwing' ? LAST_WING.roundSec : config.durationSec);
+      return launchAll(LAUNCH_SPEED);
+    }
+    if (state.phase === 'roundover' && state.timeLeft === 0) {
+      state.round!.n++;
+      state.projectiles.length = 0;
+      setPhase('warmup', LAST_WING.relaunchSec);
+      return launchAll(0);
     }
     if (state.phase !== 'battle') return;
+    if (mode === 'lastwing') {
+      const round = roundWinner(state);
+      if (round === undefined) return;
+      const match = endRound(state, round);
+      return match === undefined ? setPhase('roundover', LAST_WING.pauseSec) : end(match);
+    }
     const [a, b] = state.score;
     if (mode === 'fleet') {
       stepMomentum(ctx);
@@ -235,7 +257,7 @@ export function createSim(config: MatchConfig): Sim {
       if (!s.alive) {
         s.lastInput = cmd;
         s.respawnIn = Math.max(0, s.respawnIn - TICK_DT);
-        if (s.respawnIn === 0 && state.phase === 'battle') {
+        if (respawns && s.respawnIn === 0 && state.phase === 'battle') {
           minds[s.id] = null;
           launch(ctx, s, LAUNCH_SPEED);
         }

@@ -145,6 +145,8 @@ describe('finale', () => {
     run(sim, 240, inputs([0, fire]));
     expect(c.alive).toBe(false);
     expect(sim.state.winner).toBe(0);
+    // All that was left of the hull counts for the pilot.
+    expect(sim.state.stats![0]!.flagshipDamage).toBe(c.hullMax * MOMENTUM.reactorHull - 1);
     expect(a.hull).toBe(a.hullMax);
     expect(a.pos[2]).toBeGreaterThan(core[2] + HANGAR.half[0]);
   });

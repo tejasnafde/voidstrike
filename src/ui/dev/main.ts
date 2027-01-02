@@ -4,7 +4,8 @@
 // screenshots: ?view=lobby&side=1&ship=bomber&pad=playstation&freeze=1&bare=1
 
 import { TICK_DT } from '../../shared/constants';
-import type { FrameResult, GameSession, LoadingState, MatchConfig, PadFamily, ShipClassId, ShipState, Team, WorldState } from '../../shared/types';
+import { Watcher } from '../../shared/watch';
+import type { FrameResult, GameMode, GameSession, LoadingState, MatchConfig, PadFamily, ShipClassId, ShipState, Team, WorldState } from '../../shared/types';
 import { createSim } from '../../sim';
 import { h } from '../dom';
 import { loadFonts } from '../font';
@@ -19,6 +20,7 @@ const scene = createBackdrop(document.getElementById('game') as HTMLCanvasElemen
 const input = createFakeInput();
 let session: GameSession | null = null;
 let last: FrameResult | null = null;
+const watcher = new Watcher();
 
 const ui = createUI(document.getElementById('ui')!, {
   net: fakeNet,
@@ -41,8 +43,9 @@ function frame(dt: number): void {
   if (session) {
     const f = ui.paused && last ? { state: last.state, events: [] } : session.update(dt, input.poll(dt));
     last = f;
-    scene.match(f, f.state.ships.find((s) => s.id === session!.localShipId), dt);
-    ui.update(f, session, dt);
+    const watchId = watcher.update(f.state, session.localShipId, false, dt);
+    scene.match(f, f.state.ships.find((s) => s.id === (watchId ?? session!.localShipId)), dt);
+    ui.update(f, session, dt, watchId);
   } else {
     last = null;
     scene.menu(ui.showcase.cls, ui.showcase.team, dt);
@@ -65,7 +68,7 @@ const inFront = (s: WorldState, me: ShipState, far: number): boolean => {
   return -l[2] > 400 && -l[2] < far && Math.abs(l[0]) < -l[2] * 0.5 && Math.abs(l[1]) < -l[2] * 0.3;
 };
 
-const MOMENTS: Record<string, { text: string; mode?: 'fleet' | 'dogfight'; when: Moment }> = {
+const MOMENTS: Record<string, { text: string; mode?: GameMode; when: Moment }> = {
   launch: { text: 'Launch countdown', when: (s) => s.phase === 'warmup' && s.timeLeft < 3.3 },
   fight: { text: 'Fight, lock building', when: (s, me) => s.phase === 'battle' && s.timeLeft < 560 && ahead(me, foe(s, me), 180, 700) && me.lockProgress > 0.3 && me.lockProgress < 0.9 && me.heat > 0.25 },
   locked: { text: 'Missile lock', mode: 'dogfight', when: (s, me) => s.timeLeft < 520 && ahead(me, foe(s, me), 250, 900) && me.lockProgress >= 1 && me.shield < me.shieldMax * 0.7 },
@@ -77,6 +80,10 @@ const MOMENTS: Record<string, { text: string; mode?: 'fleet' | 'dogfight'; when:
   defend: { text: 'Their attack', when: (s, me) => s.momentum?.attacker === 1 - me.team && s.momentum.strength < 0.7 && me.alive },
   finale: { text: 'Reactor open', when: (s, me) => s.momentum?.finale === true && s.momentum.attacker === me.team && me.alive && inFront(s, me, 2500) },
   down: { text: 'Shot down', when: (s, me) => s.phase === 'battle' && !me.alive && me.respawnIn < 3.4 },
+  lastwing: { text: 'Last Wing, a round', mode: 'lastwing', when: (s, me) => s.phase === 'battle' && s.round!.n > 1 && me.alive && s.ships.filter((x) => !x.alive).length > 3 && ahead(me, foe(s, me), 180, 900) },
+  watching: { text: 'Last Wing, out of the round', mode: 'lastwing', when: (s, me) => s.phase === 'battle' && !me.alive && me.respawnIn === 0 },
+  roundover: { text: 'Last Wing, round decided', mode: 'lastwing', when: (s) => s.phase === 'roundover' && s.timeLeft < 2 },
+  lastwingend: { text: 'Last Wing, end screen', mode: 'lastwing', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
   verdict: { text: 'Final seconds', when: (s) => s.phase === 'ended' && s.timeLeft < 11 },
   end: { text: 'End screen', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
 };
@@ -89,7 +96,7 @@ function seek(name: string, shipId: number, role: GameSession['role'] = 'offline
   const sim = createSim(config);
   const none = new Map();
   let t = 0;
-  while (t < 60 * 640 && !m.when(sim.state, sim.state.ships[shipId]!)) {
+  while (t < 60 * 1200 && !m.when(sim.state, sim.state.ships[shipId]!)) {
     sim.step(none);
     t++;
   }
@@ -117,6 +124,7 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   title: { text: 'Title', go: () => ui.menus.open('title') },
   solo: { text: 'Fly solo', go: () => ui.menus.open('solo') },
   dogfight: { text: 'Fly solo, dogfight', go: () => { ui.menus.setup.mode = 'dogfight'; ui.menus.open('solo'); } },
+  lastwingsetup: { text: 'Fly solo, Last Wing', go: () => { ui.menus.setup.mode = 'lastwing'; ui.menus.open('solo'); } },
   join: { text: 'Join by code', go: () => ui.menus.open('join') },
   failed: { text: 'Room not found', go: async () => { ui.menus.open('join'); for (const k of 'ABC234') dispatchEvent(new KeyboardEvent('keydown', { key: k })); frame(0); (document.querySelector('.screen.show .act') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 1300)); } },
   lobby: { text: 'Lobby, as host', go: async () => { const team = side(); const l = await fakeNet.hostLobby('Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
@@ -129,6 +137,7 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   loading: { text: 'Loading, solo', go: () => ui.menus.showLoading(crew(['Tamsin']), true) },
   loadingroom: { text: 'Loading, one seat late', go: () => ui.menus.showLoading({ ...crew(['Tamsin', 'Marlow', 'Ines', 'Okonkwo'], ['Ines']), left: 14 }, false) },
   rejoining: { text: 'Rejoining', go: () => ui.menus.showLoading({ ...crew(['Tamsin', 'Marlow']), rejoin: true }, false) },
+  endonline: { text: 'End screen, online', go: () => { seek('lastwingend', side() * 5, 'host').backToLobby = () => null; ui.menus.open('end'); } },
   lost: { text: 'Link lost', go: () => { seek('fight', side() * 5, 'client').notice = { text: 'The host left and no other pilot could take over. The match is over.', fatal: true }; } },
 };
 for (const [id, m] of Object.entries(MOMENTS)) SCREENS[id] = { text: m.text, go: () => void seek(id, side() * 5) };

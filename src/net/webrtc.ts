@@ -192,9 +192,6 @@ export class WebRtcTransport implements Transport {
   listen(listener: TransportListener): void {
     this.listener = listener;
   }
-  lock(): void {
-    this.signal.send({ t: 'lock' });
-  }
   kick(peerId: string): void {
     this.signal.send({ t: 'kick', id: peerId });
   }
