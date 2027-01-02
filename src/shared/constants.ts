@@ -33,7 +33,7 @@ export const LAST_LIGHT = {
   /** Skill of the bots that fly with the players, at every setting. */
   wingSkill: 0.65,
   /** The enemy's skill: this share of the one picked in the menu, and this much more in wave 1 and in the last one. */
-  skillShare: 0.7,
+  skillShare: 0.65,
   skillFrom: 0,
   skillTo: 0.18,
   /** armour: share of each hit that counts. guns: damage of its own shots, times this. Hull and shield above 655 do not fit a snapshot. */

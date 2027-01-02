@@ -45,6 +45,8 @@ export class ShipView {
 
   /** 1, or how many times its class a boss is. */
   size = 1;
+  /** The parts that size was given to. */
+  private sized: THREE.Object3D | undefined;
   /** Hot lamps at the engines of a boss. */
   private readonly lamps = new THREE.Group();
 
@@ -63,8 +65,11 @@ export class ShipView {
 
   /** A boss is larger than its class, nearly black, and burns hot. Any other size but 1 is a boss. */
   setSize(size: number): void {
-    if (size === this.size) return;
+    // A model whose file came late swaps its parts in place, and the new ones are not dark yet.
+    const parts = this.model.root.children[0];
+    if (size === this.size && parts === this.sized) return;
     this.size = size;
+    this.sized = parts;
     this.root.scale.setScalar(size);
     this.lamps.visible = size !== 1;
     this.model.root.traverse((o) => {

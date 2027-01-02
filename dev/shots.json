@@ -1,15 +1,6 @@
 [
-  {"name": "ll-solo", "path": "dev/ui.html?view=lastlightsetup&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-lobby", "path": "dev/ui.html?view=lastlightlobby&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-guest", "path": "dev/ui.html?view=lastlightguest&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-wave", "path": "dev/ui.html?view=wave&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-boss", "path": "dev/ui.html?view=boss&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-cleared", "path": "dev/ui.html?view=cleared&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-nolives", "path": "dev/ui.html?view=nolives&bare=1&freeze=1&skill=0.95", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-end", "path": "dev/ui.html?view=lastlightend&bare=1&skill=0.95", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-endwon", "path": "dev/ui.html?view=lastlightend&bare=1&skill=0.15", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-fleet", "path": "dev/ui.html?view=attack&bare=1&freeze=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-boss-umbra", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", 4000]},
-  {"name": "ll-boss-helios", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", "b", 4000]},
-  {"name": "ll-boss-kill", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", 1500, "3", 1200]}
+  {"name": "ll-boss-umbra", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", 8000]},
+  {"name": "ll-boss-helios", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", "b", 8000]},
+  {"name": "ll-boss-helios-late", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 75000, "keys": ["h", "b", 3000, "b", 8000]},
+  {"name": "ll-wave", "path": "dev/ui.html?view=wave&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]}
 ]
