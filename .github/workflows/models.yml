@@ -1,0 +1,62 @@
+name: Place models
+
+# Builds assets/blender/places/*.py that differ from main, so that nobody's machine has to run Blender.
+# Ask with [models] in the message of the last commit of a push to a hub/ branch, then:
+# gh run download <run id> -n models -D <folder>
+on:
+  push:
+    branches: ['hub/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: models-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  models:
+    if: contains(github.event.head_commit.message, '[models]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BLENDER: blender-4.5.18-linux-x64
+      VOIDSTRIKE_RAW: ${{ github.workspace }}/raw
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install Blender
+        run: |
+          cd "$RUNNER_TEMP"
+          for m in https://mirrors.ocf.berkeley.edu/blender/release https://mirrors.dotsrc.org/blender/release https://download.blender.org/release; do
+            curl -fsSL --retry 3 -o "$BLENDER.tar.xz" "$m/Blender4.5/$BLENDER.tar.xz" && break
+          done
+          echo "1109ac2261edee8d1074283ddefc6f150a7590e1d6c73ac00144ce64cc81ffad  $BLENDER.tar.xz" | sha256sum -c -
+          tar xf "$BLENDER.tar.xz"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1 > /dev/null
+      - name: Build and pack
+        run: |
+          mkdir -p raw packed
+          git diff --name-only --diff-filter=d origin/main...HEAD -- 'assets/blender/places/*.py' | while read -r script; do
+            id=$(basename "$script" .py)
+            case "$id" in _*) continue;; esac
+            echo "::group::$id"
+            "$RUNNER_TEMP/$BLENDER/blender" -b --factory-startup -noaudio --python-exit-code 1 -P "$script" < /dev/null 2>&1 | tail -80
+            node assets/blender/pack.mjs raw packed "place-$id" < /dev/null
+            echo "::endgroup::"
+          done
+          ls -l packed
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: models
+          path: packed/*.glb
+          if-no-files-found: error
+          retention-days: 7
