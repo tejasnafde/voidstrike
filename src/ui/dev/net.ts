@@ -66,6 +66,7 @@ function fakeLobby(name: string, isHost: boolean): Lobby {
     },
     setOptions(o) {
       options = { killLimit: 30, ...o };
+      if (o.mode === 'lastlight') players = players.map((p) => ({ ...p, team: players[0]!.team }));
       changed();
     },
     onChange: (cb) => void (changed = cb),

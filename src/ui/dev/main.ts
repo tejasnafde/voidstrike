@@ -3,7 +3,7 @@
 // The Review button lists the screens. The same things work as a query, for
 // screenshots: ?view=lobby&side=1&ship=bomber&pad=playstation&freeze=1&bare=1
 
-import { TICK_DT } from '../../shared/constants';
+import { LAST_LIGHT, TICK_DT } from '../../shared/constants';
 import { Watcher } from '../../shared/watch';
 import type { FrameResult, GameMode, GameSession, LoadingState, MatchConfig, PadFamily, ShipClassId, ShipState, Team, WorldState } from '../../shared/types';
 import { createSim } from '../../sim';
@@ -84,6 +84,11 @@ const MOMENTS: Record<string, { text: string; mode?: GameMode; when: Moment }> =
   watching: { text: 'Last Wing, out of the round', mode: 'lastwing', when: (s, me) => s.phase === 'battle' && !me.alive && me.respawnIn === 0 },
   roundover: { text: 'Last Wing, round decided', mode: 'lastwing', when: (s) => s.phase === 'roundover' && s.timeLeft < 2 },
   lastwingend: { text: 'Last Wing, end screen', mode: 'lastwing', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
+  wave: { text: 'Last Light, a wave', mode: 'lastlight', when: (s, me) => s.phase === 'battle' && s.wave!.n > 2 && s.wave!.pause === 0 && me.alive && ahead(me, foe(s, me), 180, 900) },
+  boss: { text: 'Last Light, the boss', mode: 'lastlight', when: (s, me) => { const b = s.ships.find((x) => x.scale && x.alive); return !!b && b.hull < b.hullMax * 0.8 && me.alive && ahead(me, b, 150, 600); } },
+  cleared: { text: 'Last Light, wave cleared', mode: 'lastlight', when: (s, me) => s.wave!.n > 1 && s.wave!.pause > 0 && s.wave!.pause < LAST_LIGHT.pauseSec - 0.8 && me.alive },
+  nolives: { text: 'Last Light, no lives left', mode: 'lastlight', when: (s, me) => s.phase === 'battle' && !me.alive && s.wave!.lives === 0 },
+  lastlightend: { text: 'Last Light, end screen', mode: 'lastlight', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
   verdict: { text: 'Final seconds', when: (s) => s.phase === 'ended' && s.timeLeft < 11 },
   end: { text: 'End screen', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
 };
@@ -91,7 +96,7 @@ const MOMENTS: Record<string, { text: string; mode?: GameMode; when: Moment }> =
 /** Runs the match ahead to a moment, then plays the last seconds through the real UI so the feed is honest. */
 function seek(name: string, shipId: number, role: GameSession['role'] = 'offline'): DevSession {
   const m = MOMENTS[name]!;
-  const config: MatchConfig = { seed: Number(query.get('seed') ?? 11), players: [], durationSec: 600, botSkill: 0.6, mode: m.mode ?? 'fleet', killLimit: 15 };
+  const config: MatchConfig = { seed: Number(query.get('seed') ?? 11), players: [], durationSec: 600, botSkill: Number(query.get('skill') ?? 0.6), mode: m.mode ?? 'fleet', killLimit: 15 };
   ui.menus.lastSetup = config;
   const sim = createSim(config);
   const none = new Map();
@@ -125,10 +130,13 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   solo: { text: 'Fly solo', go: () => ui.menus.open('solo') },
   dogfight: { text: 'Fly solo, dogfight', go: () => { ui.menus.setup.mode = 'dogfight'; ui.menus.open('solo'); } },
   lastwingsetup: { text: 'Fly solo, Last Wing', go: () => { ui.menus.setup.mode = 'lastwing'; ui.menus.open('solo'); } },
+  lastlightsetup: { text: 'Fly solo, Last Light', go: () => { ui.menus.setup.mode = 'lastlight'; ui.menus.open('solo'); } },
   join: { text: 'Join by code', go: () => ui.menus.open('join') },
   failed: { text: 'Room not found', go: async () => { ui.menus.open('join'); for (const k of 'ABC234') dispatchEvent(new KeyboardEvent('keydown', { key: k })); frame(0); (document.querySelector('.screen.show .act') as HTMLElement).click(); await new Promise((r) => setTimeout(r, 1300)); } },
   lobby: { text: 'Lobby, as host', go: async () => { const team = side(); const l = await fakeNet.hostLobby('Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
   guest: { text: 'Lobby, as guest', go: async () => { const team = side(); const l = await fakeNet.joinLobby('KX7-M2Q', 'Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
+  lastlightlobby: { text: 'Last Light lobby, as host', go: async () => { ui.menus.setup.mode = 'lastlight'; ui.menus.enterLobby(await fakeNet.hostLobby('Tamsin')); } },
+  lastlightguest: { text: 'Last Light lobby, as guest', go: async () => { const l = await fakeNet.joinLobby('KX7-M2Q', 'Tamsin'); l.setOptions!({ mode: 'lastlight', durationSec: 1800, botSkill: 0.4 }); ui.menus.enterLobby(l); } },
   settings: { text: 'Settings', go: () => ui.menus.open('settings') },
   name: { text: 'Call sign', go: () => ui.menus.openName() },
   pause: { text: 'Pause', go: () => { seek('fight', side() * 5); ui.menus.showPause(last!.state, session!); } },

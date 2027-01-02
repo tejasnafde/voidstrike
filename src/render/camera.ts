@@ -93,7 +93,7 @@ export class CameraRig {
   }
 
   private chase(s: ShipState, dt: number): void {
-    const { length } = SHIP_SIZE[s.cls];
+    const length = SHIP_SIZE[s.cls].length * (s.scale ?? 1);
     this.shipQ.set(s.rot[0], s.rot[1], s.rot[2], s.rot[3]);
     const speed = Math.hypot(s.vel[0], s.vel[1], s.vel[2]);
     this.a.set(s.pos[0], s.pos[1], s.pos[2]);
@@ -199,7 +199,7 @@ export class CameraRig {
       this.camera.quaternion.setFromRotationMatrix(this.m);
       return;
     }
-    const { length } = SHIP_SIZE[target.cls];
+    const length = SHIP_SIZE[target.cls].length * (target.scale ?? 1);
     this.shipQ.set(target.rot[0], target.rot[1], target.rot[2], target.rot[3]);
     this.follow(target, 1.5, dt);
     const t = SPECTATE_SECONDS - this.spectateFor;

@@ -145,6 +145,7 @@ export function createBackdrop(canvas: HTMLCanvasElement) {
           ships.set(s.id, v);
         }
         v.mesh.visible = s.alive;
+        v.mesh.scale.setScalar(s.scale ?? 1);
         v.mesh.position.set(...s.pos);
         v.mesh.quaternion.set(...s.rot);
       }

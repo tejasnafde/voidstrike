@@ -23,9 +23,12 @@ export const MOMENTUM = {
 
 export const newMomentum = (): MomentumState => ({ bar: 0, attacker: null, strength: 0, finale: false });
 
+/** The side whose enemy flagship can be hurt now, if any. In Last Light that is always the side of the waves. */
+export const attackerOf = (state: WorldState): Team | null => (state.wave ? (state.wave.side === 0 ? 1 : 0) : (state.momentum?.attacker ?? null));
+
 /** Is this flagship under attack right now? At any other time nothing harms it. */
 export const underAttack = (state: WorldState, cap: CapitalState): boolean => {
-  const attacker = state.momentum?.attacker ?? null;
+  const attacker = attackerOf(state);
   return cap.alive && attacker !== null && attacker !== cap.team;
 };
 

@@ -98,11 +98,20 @@ when the renderer fails, or 15 seconds after the page opened.
   more ships, then more hull and shield. `phase` is `roundover` for 4 s, then
   `warmup` again with everybody in the hangar. `score` holds the rounds won and
   `round` the round number. A dead pilot watches a teammate (`src/shared/watch.ts`).
-- Later: Horde (co-op against bot waves and a boss ship).
-In the other modes dead pilots respawn from their capital ship's hangar after a
+- **Last Light:** co-op. One to five pilots, all on one side with bots in the
+  free seats, hold their flagship through ten waves of bots. `wave` in the state
+  holds the wave number, the side, the enemies left, the shared lives and the
+  pause before the next wave; `phase` stays `battle`. At most five enemies fly,
+  and a fallen one is replaced while the wave has more. Waves 5 and 10 bring a
+  boss: a ship with `scale`, which counts for the picture and for every hit
+  (`shipRadius`). Only the players' flagship can be hurt. A pilot's return costs
+  a life; bots of the wing return between waves. The clock decides nothing.
+  Numbers: `LAST_LIGHT` in `src/shared/constants.ts`. To check the balance:
+  `BALANCE=1 npx vitest run tests/sim/lastlight.balance.test.ts --silent=false`.
+In Fleet Assault and Dogfight dead pilots respawn from their capital ship's hangar after a
 few seconds. Where a mode decides who respawns, when the battle ends and who won
 is `stepPhase` in `src/sim/index.ts`; the rules of Last Wing are in
-`src/sim/lastwing.ts`.
+`src/sim/lastwing.ts`, those of Last Light in `src/sim/lastlight.ts`.
 
 ## The map and its scale
 The map is a static description in `src/shared/map.ts` (owned by the sim),

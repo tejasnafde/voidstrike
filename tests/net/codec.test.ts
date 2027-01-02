@@ -57,6 +57,7 @@ const full: Required<ShipState> = {
   nextCls: 'bomber',
   lastHitBy: 0,
   lastHitAge: 5,
+  scale: 2.5,
 };
 
 function near(got: unknown, want: unknown, path = ''): void {
@@ -332,5 +333,39 @@ describe('momentum of a Fleet Assault', () => {
     for (const bad of [{ bar: NaN }, { bar: 1.5 }, { strength: Infinity }, { strength: -0.1 }, { attacker: 2 }]) {
       expect(() => play({ ...ok, ...bad })).toThrow(RangeError);
     }
+  });
+});
+
+describe('wave of a Last Light', () => {
+  const play = (wave: unknown, scale?: number): WorldState => {
+    const template = createFakeSim(config(2)).state;
+    const state = { ...createFakeSim(config(2)).state, tick: 5, wave } as WorldState;
+    if (scale !== undefined) Object.assign(state.ships[5]!, { scale, hull: 412.5, hullMax: 600, shield: 0, shieldMax: 300 });
+    return new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+  };
+  const ok = { n: 5, side: 1, left: 9, lives: 3, pause: 2.5 };
+
+  test('reaches a client that sees only this snapshot, its boss too', () => {
+    const got = play(ok, 2.5);
+    expect(got.wave).toEqual(ok);
+    expect(got.ships[5]).toMatchObject({ scale: 2.5, hull: 412.5, hullMax: 600, shieldMax: 300 });
+    expect(got.ships[4]).not.toHaveProperty('scale');
+    expect(play(undefined)).not.toHaveProperty('wave');
+  });
+
+  test('numbers that no host sends are refused', () => {
+    for (const bad of [{ n: 0 }, { n: 11 }, { side: 2 }, { pause: NaN }, { pause: -1 }, { pause: 99 }]) expect(() => play({ ...ok, ...bad })).toThrow(RangeError);
+    for (const scale of [0, 0.5, 9]) expect(() => play(ok, scale)).toThrow(RangeError);
+  });
+
+  test('Smoother.world shows the wave it is given, and a boss seat is a plain ship again after', () => {
+    const state = createFakeSim(config(1)).snapshot();
+    const smoother = new Smoother();
+    const show = (wave: WorldState['wave'], scale?: number): WorldState =>
+      smoother.world({ ...state, wave, ships: state.ships.map((s) => (s.id === 5 && scale ? { ...s, scale } : { ...s })) }, 0.5);
+    expect(show({ n: 5, side: 0, left: 3, lives: 1, pause: 0 }, 2.5).ships[5]!.scale).toBe(2.5);
+    const later = show({ n: 6, side: 0, left: 7, lives: 2, pause: 0 });
+    expect(later.wave).toMatchObject({ n: 6, left: 7 });
+    expect(later.ships[5]!.scale).toBeUndefined();
   });
 });

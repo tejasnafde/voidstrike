@@ -164,6 +164,7 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
 // since then one baseline must hold on every machine. Then again for easier missile locks,
 // and for carriers that are solid where their drawn hull is. And on 2027-01-02 for the momentum rules of
 // Fleet Assault: in Dogfight and Last Wing only the hit points stored for the carriers changed.
+// Last Light was recorded when it was added, on 2027-01-02; the others did not change.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
     state: '2c33710c7ad42003de1f023c736476c82ac2336efac351a90267e155ff21718d',
@@ -177,6 +178,10 @@ const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
     state: '33aca1fab51bfddcbe0c6144d70433c586f0ba5b7c9f669d06d18dd67e83f992',
     events: '6ce62ca3e74117682b529ee6211c246b24cbeed7e5225030deaa3f2dfe64719b',
   },
+  lastlight: {
+    state: '0aa9abf1b7f0b0f66253d9ad22543f87ae7ac75a210a1ef1aac70930dc13270a',
+    events: 'fd123dc32ec1b0953c88baeaa134fe7f27cefd009ec57c00d5f94c3bd661720f',
+  },
 };
 
 async function sha256Hex(text: string): Promise<string> {
@@ -184,7 +189,7 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-test.each<GameMode>(['fleet', 'dogfight', 'lastwing'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
+test.each<GameMode>(['fleet', 'dogfight', 'lastwing', 'lastlight'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
   const sim = createSim({ seed: 42, mode, players: [], durationSec: 600, botSkill: 0.6 });
   const evParts: string[] = [];
   for (let t = 0; t < 3600; t++) {

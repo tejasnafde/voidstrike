@@ -1,11 +1,12 @@
 import { LAST_WING, TEAM_SIZE, TICK_DT } from '../shared/constants';
 import { CAPITALS, CAPITAL_HARDPOINTS } from '../shared/map';
-import { SHIP_STATS } from '../shared/ships';
+import { shipRadius } from '../shared/ships';
 import type { CapitalState, InputCmd, MatchConfig, PlayerSlot, ShipClassId, ShipState, Sim, SimEvent, Team, Vec3, WorldState } from '../shared/types';
 import { type BotBrain, CALL_SIGNS, newBrain, thinkBot } from './bots';
 import { CAPITAL_HULL_HP, aimAssist, breakLocks, damageShip, launch, stepProjectiles, stepTurrets, stepWeapons } from './combat';
 import { clockWinner, newMomentum, stepMomentum } from './momentum';
 import { bounce, collideHardpoints, collideTerrain, stepFlight } from './flight';
+import { defendersOf, launchEnemy, launchWave, mayReturn, newWave, pilotsOf, stepWave, waveSkill } from './lastlight';
 import { endRound, roundWinner } from './lastwing';
 import { clamp, dist, normalize } from './vec';
 import { type Ctx, NEUTRAL } from './world';
@@ -59,6 +60,8 @@ function cleanInto(c: InputCmd, out: InputCmd): InputCmd {
 export function createSim(config: MatchConfig): Sim {
   const mode = config.mode ?? 'fleet';
   const seed = config.seed >>> 0;
+  const skill = clamp(config.botSkill, 0, 1);
+  const pilots = pilotsOf(config.players);
 
   const botName = (id: number): string => {
     const team = id < TEAM_SIZE ? 0 : 1;
@@ -99,6 +102,7 @@ export function createSim(config: MatchConfig): Sim {
     rng: Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0,
     nextProjectileId: 0,
     ...(mode === 'lastwing' && { round: { n: 1, winner: null } }),
+    ...(mode === 'lastlight' && { wave: newWave(defendersOf(config.players), pilots) }),
   };
 
   // A human's seat holds null.
@@ -109,12 +113,12 @@ export function createSim(config: MatchConfig): Sim {
     events: [],
     mode,
     killLimit: config.killLimit ?? 30,
-    skill: clamp(config.botSkill, 0, 1),
+    skill,
     aimError: (id) => brains()[id]?.err ?? NO_ERROR,
   };
 
   for (const team of [0, 1] as const) {
-    const humans = config.players.filter((p) => p.team === team).slice(0, TEAM_SIZE);
+    const humans = config.players.filter((p) => (state.wave ? state.wave.side : p.team) === team).slice(0, TEAM_SIZE);
     for (let seat = 0; seat < TEAM_SIZE; seat++) {
       const id = team * TEAM_SIZE + seat;
       const human = humans[seat];
@@ -155,7 +159,9 @@ export function createSim(config: MatchConfig): Sim {
     state.timeLeft = Math.max(0, state.timeLeft - TICK_DT);
     if (state.phase === 'warmup' && state.timeLeft === 0) {
       setPhase('battle', mode === 'lastwing' ? LAST_WING.roundSec : config.durationSec);
-      return launchAll(LAUNCH_SPEED);
+      launchAll(LAUNCH_SPEED);
+      if (mode === 'lastlight') launchWave(ctx, pilots);
+      return;
     }
     if (state.phase === 'roundover' && state.timeLeft === 0) {
       state.round!.n++;
@@ -169,6 +175,10 @@ export function createSim(config: MatchConfig): Sim {
       if (round === undefined) return;
       const match = endRound(state, round);
       return match === undefined ? setPhase('roundover', LAST_WING.pauseSec) : end(match);
+    }
+    if (mode === 'lastlight') {
+      const won = stepWave(ctx, pilots);
+      return won === undefined ? undefined : end(won);
     }
     const [a, b] = state.score;
     if (mode === 'fleet') {
@@ -192,7 +202,7 @@ export function createSim(config: MatchConfig): Sim {
         const b = state.ships[j]!;
         if (!b.alive) continue;
         const d = dist(a.pos, b.pos);
-        const gap = d - SHIP_STATS[a.cls].radius - SHIP_STATS[b.cls].radius;
+        const gap = d - shipRadius(a) - shipRadius(b);
         if (gap >= 0) continue;
         n[0] = a.pos[0] - b.pos[0];
         n[1] = a.pos[1] - b.pos[1];
@@ -243,6 +253,7 @@ export function createSim(config: MatchConfig): Sim {
       const slot = s.lastInput === cmdA[s.id] ? cmdB[s.id]! : cmdA[s.id]!;
       let cmd: InputCmd | undefined;
       if (s.pilotId === null) {
+        if (state.wave) ctx.skill = waveSkill(state.wave, s.team, skill);
         if (s.alive) cmd = thinkBot(ctx, s, (minds[s.id] ??= newBrain(ctx, s)), slot);
       } else {
         const given = inputs.get(s.id);
@@ -257,9 +268,10 @@ export function createSim(config: MatchConfig): Sim {
       if (!s.alive) {
         s.lastInput = cmd;
         s.respawnIn = Math.max(0, s.respawnIn - TICK_DT);
-        if (respawns && s.respawnIn === 0 && state.phase === 'battle') {
+        if (respawns && s.respawnIn === 0 && state.phase === 'battle' && (!state.wave || mayReturn(state, s))) {
           minds[s.id] = null;
-          launch(ctx, s, LAUNCH_SPEED);
+          if (state.wave && s.team !== state.wave.side) launchEnemy(ctx, s, pilots);
+          else launch(ctx, s, LAUNCH_SPEED);
         }
         continue;
       }

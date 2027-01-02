@@ -24,7 +24,9 @@ const KINDS: readonly { kind: AwardKind; least: number; of(s: ShipStats): number
  * such ship has one already, this one is not given. Equal ships: more kills first.
  */
 export function awardsOf(state: WorldState): Award[] {
-  const { ships, stats } = state;
+  const { stats, wave } = state;
+  // Against waves of bots the awards are for the players' side.
+  const ships = wave ? state.ships.filter((s) => s.team === wave.side) : state.ships;
   const awards: Award[] = [];
   const give = (kind: AwardKind, value: number, best: ShipState[]): void => {
     const free = best.filter((s) => !awards.some((a) => a.shipId === s.id));

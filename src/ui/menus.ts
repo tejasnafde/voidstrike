@@ -1,6 +1,6 @@
 // Every menu screen, and the one focus model they share.
 
-import { LOCAL_PILOT_ID } from '../shared/constants';
+import { LAST_LIGHT, LOCAL_PILOT_ID, TEAM_SIZE } from '../shared/constants';
 import { damageTaken } from '../shared/map';
 import { savedMatch } from '../shared/saved-match';
 import { getSettings, saveSettings } from '../shared/settings';
@@ -11,7 +11,7 @@ import { h, setText } from './dom';
 import { hintKey, keycap, padCap } from './labels';
 import { createLoadingView } from './loading';
 import { SLANT } from './style';
-import { LENGTHS, LIMITS, loadSetup, matchSeconds, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
+import { hasMinutes, LENGTHS, LIMITS, loadSetup, matchSeconds, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
 
 export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pad' | 'loading' | 'pause' | 'end' | 'lost';
 
@@ -338,7 +338,7 @@ export class Menus {
   private solo(): Screen {
     const s = this.setup;
     const [mode, bots, minutes, limit] = this.rules() as [Item, Item, Item, Item];
-    minutes.off = () => s.mode === 'lastwing';
+    minutes.off = () => !hasMinutes(s.mode);
     limit.off = () => s.mode !== 'dogfight';
     const side = choice('Side', SIDES, () => s.team, (team) => this.set({ team }));
     const ship = shipRow(() => s.cls, () => s.team, (cls) => this.set({ cls }));
@@ -554,13 +554,27 @@ export class Menus {
       };
     }
     mode.off = guest;
-    minutes.off = () => guest() || s.mode === 'lastwing';
+    minutes.off = () => guest() || !hasMinutes(s.mode);
     limit.off = () => guest() || s.mode !== 'dogfight';
+    // Last Light: one side for all, the host's.
+    const coop = (): boolean => (this.lobby?.options?.mode ?? s.mode) === 'lastlight';
+    side.off = () => guest() && coop();
+    const sideRefresh = side.refresh;
+    side.refresh = () => {
+      sideRefresh?.();
+      side.el.style.display = side.off!() ? 'none' : '';
+    };
+    const crowd = (): string => {
+      const n = this.lobby?.players.length ?? 0;
+      return coop() && n > TEAM_SIZE ? `Last Light takes ${TEAM_SIZE} pilots. There are ${n} here.` : '';
+    };
+    const modeHelp = mode.help!;
+    mode.help = () => crowd() || modeHelp();
     const remove = this.kickRow();
     const start = action('Launch', () => {
       this.shareRules();
       this.lobby?.start({ durationSec: matchSeconds(s), botSkill: s.botSkill, mode: s.mode, killLimit: s.killLimit });
-    }, () => (this.everyoneReady() ? '' : 'Some pilots are not ready.'), guest);
+    }, () => crowd() || (this.everyoneReady() ? '' : 'Some pilots are not ready.'), guest);
     const ready = action('Ready', () => this.lobby?.setSelf({ ready: !this.me()?.ready }), () => (this.me()?.ready ? 'Waiting for the host.' : ''), () => !guest());
     const word = ready.el.querySelector('span')!;
     const briefing = h('p.say', { style: 'top:29rem;width:48rem;font-size:1.7rem' });
@@ -589,7 +603,7 @@ export class Menus {
         const o = l.options;
         const m = o && MODES.find((x) => x.value === o.mode);
         briefing.style.display = guest() ? '' : 'none';
-        setText(briefing, l.waitingFor ? `Waiting for ${l.waitingFor} to come back to the lobby.` : m ? `${m.label}${o.mode === 'lastwing' ? '' : `, ${Math.round(o.durationSec / 60)} minutes`}. ${m.help}` : 'The host picks the mode and the length.');
+        setText(briefing, l.waitingFor ? `Waiting for ${l.waitingFor} to come back to the lobby.` : crowd() ? crowd() : m ? `${m.label}${!hasMinutes(o.mode) ? '' : `, ${Math.round(o.durationSec / 60)} minutes`}. ${m.help}` : 'The host picks the mode and the length.');
         board.showLobby(l.players, l.selfId);
       },
     });
@@ -907,9 +921,12 @@ export class Menus {
     const hurt = state.capitals.map(damageTaken);
     const byDamage = !!state.momentum && winner !== null && hurt[1 - winner]! > hurt[winner]!;
     const names = ['Helios', 'Umbra'] as const;
+    const { wave } = state;
     this.result = {
       word: winner === null ? 'Draw' : winner === team ? 'Victory' : 'Defeat',
-      why: sunk
+      why: wave
+        ? winner === wave.side ? `Held all ${LAST_LIGHT.waves} waves.` : `Held to wave ${wave.n}. ${sunk ? 'The flagship is destroyed.' : 'No pilots left.'}`
+        : sunk
         ? `The ${names[sunk.team]} flagship is destroyed.`
         : state.round
           ? winner === null ? 'Neither side won more rounds.' : `${names[winner]} won ${state.score[winner]} rounds to ${state.score[winner ? 0 : 1]}.`

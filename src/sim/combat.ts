@@ -1,10 +1,11 @@
-import { TICK_DT } from '../shared/constants';
+import { LAST_LIGHT, TICK_DT } from '../shared/constants';
 import { acos, hypot, sin } from '../shared/dmath';
 import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR, REACTOR } from '../shared/map';
-import { FEEL, LASER, MISSILE, SHIP_STATS } from '../shared/ships';
+import { FEEL, LASER, MISSILE, SHIP_STATS, shipRadius } from '../shared/ships';
 import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
 import { type Assist, NO_ASSIST } from './flight';
-import { momentumKill, underAttack } from './momentum';
+import { waveKill } from './lastlight';
+import { attackerOf, momentumKill, underAttack } from './momentum';
 import { countKill, statsOf } from './stats';
 import { capitalAt, clearSight, segmentHit } from './terrain';
 import { clamp, dist, dot, forward, normalize, rotate, lookAlong, unrotate } from './vec';
@@ -15,7 +16,7 @@ const DT = TICK_DT;
 /** Points on the scoreboard. In Dogfight a kill is 1, so the score is the kill count. */
 export const POINTS = { kill: 10, turret: 5, shieldgen: 40, engine: 40, bridge: 60 } as const;
 /** Last Wing scores rounds, not kills. */
-const KILL_POINTS = { fleet: POINTS.kill, dogfight: 1, lastwing: 0 } as const;
+const KILL_POINTS = { fleet: POINTS.kill, dogfight: 1, lastwing: 0, lastlight: POINTS.kill } as const;
 export const RESPAWN_TIME = 5;
 const SPAWN_PROTECT = 2.5;
 export const CAPITAL_HULL_HP = 4000;
@@ -48,6 +49,7 @@ const teamOf = (ctx: Ctx, id: number): Team | null => shipById(ctx.state, id)?.t
 
 export function damageShip(ctx: Ctx, ship: ShipState, amount: number, byId: number, pos: Vec3): void {
   if (!ship.alive || amount <= 0 || ctx.state.phase !== 'battle' || (ship.spawnProtect ?? 0) > 0) return;
+  if (ship.scale) amount *= LAST_LIGHT.boss.armour;
   const onShield = ship.shield > 0;
   if (byId !== ship.id) {
     ship.lastHitBy = byId;
@@ -69,6 +71,7 @@ export function damageShip(ctx: Ctx, ship: ShipState, amount: number, byId: numb
   ship.boosting = false;
   ship.lockTargetId = -1;
   ship.lockProgress = 0;
+  waveKill(ctx.state, ship);
   ctx.events.push({ type: 'explode', what: 'ship', id: ship.id, pos: [...ship.pos], team: ship.team });
   ctx.events.push({ type: 'kill', killerId: credited, victimId: ship.id });
   const killer = shipById(ctx.state, credited);
@@ -241,7 +244,7 @@ export function stepWeapons(ctx: Ctx, ship: ShipState, cmd: InputCmd): void {
     ship.lockProgress = 0.3;
     muzzle[0] = 0;
     muzzle[1] = -2.5;
-    muzzle[2] = -st.length / 2;
+    muzzle[2] = (-st.length / 2) * (ship.scale ?? 1);
     rotate(ship.rot, muzzle, muzzle);
     for (let i = 0; i < 3; i++) muzzle[i]! += ship.pos[i]!;
     addProjectile(ctx, 'missile', ship.id, ship.team, muzzle, fwd, MISSILE.speed, MISSILE.life, st.missileDamage, st.capitalDamage, ship.lockTargetId);
@@ -255,6 +258,7 @@ function fireLaser(ctx: Ctx, ship: ShipState, assist: number): void {
   muzzle[0] = m[0];
   muzzle[1] = m[1];
   muzzle[2] = m[2];
+  if (ship.scale) for (let i = 0; i < 3; i++) muzzle[i]! *= ship.scale;
   rotate(ship.rot, muzzle, muzzle);
 
   // The guns converge ahead, bent a little toward the lead point of the locked target when the nose is nearly on it.
@@ -289,7 +293,7 @@ function fireLaser(ctx: Ctx, ship: ShipState, assist: number): void {
   for (let i = 0; i < 3; i++) aim[i] = aim[i]! * range - muzzle[i]!;
   normalize(aim);
   for (let i = 0; i < 3; i++) muzzle[i]! += ship.pos[i]!;
-  addProjectile(ctx, 'laser', ship.id, ship.team, muzzle, aim, LASER.speed, LASER.range / LASER.speed, st.laserDamage, st.capitalDamage, -1);
+  addProjectile(ctx, 'laser', ship.id, ship.team, muzzle, aim, LASER.speed, LASER.range / LASER.speed, st.laserDamage * (ship.scale ? LAST_LIGHT.boss.guns : 1), st.capitalDamage, -1);
 }
 
 /** The pull fades out between these stick outputs (0..1 after the curve): about 70% and 90% of the stick's travel. */
@@ -346,7 +350,7 @@ const INTENT = { generator: 0.1, other: 0.15 } as const;
 
 /** The open generator a human points at while the lock is still on something off to the side, or -1. */
 function meantGenerator(ctx: Ctx, ship: ShipState): number {
-  if (ship.pilotId === null || ship.lockProgress >= 1 || ctx.state.momentum?.attacker !== ship.team || GENERATOR_TOPS.has(ship.lockTargetId)) return -1;
+  if (ship.pilotId === null || ship.lockProgress >= 1 || attackerOf(ctx.state) !== ship.team || GENERATOR_TOPS.has(ship.lockTargetId)) return -1;
   if (offNose(ship, targetPos(ctx.state, ship.lockTargetId)!) < INTENT.other) return -1;
   for (const id of GENERATOR_TOPS.keys()) {
     const p = HARDPOINTS.get(id)!.pos;
@@ -574,9 +578,9 @@ export function stepProjectiles(ctx: Ctx): void {
       const x = s.pos[0] - mx;
       const y = s.pos[1] - my;
       const z = s.pos[2] - mz;
-      const near = MAX_RADIUS + pad + half;
+      const near = (s.scale ? shipRadius(s) : MAX_RADIUS) + pad + half;
       if (x * x + y * y + z * z > near * near || !s.alive || s.team === p.team) continue;
-      const e = sphereHit(p.pos, dx, dy, dz, s.pos, SHIP_STATS[s.cls].radius + pad);
+      const e = sphereHit(p.pos, dx, dy, dz, s.pos, shipRadius(s) + pad);
       if (e < t) {
         t = e;
         ship = s;
@@ -687,7 +691,7 @@ function burst(ctx: Ctx, kind: ProjectileKind, id: number, team: Team, pos: Vec3
   ctx.events.push({ type: 'flakburst', pos: [...pos], team });
   for (const s of ctx.state.ships) {
     if (!s.alive || s.team === team) continue;
-    const gap = dist(s.pos, pos) - SHIP_STATS[s.cls].radius;
+    const gap = dist(s.pos, pos) - shipRadius(s);
     if (gap < FLAK.burstRadius) damageShip(ctx, s, damage * (1 - 0.5 * Math.max(0, gap / FLAK.burstRadius)), ownerId, pos);
   }
 }

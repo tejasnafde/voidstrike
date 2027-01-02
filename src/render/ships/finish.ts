@@ -154,8 +154,11 @@ export function finish(team: Team, large: boolean, cls?: ShipClassId) {
     shields: { value: 0 },
     powerLevel: { value: 0 },
     burn: { value: 0 },
+    uShade: { value: 1 },
   };
   const material = new MeshStandardMaterial();
+  // A boss darkens its hull here.
+  material.userData.shade = uniforms.uShade;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader =
@@ -174,9 +177,9 @@ export function finish(team: Team, large: boolean, cls?: ShipClassId) {
       );
     shader.fragmentShader =
       common +
-      'uniform vec3 enamel[16];\n' +
+      'uniform vec3 enamel[16];\nuniform float uShade;\n' +
       skin +
-      shader.fragmentShader.replace('#include <emissivemap_fragment>', surface);
+      shader.fragmentShader.replace('#include <emissivemap_fragment>', `${surface}\ndiffuseColor.rgb *= uShade;`);
   };
   function animate(dt: number, hull: number, throttle: number, boost: number, shield: boolean) {
     uniforms.clockSec.value += dt;

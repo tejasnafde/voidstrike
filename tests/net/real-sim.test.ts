@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { LAST_LIGHT } from '../../src/shared/constants';
 import type { ShipState, Vec3, WorldState } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
 import type { BotBrain } from '../../src/sim/bots';
@@ -220,6 +221,34 @@ test('an attack reaches clients, a player who comes back in the middle of it, an
     expect(p.frame.state.momentum!.strength).toBeLessThan(before);
     expect(p.frame.state.momentum!.strength).toBeGreaterThan(before - 0.5);
   }
+}, 60_000);
+
+test('a boss wave reaches clients, a player who comes back in the middle of it, and the next host', async () => {
+  const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
+  await w.start(2, 1800, true, 'lastlight');
+  const [first, second, guest] = w.players as [Player, Player, Player];
+  // Long enough in the hangar and out of it, and nobody is shot down.
+  const whole = (): void => w.sims.forEach((s) => s.state.ships.forEach((x) => (x.spawnProtect = 1)));
+  await w.run(6, whole);
+  expect(w.players.map((p) => p.frame.state.ships[p.session.localShipId!]!.team)).toEqual([0, 0, 0]);
+  const { state } = w.sims[0]!;
+  Object.assign(state.wave!, { n: 4, left: 0, lives: 7 });
+  await w.run(LAST_LIGHT.pauseSec + 1, whole);
+  const look = (p: Player) => ({ wave: p.frame.state.wave, boss: p.frame.state.ships.filter((s) => s.scale && s.alive).map((s) => [s.id, s.scale, s.hullMax]) });
+  const want = { wave: { n: 5, side: 0, left: state.wave!.left, lives: 8, pause: 0 }, boss: [[5, LAST_LIGHT.boss.scale, LAST_LIGHT.boss.hull]] };
+  expect(look(second)).toEqual(want);
+  expect(look(guest)).toEqual(want);
+
+  w.kill(guest);
+  await w.run(1, whole);
+  const back = await w.rejoin(w.saved.get(guest.id)!);
+  await w.run(5, whole);
+  expect(look(back)).toEqual(want);
+
+  w.kill(first);
+  await w.run(12, whole);
+  expect(second.session.role).toBe('host');
+  for (const p of [second, back]) expect(look(p)).toEqual(want);
 }, 60_000);
 
 test('clients have the stats of the host when the match ends, and snapshots do not carry them', async () => {
