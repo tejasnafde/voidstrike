@@ -79,6 +79,10 @@ export class FakeBattle {
     this.step(0);
   }
 
+  openReactor(capital: number): void {
+    this.state.momentum = { bar: 0, attacker: capital === 0 ? 1 : 0, strength: 0.5, finale: true };
+  }
+
   ship(id: number): ShipState {
     return this.state.ships[id]!;
   }

@@ -60,6 +60,11 @@ const ahead = (me: ShipState, t: ShipState | undefined, near: number, far: numbe
   return -l[2] > near && -l[2] < far && Math.abs(l[0]) < -l[2] * 0.3 && Math.abs(l[1]) < -l[2] * 0.22;
 };
 
+const inFront = (s: WorldState, me: ShipState, far: number): boolean => {
+  const l = toLocal(me.pos, me.rot, s.capitals[1 - me.team]!.pos);
+  return -l[2] > 400 && -l[2] < far && Math.abs(l[0]) < -l[2] * 0.5 && Math.abs(l[1]) < -l[2] * 0.3;
+};
+
 const MOMENTS: Record<string, { text: string; mode?: 'fleet' | 'dogfight'; when: Moment }> = {
   launch: { text: 'Launch countdown', when: (s) => s.phase === 'warmup' && s.timeLeft < 3.3 },
   fight: { text: 'Fight, lock building', when: (s, me) => s.phase === 'battle' && s.timeLeft < 560 && ahead(me, foe(s, me), 180, 700) && me.lockProgress > 0.3 && me.lockProgress < 0.9 && me.heat > 0.25 },
@@ -67,6 +72,10 @@ const MOMENTS: Record<string, { text: string; mode?: 'fleet' | 'dogfight'; when:
   missile: { text: 'Under fire, missile inbound', when: (s, me) => s.timeLeft < 560 && me.hull < me.hullMax * 0.6 && s.projectiles.some((p) => p.kind === 'missile' && p.targetId === me.id) },
   astern: { text: 'Target off the screen', when: (s, me) => { const t = foe(s, me); return s.timeLeft < 570 && !!t && toLocal(me.pos, me.rot, t.pos)[2] > 100; } },
   flagship: { text: 'Attack on the flagship', when: (s, me) => { const c = s.capitals.find((x) => x.team !== me.team)!; const l = toLocal(me.pos, me.rot, c.pos); return s.phase === 'battle' && -l[2] > 500 && -l[2] < 1100 && Math.abs(l[0]) < 250 && Math.abs(l[1]) < 200 && c.hardpoints.some((p) => p.kind === 'shieldgen' && p.hp < p.hpMax * 0.8); } },
+  contest: { text: 'Contest, bar leaning', when: (s, me) => s.phase === 'battle' && me.alive && s.momentum?.attacker === null && Math.abs(s.momentum.bar) > 0.6 },
+  attack: { text: 'Our attack, generators marked', when: (s, me) => s.momentum?.attacker === me.team && me.alive && inFront(s, me, 1500) },
+  defend: { text: 'Their attack', when: (s, me) => s.momentum?.attacker === 1 - me.team && s.momentum.strength < 0.7 && me.alive },
+  finale: { text: 'Reactor open', when: (s, me) => s.momentum?.finale === true && s.momentum.attacker === me.team && me.alive && inFront(s, me, 2500) },
   down: { text: 'Shot down', when: (s, me) => s.phase === 'battle' && !me.alive && me.respawnIn < 3.4 },
   verdict: { text: 'Final seconds', when: (s) => s.phase === 'ended' && s.timeLeft < 11 },
   end: { text: 'End screen', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },

@@ -189,8 +189,8 @@ function shipScore(ctx: Ctx, ship: ShipState, b: BotBrain, e: ShipState, claimed
       }
     } else if (attacker !== null) {
       // Our flagship is open: pull back on whoever is near it, its strikers first.
-      if (dist(e.pos, CAPITALS[ship.team].pos) < 1700) s -= isDefender(ship) ? 2600 : 1400;
-      if (isStriker(e)) s -= 800;
+      if (dist(e.pos, CAPITALS[ship.team].pos) < 1700) s -= isDefender(ship) ? 2600 : 900;
+      if (isStriker(e)) s -= 400;
     }
     // Chasing into the other side's flak costs more than it wins.
     if (dist(e.pos, CAPITALS[enemyOf(ship.team)].pos) < 1000) s += 700;
