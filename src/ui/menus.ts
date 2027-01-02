@@ -764,7 +764,7 @@ export class Menus {
     const help = h('div');
     const el = h(
       'main.screen.settings' as 'main', { style: `--count:${items.length}` },
-      ...slab(h('h1.small', null, 'Settings'), h('div.rows', null, ...items.map((i) => i.el)), help), h('section.keys', null, title, list),
+      ...slab(h('h1.small', null, 'Settings'), h('div.rows', null, ...items.map((i) => i.el)), help), h('section.keys', { style: `--n:${CONTROLS.length}` }, title, list),
     );
     return this.screen(66, el, items, {
       help,

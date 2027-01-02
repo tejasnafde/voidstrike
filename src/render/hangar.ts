@@ -25,7 +25,7 @@ const FOV_MAX = 72;
 const SHADOW_EVERY = 0.25;
 
 /** Umbra's dark hulls need far more of it than white ones in front of the same walls. */
-const RIM = [{ near: 150, far: 0.3 }, { near: 2200, far: 2.5 }] as const;
+const RIM = [{ near: 70, far: 0.3 }, { near: 1300, far: 2.5 }] as const;
 
 const SHAFT_FRAG = /* glsl */ `
 precision highp float;

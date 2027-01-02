@@ -152,7 +152,7 @@ html { font-size: max(6px, min(calc(100vh / 72), calc(100vw / 128))); }
   .stat b { color: var(--ink); font-size: 1.8rem; }
   .stat::before, .stat::after { content: ""; position: absolute; left: 0; right: 0; bottom: .3rem; height: .5rem; background: #3a2e2e; }
   .stat::after { background: var(--lamp); transform-origin: 0 0; transform: scaleX(var(--v)); transition: transform .2s var(--go); }
-  .keys { top: 8rem; width: 50rem; --h: 54rem; }
+  .keys { top: 8rem; width: 50rem; --h: calc(8.4rem + var(--n) * 3.8rem); }
   .keys h2 { font-size: 2.6rem; }
   .keys li { display: flex; align-items: center; justify-content: space-between; height: 3.8rem; margin-left: calc((var(--h) - 6.4rem - var(--i) * 3.8rem) * var(--k) + 2rem); border-top: 1px solid var(--line); color: var(--dim); }
   .keys ol { margin-top: .8rem; }
