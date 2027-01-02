@@ -56,14 +56,14 @@ export class ShipView {
     for (const e of model.engines) {
       const lamp = new THREE.Mesh(CORE, CORE_HALO);
       lamp.position.copy(e);
-      lamp.scale.setScalar(1.7 / REACTOR.radius);
+      lamp.scale.setScalar(0.85 / REACTOR.radius);
       this.lamps.add(lamp);
     }
     this.lamps.visible = false;
     this.root.add(this.lamps);
   }
 
-  /** A boss is larger than its class, nearly black, and burns hot. Any other size but 1 is a boss. */
+  /** A boss is larger than its class, much darker, and burns amber. Any other size but 1 is a boss. */
   setSize(size: number): void {
     // A model whose file came late swaps its parts in place, and the new ones are not dark yet.
     const parts = this.model.root.children[0];
@@ -75,7 +75,7 @@ export class ShipView {
     this.model.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       // Only the hull of a ship has this, and each ship its own.
-      if (m?.userData.shade) m.userData.shade.value = size === 1 ? 1 : 0.3;
+      if (m?.userData.shade) m.userData.shade.value = size === 1 ? 1 : 0.2;
     });
   }
 

@@ -21,12 +21,12 @@ test('a boss is dark, also when its model loads late, and the next ship in its s
   root.add(early);
   const view = new ShipView('bomber', 0, { root, engines: [], muzzles: [], update() {}, dispose() {} } as ShipModel);
   view.setSize(2.5);
-  expect(shade(early)).toBe(0.3);
+  expect(shade(early)).toBe(0.2);
   const late = part();
   root.clear();
   root.add(late);
   view.setSize(2.5);
-  expect(shade(late)).toBe(0.3);
+  expect(shade(late)).toBe(0.2);
   view.setSize(1);
   expect([shade(late), view.root.scale.x]).toEqual([1, 1]);
 });
@@ -38,5 +38,5 @@ test.each([0, 1] as const)('the code-built ship of side %i is dark as a boss too
   const view = new ShipView('bomber', team, { root, engines: [], muzzles: [], update() {}, dispose() {} } as ShipModel);
   expect(shade(hull)).toBe(1);
   view.setSize(2.5);
-  expect(shade(hull)).toBe(0.3);
+  expect(shade(hull)).toBe(0.2);
 });
