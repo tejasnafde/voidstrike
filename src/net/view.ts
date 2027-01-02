@@ -108,6 +108,7 @@ export class Smoother {
         dst.nextCls = undefined;
         dst.lastHitBy = undefined;
         dst.lastHitAge = undefined;
+        dst.scale = undefined;
         Object.assign(dst, s);
         dst.pos = pos;
         dst.rot = rot;
@@ -166,6 +167,7 @@ export class Smoother {
       this.outWorld.capitals = state.capitals;
       this.outWorld.momentum = state.momentum;
       this.outWorld.round = state.round;
+      this.outWorld.wave = state.wave;
       this.outWorld.stats = state.stats;
       this.outWorld.rng = state.rng;
       this.outWorld.nextProjectileId = state.nextProjectileId;

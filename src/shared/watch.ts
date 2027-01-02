@@ -4,7 +4,7 @@ import type { WorldState } from './types';
 const WRECK_SEC = 2.5;
 
 /**
- * Whom a dead pilot watches in a mode without respawns: a living teammate, and
+ * Whom a dead pilot watches who does not launch again soon (Last Wing, or Last Light with no lives left): a living teammate, and
  * the target button goes on to the next one. Null: watch the own ship.
  */
 export class Watcher {
@@ -16,7 +16,8 @@ export class Watcher {
     const pressed = cycle && !this.held;
     this.held = cycle;
     const me = localShipId === null ? undefined : state.ships[localShipId];
-    if (!state.round || !me || me.alive) {
+    const out = state.round || state.wave?.lives === 0;
+    if (!out || !me || me.alive) {
       this.id = -1;
       this.deadFor = 0;
       return null;

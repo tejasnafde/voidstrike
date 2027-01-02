@@ -10,6 +10,35 @@ export const ARENA_RADIUS = 6000;
 /** Last Wing: best of five. maxRounds ends a match of many drawn rounds. */
 export const LAST_WING = { wins: 3, maxRounds: 7, roundSec: 150, pauseSec: 4, relaunchSec: 3 } as const;
 
+/** Last Light: hold the flagship against waves of bots. First numbers; tune them with BALANCE=1 in tests/sim/lastlight.balance.test.ts. */
+export const LAST_LIGHT = {
+  waves: 10,
+  /** Every fifth wave brings a boss. */
+  bossEvery: 5,
+  /** Enemies in wave 1, how many more each wave has, and the share more for each pilot after the first. */
+  first: 5,
+  perWave: 0.9,
+  perPilot: 0.1,
+  /** A boss wave has this share of the usual enemies, and the boss. */
+  escorts: 0.7,
+  /** Seconds between the last kill and the next launch. */
+  pauseSec: 6,
+  /** Lives at the start, more for each pilot, and more after each wave. */
+  lives: 2,
+  livesPerPilot: 2,
+  livesPerWave: 1,
+  maxLives: 20,
+  /** Share of the hull that comes back in a pause, along with one generator. */
+  repairHull: 0.1,
+  /** Skill of the bots that fly with the players, at every setting. */
+  wingSkill: 0.65,
+  /** Added to the skill picked in the menu: in wave 1, and in the last one. */
+  skillFrom: -0.15,
+  skillTo: 0.2,
+  /** armour: share of each hit that counts. guns: damage of its own shots, times this. Hull and shield above 655 do not fit a snapshot. */
+  boss: { scale: 2.5, hull: 600, shield: 300, armour: 0.4, guns: 1.6 },
+} as const;
+
 export const LOCAL_PILOT_ID = 'local';
 
 export const TEAM_NAMES = ['Helios Vanguard', 'Umbra Syndicate'] as const;

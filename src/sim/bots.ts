@@ -1,11 +1,11 @@
 import { TICK_DT } from '../shared/constants';
 import { acos, atan2, cos, exp, sin } from '../shared/dmath';
 import { ASTEROIDS, CAPITALS, HANGAR, MOON, MOON_FRAME, STATION, canyonCrossV, canyonLongU, moonHeight } from '../shared/map';
-import { LASER, SHIP_STATS } from '../shared/ships';
+import { LASER, SHIP_STATS, shipRadius } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
 import { sightTo } from './combat';
 import { turnFactor } from './flight';
-import { underAttack } from './momentum';
+import { attackerOf, underAttack } from './momentum';
 import { capitalPoint, freePath } from './terrain';
 import { clamp, dist, dot, forward, len, normalize, rotate, unrotate } from './vec';
 import { type Ctx, HARDPOINTS, NEUTRAL, REACTOR_POS, enemyOf, hardpointState, isTarget, leadPoint, rand, shipById, targetPos } from './world';
@@ -168,6 +168,9 @@ function setMode(b: BotBrain, mode: Mode, seconds: number): void {
   b.probe = 0;
 }
 
+/** Modes in which a flagship can be lost. */
+const siege = (ctx: Ctx): boolean => ctx.mode === 'fleet' || ctx.mode === 'lastlight';
+
 /** Lower is better. */
 function shipScore(ctx: Ctx, ship: ShipState, b: BotBrain, e: ShipState, claimed: number): number {
   const d = dist(e.pos, ship.pos);
@@ -180,8 +183,8 @@ function shipScore(ctx: Ctx, ship: ShipState, b: BotBrain, e: ShipState, claimed
   if (e.id === b.target) s -= 450;
   if (e.id === ship.lastHitBy && (ship.lastHitAge ?? 9) < 4) s -= 500;
   if ((e.spawnProtect ?? 0) > 0) s += 1500;
-  if (ctx.mode === 'fleet') {
-    const attacker = ctx.state.momentum?.attacker ?? null;
+  if (siege(ctx)) {
+    const attacker = attackerOf(ctx.state);
     if (attacker === ship.team) {
       // Escort: whoever is on our strikers comes first.
       for (const m of ctx.state.ships) {
@@ -220,7 +223,7 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
       pick = e.id;
     }
   }
-  if (ctx.mode === 'fleet' && (isStriker(ship) || !isDefender(ship))) {
+  if (siege(ctx) && (isStriker(ship) || !isDefender(ship))) {
     const appetite = isStriker(ship) ? 2600 : 200;
     for (const [id, h] of HARDPOINTS) {
       if (h.team === ship.team || !isTarget(ctx, ship.team, id)) continue;
@@ -250,7 +253,7 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
 
 /** The capital ship itself, once its shield is down. */
 function hullOpen(ctx: Ctx, ship: ShipState, id: number): boolean {
-  if (ctx.mode !== 'fleet' || id !== CAPITALS[enemyOf(ship.team)].id) return false;
+  if (!siege(ctx) || id !== CAPITALS[enemyOf(ship.team)].id) return false;
   const cap = ctx.state.capitals[enemyOf(ship.team)];
   return !!cap && underAttack(ctx.state, cap) && !cap.shielded;
 }
@@ -464,9 +467,8 @@ const probeDir: Vec3 = [0, 0, 0];
 
 /** Check the way ahead and choose a detour when it is blocked. */
 function probeTerrain(ship: ShipState, b: BotBrain, want: Vec3, reach: number): void {
-  const st = SHIP_STATS[ship.cls];
   const speed = len(ship.vel);
-  const clear = st.radius + 12;
+  const clear = shipRadius(ship) + 12;
   const look = Math.min(clamp(speed * 1.9, 180, 520), reach);
   b.detour = null;
   b.room = 600;
@@ -787,7 +789,8 @@ function dodgeMissile(ctx: Ctx, ship: ShipState, b: BotBrain, cmd: InputCmd): vo
 
 /** Being shot at: jink, roll away, or run for cover when hurt. */
 function react(ctx: Ctx, ship: ShipState, b: BotBrain): void {
-  if (b.calm > 0 || (ship.lastHitAge ?? 9) > 0.6 || b.mode === 'launch' || b.mode === 'run' || b.mode === 'cover') return;
+  // A boss does not turn away.
+  if (ship.scale || b.calm > 0 || (ship.lastHitAge ?? 9) > 0.6 || b.mode === 'launch' || b.mode === 'run' || b.mode === 'cover') return;
   const attacker = pursuer(ctx, ship);
   const health = (ship.hull + ship.shield) / (ship.hullMax + ship.shieldMax);
   const { state, skill } = ctx;
@@ -827,8 +830,9 @@ function keepApart(ctx: Ctx, ship: ShipState): void {
     const my = y + ry * t;
     const mz = z + rz * t;
     const miss = Math.sqrt(mx * mx + my * my + mz * mz);
-    if (miss > 42) continue;
-    const push = (1 - miss / 42) * 1.3;
+    const room = 42 + (ship.scale ? shipRadius(ship) : 0) + (o.scale ? shipRadius(o) : 0);
+    if (miss > room) continue;
+    const push = (1 - miss / room) * 1.3;
     const inv = miss > 1 ? push / miss : 0;
     // A dead-on course has no side to pick: go up over it.
     dir[0] -= mx * inv;

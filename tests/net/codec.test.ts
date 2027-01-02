@@ -57,6 +57,7 @@ const full: Required<ShipState> = {
   nextCls: 'bomber',
   lastHitBy: 0,
   lastHitAge: 5,
+  scale: 2.5,
 };
 
 function near(got: unknown, want: unknown, path = ''): void {

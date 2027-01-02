@@ -1,7 +1,7 @@
 import { TICK_DT } from '../shared/constants';
 import { exp, sin } from '../shared/dmath';
 import { BOUNDARY, CAPITAL_HARDPOINTS } from '../shared/map';
-import { EVADE, FEEL, SHIP_STATS } from '../shared/ships';
+import { EVADE, FEEL, SHIP_STATS, shipRadius } from '../shared/ships';
 import type { CapitalState, InputCmd, ShipState, Vec3 } from '../shared/types';
 import { worldDistance, worldNormal } from './terrain';
 import { clamp, dot, forward, len, normalize, spinLocal, turnToward, unrotate } from './vec';
@@ -148,7 +148,7 @@ function holdBoundary(ship: ShipState): void {
 /** Push a ship out of alive capital hardpoints (shield generators, turrets, engine nozzles, bridge). */
 export function collideHardpoints(capitals: readonly CapitalState[], ship: ShipState): number {
   const p = ship.pos;
-  const shipRadius = SHIP_STATS[ship.cls].radius;
+  const radius = shipRadius(ship);
   let worst = -1;
   for (let ci = 0; ci < capitals.length; ci++) {
     const cap = capitals[ci]!;
@@ -158,7 +158,7 @@ export function collideHardpoints(capitals: readonly CapitalState[], ship: ShipS
       const h = cap.hardpoints[hi]!;
       if (!h.alive) continue;
       const info = HARDPOINTS.get(h.id)!;
-      const need = shipRadius + CAPITAL_HARDPOINTS[info.index]!.radius;
+      const need = radius + CAPITAL_HARDPOINTS[info.index]!.radius;
       const dx = p[0] - info.pos[0];
       const dy = p[1] - info.pos[1];
       const dz = p[2] - info.pos[2];
@@ -188,7 +188,7 @@ export function collideHardpoints(capitals: readonly CapitalState[], ship: ShipS
 /** Push a ship out of solid ground. Returns the speed it hit with, or -1 when it touched nothing. */
 export function collideTerrain(ship: ShipState): number {
   const p = ship.pos;
-  const radius = SHIP_STATS[ship.cls].radius;
+  const radius = shipRadius(ship);
   const d = worldDistance(p[0], p[1], p[2]);
   if (d >= radius) return -1;
   worldNormal(p[0], p[1], p[2], normal);

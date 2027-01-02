@@ -177,6 +177,7 @@ const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
     state: '33aca1fab51bfddcbe0c6144d70433c586f0ba5b7c9f669d06d18dd67e83f992',
     events: '6ce62ca3e74117682b529ee6211c246b24cbeed7e5225030deaa3f2dfe64719b',
   },
+  lastlight: { state: '', events: '' },
 };
 
 async function sha256Hex(text: string): Promise<string> {
@@ -184,7 +185,7 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-test.each<GameMode>(['fleet', 'dogfight', 'lastwing'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
+test.each<GameMode>(['fleet', 'dogfight', 'lastwing', 'lastlight'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
   const sim = createSim({ seed: 42, mode, players: [], durationSec: 600, botSkill: 0.6 });
   const evParts: string[] = [];
   for (let t = 0; t < 3600; t++) {
