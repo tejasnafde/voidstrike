@@ -17,11 +17,14 @@ const EMBLEM = [
 const SHIPS = ['interceptor', 'fighter', 'bomber'];
 const label = (cls) => SHIP_STATS[cls].label;
 const MODES = [
-  { id: 'fleet', name: 'Fleet Assault', fact: () => 'Destroy the flagship' },
-  { id: 'dogfight', name: 'Dogfight', fact: () => `First to ${S.limit} kills` },
+  { id: 'fleet', crop: '86% 51%/149%', name: 'Fleet Assault', fact: () => 'Destroy the flagship' },
+  { id: 'dogfight', crop: '47% 59%/181%', name: 'Dogfight', fact: () => `First to ${S.limit} kills` },
   { id: 'wing', name: 'Last Wing', fact: () => 'No respawns, best of five' },
-  { id: 'light', name: 'Last Light', fact: () => 'Co-op, defend the flagship' },
+  { id: 'light', crop: '68% 42%/142%', name: 'Last Light', fact: () => 'Co-op, defend the flagship' },
 ];
+
+// No picture of this mode yet: one of our ships alone in front of the sunrise of the loading screen.
+const alone = () => `background:url(${art(S.side, 'interceptor')}) 50% 55%/20rem no-repeat,url(${art(S.side, 'dawn')}) 42% 30%/auto 130% no-repeat`;
 
 const S = {
   side: Number(q.get('side') ?? 1), ship: q.get('ship') ?? 'fighter', mode: q.get('mode') ?? 'fleet',
@@ -77,7 +80,7 @@ const screens = {
   solo: {
     back: 'title',
     items: () => [
-      { turn: turn(MODES.map((m) => m.id), 'mode'), html: (sel) => `<ol class="cards ${sel}">${MODES.map((m, i) => `<li class="card ${m.id === S.mode ? 'on' : ''}" data-v="${m.id}" style="--i:${i}"><div class="pic" style="background-image:url(${pic(`mode-${m.id}`)})"></div><div class="lampbar"></div><div class="cap"><b>${m.name}</b>${m.fact()}</div></li>`).join('')}</ol>` },
+      { turn: turn(MODES.map((m) => m.id), 'mode'), html: (sel) => `<ol class="cards ${sel}">${MODES.map((m, i) => `<li class="card ${m.id === S.mode ? 'on' : ''}" data-v="${m.id}" style="--i:${i}"><div class="pic" style="${m.id === 'wing' ? alone() : `background:url(${pic(`mode-${m.id}`)}) ${m.crop}`}"></div><div class="lampbar"></div><div class="cap"><b>${m.name}</b>${m.fact()}</div></li>`).join('')}</ol>` },
       row('Side', [0, 1], 'side', (v) => TEAM[v]),
       row('Ship', SHIPS, 'ship', label),
       row('Bots', SKILL, 'bots'),
@@ -108,7 +111,7 @@ const screens = {
       const own = S.guest ? '' : `<hr>${it.slice(2, -2).join('')}`;
       const line = S.guest ? (S.ready ? 'Waiting for the host' : '') : late ? `${late} pilot${late > 1 ? 's' : ''} not ready` : '';
       return `${slab(`<div class="code"><span>Room code</span><b>KX7-M2Q</b></div><div class="rows">${mine}${own}${rules}</div><div class="foot">${line ? `<p>${line}</p>` : ''}${it.slice(-2).join('')}</div>`)}
-        ${[0, 1].map((side) => deck(side, `<header>${emblem(side)}<h2>${TEAM[side]}</h2><span>${crew()[side].filter(Boolean).length} / 5</span></header><ol class="seats">${crew()[side].map((p, i) => seatCard(p, side, i)).join('')}</ol>`, side)).join('')}${hints(['Enter', 'Select'], ['Esc', 'Leave room'])}`;
+        ${[0, 1].map((side) => deck(side, `<header>${emblem(side)}<h2>${TEAM[side]}</h2><span>${crew()[side].filter(Boolean).length} / 5</span></header><ol class="seats">${crew()[side].map((p, i) => seatCard(p, side, i)).join('')}</ol>`, side)).join('')}${hints(['Enter', 'Select'], ['Esc', 'Leave'])}`;
     },
   },
   end: {
@@ -164,17 +167,19 @@ const live = page === 'transitions' ? ['title', 'solo'] : [page];
 let now = live[0];
 const bg = document.createElement('div');
 bg.className = 'bg';
-root.append(bg);
+const shade = document.createElement('div');
+shade.className = 'shade';
+root.append(bg, shade);
 const els = Object.fromEntries(live.map((id) => {
   const el = document.createElement('main');
-  el.className = `scr ${id === 'lobby' ? 'room' : id}`;
+  el.className = `scr ${id === 'lobby' ? 'room' : id} ${q.has('rejoin') ? 'more' : ''}`;
   root.append(el);
   return [id, el];
 }));
 
 function draw() {
   root.dataset.side = S.side;
-  const backdrop = now === 'end' ? pic(RESULT[S.side].won ? 'end-victory' : 'end-defeat') : now === 'lobby' ? null : pic(`hangar-${SIDE[S.side]}-${S.ship}`);
+  const backdrop = now === 'end' ? pic(RESULT[S.side].won ? 'mode-fleet' : 'mode-dogfight') : now === 'lobby' ? null : pic(`hangar-${SIDE[S.side]}-${S.ship}`);
   bg.style.backgroundImage = backdrop ? `url(${backdrop})` : 'none';
   bg.className = `bg on-${now}`;
   for (const id of live) {
