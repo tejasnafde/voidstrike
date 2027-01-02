@@ -923,7 +923,7 @@ export class Menus {
       const c = this.lastSetup!;
       this.host.quitMatch(true);
       this.startOffline({ ...c, seed: (Math.random() * 0xffffffff) >>> 0 });
-    }, undefined, () => !!this.lobby || !this.lastSetup);
+    }, undefined, () => !!this.ended?.backToLobby || !this.lastSetup);
     const lobby = action('Back to lobby', () => {
       const room = this.ended?.backToLobby?.();
       if (!room) return this.host.quitMatch();

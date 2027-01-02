@@ -10,10 +10,11 @@ import { shipPlanSvg } from './plans';
 export const CLASS_NAMES: Readonly<Record<ShipClassId, string>> = { interceptor: 'Interceptor', fighter: 'Fighter', bomber: 'Bomber' };
 
 const AWARD_NAMES: Readonly<Record<AwardKind, string>> = {
-  generators: 'most generators', flagship: 'most flagship damage', streak: 'best streak', missiles: 'most missile hits', damage: 'most damage', losses: 'fewest losses',
+  generators: 'Most generators', flagship: 'Most flagship damage', streak: 'Best streak', missiles: 'Most missile hits', damage: 'Most damage', losses: 'Fewest losses',
 };
 
 interface Seat {
+  /** In place of the class name: the drawing shows the class. */
   award?: string;
   name: string;
   cls: ShipClassId | null;
@@ -62,11 +63,12 @@ export function createBoard(cls = ''): Board {
         seat.drawn = key;
       }
       setText(seat.name, r?.name ?? '');
-      setText(seat.sub, r?.cls ? CLASS_NAMES[r.cls] + (r.award ? `, ${r.award}` : '') : '');
+      setText(seat.sub, r?.award ?? (r?.cls ? CLASS_NAMES[r.cls] : ''));
       setText(seat.cells[0]!, r?.cells[0] ?? '');
       setText(seat.cells[1]!, r?.cells[1] ?? '');
       seat.el.classList.toggle('self', !!r?.self);
       seat.el.classList.toggle('dim', !!r?.dim);
+      seat.el.classList.toggle('won', !!r?.award);
     });
   }
 

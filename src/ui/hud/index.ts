@@ -610,7 +610,7 @@ export class Hud {
       if (rules.mode === 'dogfight') {
         pen.text(`First to ${rules.killLimit}`, cx, y + 24 * u, 14, INK, 'center', 'text', 0.85);
       } else if (state.round) {
-        pen.text(`Round ${state.round.n}, first to ${LAST_WING.wins}`, cx, y + 26 * u, 14, INK, 'center', 'text', 0.85);
+        pen.text(state.phase === 'roundover' ? `First to ${LAST_WING.wins}` : `Round ${state.round.n}, first to ${LAST_WING.wins}`, cx, y + 26 * u, 14, INK, 'center', 'text', 0.85);
         // One lamp for each ship of a side: filled while it flies.
         for (const team of [0, 1] as const) {
           const alive = aliveOn(state, team);
@@ -1422,8 +1422,10 @@ export class Hud {
     const { u } = pen;
     const winner = state.round?.winner ?? null;
     const word = winner === null ? 'ROUND DRAWN' : !me ? `ROUND TO ${TEAM_NAMES[winner].split(' ')[0]!.toUpperCase()}` : winner === me.team ? 'ROUND WON' : 'ROUND LOST';
-    pen.text(word, x, this.hgt * 0.3, 96, winner === null ? INK : sideOf(winner), 'center', 'hull');
-    pen.text(`Helios ${state.score[0]}, Umbra ${state.score[1]}`, x, this.hgt * 0.3 + 38 * u, 24, INK, 'center');
+    // Above the ring, whose numbers still show.
+    const y = this.hgt * 0.2;
+    pen.text(word, x, y, 96, winner === null ? INK : sideOf(winner), 'center', 'hull');
+    pen.text(`Helios ${state.score[0]}, Umbra ${state.score[1]}`, x, y + 38 * u, 24, INK, 'center');
   }
 
   private drawWarmup(state: WorldState, me: ShipState | undefined, x: number): void {
