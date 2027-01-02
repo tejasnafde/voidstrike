@@ -22,16 +22,15 @@ A bend runs down the tether at 900 m/s and couplings burst off as it passes. You
 - **Last Wing:** the planet is the clock. At 90 s the air reaches the lower half and closes it, 50 m a second upward.
 - **Last Light:** waves climb the tether from below; Highgate is what you hold.
 
-## Long mission: Last Car Down (26 km)
-1. FLYING, 90 s: dive down the outside, or inside the shaft past climbers.
+## Long mission: Last Car Down (27 km)
+1. FLYING, 12 km, 60 s: dive down the outside, or inside the shaft past climbers.
 2. COMBAT: guard the last car with people in it while it is uncoupled.
-3. FLYING, 90 s: 8 km with a whip every 20 s.
+3. FLYING, 12 km, 60 s: on down, with a whip every 20 s.
 4. COMBAT: cut six couplings so the burning end falls in the sea and not on the city.
-5. FLYING, 60 s: pull out and climb away through the wreckage.
 
 ## To build
 - Models: strand piece, collar, climber, Highgate. Shader: planet with its edge of air, burning end. Sound: groan, snap, wind near the end.
 - Collision: capsules and arcs **that move by the clock**. The engine's are all fixed today: this is the real work, with the client's prediction.
-- Budget: one 500 m tether piece, instanced, bent in the vertex shader, three distance levels; below 9 km only three plain rods. The planet is sky.
+- Budget: one 500 m tether piece, instanced, bent in the vertex shader, three distance levels; below 9 km only three plain rods. The planet is sky. Measured in these pictures: 79 draws and 0.57 million triangles.
 
-**Biggest risk:** moving collision that must agree on all machines. The fallback keeps the tether still in normal modes and lets only the shed pieces move. **Build size: large.**
+**Biggest risk:** moving collision that must agree on all machines. The fallback keeps the tether still in normal modes and lets only the shed pieces move. **Build size: large, third of the four.**

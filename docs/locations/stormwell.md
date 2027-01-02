@@ -6,10 +6,10 @@ A refinery hangs from six gas-filled lift cells in the eye of a storm, deep in a
 ![Instruments out in an updraft](stormwell-play.webp)
 ![Plan](stormwell-plan.webp)
 
-**Sizes.** The eye is 14 km across and 7 km of height is in play. Berths 7.2 km apart. In the middle a riser with three decks, six arms of 2.3 km that end in lightning masts, and six lift cells 800 m wide. The cloud wall has no hard edge: turbulence turns you round, as the boundary does today.
+**Sizes.** The eye is 12 km across and 7 km of height is in play. Berths 7.2 km apart. In the middle a riser with three decks, six arms of 2.3 km that end in lightning masts, and six lift cells 800 m wide. The cloud wall has no hard edge: turbulence turns you round, as the boundary does today.
 
 ## Hazard: lightning, with updrafts
-Charge crawls up one mast, blue and crackling, then it is struck. Within 900 m the HUD, radar, locks and missile guidance are out; guns and engines work. Which mast is next follows from the clock. Six updrafts stand still and blow in turn; the cloud floor swells under the next one.
+Charge crawls up one mast, blue and crackling, then it is struck. Within 900 m the HUD, radar, locks and missile guidance are out; guns and engines work. Masts are struck in an order set by the clock that changes sides each time. Six updrafts stand still and blow in opposite pairs; the cloud floor swells under the next one.
 
 | | Strike every | Warning | Instruments out | Updraft |
 |---|---|---|---|---|
@@ -22,16 +22,16 @@ Charge crawls up one mast, blue and crackling, then it is struck. Within 900 m t
 - **Last Wing:** no dull hiding: a flash shows everyone's outline against the wall, and after 90 s the decks' lamps and the radar show all.
 - **Last Light:** waves come up out of the floor. One strike called on a mast by the team, once a wave.
 
-## Long mission: The Intake (22 km)
-1. FLYING, 100 s: along the intake line through a cloud canyon. Inside the pipe (160 m wide) or over it in the lightning.
+## Long mission: The Intake (30 km)
+1. FLYING, 12 km, 60 s: along the intake line through a cloud canyon. Inside the pipe (160 m wide) or over it in the lightning.
 2. COMBAT: take the pump station, mostly without instruments.
-3. FLYING, 80 s: dive to the burning layer, then ride an updraft 6 km up the eye.
+3. FLYING, 15 km, 70 s: dive to the burning layer, then ride an updraft up the eye.
 4. COMBAT: cut the lift cells from below. The Umbra deck drops, and the flagship moored to it.
 
 ## To build
 - Models: riser piece, deck, mast, lift cell. Shader: cloud wall and floor. Sound: wind, thunder by distance, dead-instrument hum.
 - Sim: a wind that pushes ships, and a "blind" timer on each ship. Both are new rules.
 - Collision: tubes, capsules, spheres. Clouds have none.
-- Budget: walls and floor are **solid** surfaces with a cloud shader, about 50 thousand triangles and two draws, not see-through. Soft puffs: at most 40, none on low. The cloud noise must be baked into a texture; the picture computes it for each pixel, which a laptop could not do.
+- Budget: walls and floor are **solid** surfaces with a cloud shader, about 50 thousand triangles and two draws, not see-through. Soft puffs: at most 40, none on low. The cloud noise must be baked into a texture; the picture computes it for each pixel, which a laptop could not do. Measured in these pictures: 79 draws and 0.58 million triangles.
 
-**Biggest risk:** the cloud shader on the laptop, as it covers the whole screen. Test that alone first. **Build size: medium to large.**
+**Biggest risk:** the cloud shader on the laptop, as it covers the whole screen. Test that alone first. **Build size: medium, second of the four.**

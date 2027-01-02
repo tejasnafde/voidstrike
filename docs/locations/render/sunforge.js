@@ -214,7 +214,7 @@ function playFlare(scene, camera, fly, ribbons, air, r) {
   for (const [x, z, span, tall, a] of [[1150, 1250, 330, 820, 0.9], [2350, 60, 420, 980, 1.35], [60, 1750, 480, 1250, 0.35]]) {
     const c = V(x, -350, z);
     const arch = Array.from({ length: 30 }, (_, k) => { const t = (k / 29) * Math.PI; return c.clone().add(V(Math.cos(t) * span * Math.cos(a), Math.sin(t) * tall, Math.cos(t) * span * Math.sin(a))); });
-    for (let s = 0; s < 5; s++) { const k = 0.82 + 0.09 * s; const o = V((r() - 0.5) * 70, 0, (r() - 0.5) * 70); ribbons.add(arch.map((p) => p.clone().sub(c).multiplyScalar(k).add(c).add(o)), 7 + 20 * r(), hdr(1, 0.26, 0.04, 1.5), { core: 1.6, flow: 0.006 }); }
+    for (let s = 0; s < 5; s++) { const k = 0.82 + 0.09 * s; const o = V((r() - 0.5) * 70, 0, (r() - 0.5) * 70); ribbons.add(arch.map((p) => p.clone().sub(c).multiplyScalar(k).add(c).add(o)), 7 + 20 * r(), hdr(1, 0.22, 0.03, 0.8), { core: 1.4, flow: 0.006 }); }
   }
   for (let i = 0; i < 120; i++) {
     const p = at(120 + r() * 900, (r() - 0.5) * 700, -160 + r() * 420);
@@ -264,7 +264,7 @@ function flareLight(kit, scene, camera) {
          }
        }
        float l = max(lit, 0.) / 2300. + edge;
-       outColor = vec4(vec3(1., .17, .022) * l * .95 + vec3(1., .55, .2) * l * l * .8, 0.);
+       outColor = vec4(vec3(1., .17, .022) * l * .50 + vec3(1., .50, .16) * l * l * .20, 0.);
      }`,
     { uDepth: { value: target.depthTexture }, uBack: { value: new THREE.Matrix4() }, uEye: { value: camera.position.clone() }, uSize: { value: new THREE.Vector2(kit.width, kit.height) }, uReversed: { value: 0 }, uShield: { value: MAP.plates.map((p) => V(p.x, p.z, p.r)) } },
     { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor },
