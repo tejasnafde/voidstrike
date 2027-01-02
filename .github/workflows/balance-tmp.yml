@@ -12,12 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         tune:
-          - '{"kill":0.34,"attackSec":80,"gen":900,"hull":5000,"reactorHull":0.5,"defendKill":0.04}'
-          - '{"kill":0.34,"attackSec":80,"gen":700,"hull":4500,"reactorHull":0.5,"defendKill":0.04}'
-          - '{"kill":0.34,"attackSec":90,"gen":900,"hull":5000,"reactorHull":0.5,"defendKill":0.03}'
-          - '{"kill":0.34,"attackSec":90,"gen":700,"hull":4500,"reactorHull":0.5,"defendKill":0.05}'
-          - '{"kill":0.34,"attackSec":75,"gen":800,"hull":5000,"reactorHull":0.5,"defendKill":0.03}'
-          - '{"kill":0.34,"attackSec":100,"gen":1000,"hull":6000,"reactorHull":0.5,"defendKill":0.03}'
+          - '{"kill":0.34,"attackSec":90,"gen":600,"hull":4000,"reactorHull":0.6,"defendKill":0.04,"finaleLeft":0.8}'
+          - '{"kill":0.34,"attackSec":90,"gen":600,"hull":4000,"reactorHull":0.75,"defendKill":0.04,"finaleLeft":0.8}'
+          - '{"kill":0.34,"attackSec":90,"gen":500,"hull":4000,"reactorHull":0.75,"defendKill":0.04,"finaleLeft":0.8}'
+          - '{"kill":0.34,"attackSec":90,"gen":450,"hull":4000,"reactorHull":0.75,"defendKill":0.03,"finaleLeft":1}'
+          - '{"kill":0.34,"attackSec":90,"gen":500,"hull":4000,"reactorHull":0.6,"defendKill":0.03,"finaleLeft":1}'
+          - '{"kill":0.34,"attackSec":90,"gen":600,"hull":4000,"reactorHull":0.75,"defendKill":0.03,"finaleLeft":1}'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
