@@ -70,7 +70,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
   menus.open('title');
   flightMode();
 
-  function inMatch(frame: FrameResult, session: GameSession, dt: number, nav: MenuNav): void {
+  function inMatch(frame: FrameResult, session: GameSession, dt: number, nav: MenuNav, watchId: number | null): void {
     const { state } = frame;
     if (session !== playing) {
       playing = session;
@@ -118,7 +118,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
       heldBoard.showScore(state, session.localShipId);
       boardAge = 0;
     }
-    if (menus.current === null) hud.draw(frame, session, dt, rules);
+    if (menus.current === null) hud.draw(frame, session, dt, rules, watchId);
     else menus.update(nav);
     flightMode();
   }
@@ -134,7 +134,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     get menuOpen() {
       return menus.current !== null;
     },
-    update(frame, session, dt) {
+    update(frame, session, dt, watchId = null) {
       if (frame && session) {
         // While flying in a match at high refresh (120-240 Hz), poll menu/pause/scoreboard input at <= 60 Hz.
         let nav = EMPTY_NAV;
@@ -148,7 +148,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
             menuCheckAcc = 0;
           }
         }
-        return inMatch(frame, session, dt, nav);
+        return inMatch(frame, session, dt, nav, watchId);
       }
       const nav = deps.input.pollMenu();
       if (boardShown) {

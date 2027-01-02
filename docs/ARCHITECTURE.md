@@ -76,8 +76,16 @@ when the renderer fails, or 15 seconds after the page opened.
   at once, otherwise the higher score wins when the clock runs out.
 - **Dogfight:** team deathmatch to a kill limit or the clock. Same map, capital
   ships present as terrain and spawn points but indestructible.
+- **Last Wing:** no respawns in a round, first side to 3 rounds, 7 rounds at
+  most. A round goes to the side with a ship left; after 150 s to the side with
+  more ships, then more hull and shield. `phase` is `roundover` for 4 s, then
+  `warmup` again with everybody in the hangar. `score` holds the rounds won and
+  `round` the round number. A dead pilot watches a teammate (`src/shared/watch.ts`).
 - Later: Horde (co-op against bot waves and a boss ship).
-Dead pilots respawn from their capital ship's hangar after a few seconds.
+In the other modes dead pilots respawn from their capital ship's hangar after a
+few seconds. Where a mode decides who respawns, when the battle ends and who won
+is `stepPhase` in `src/sim/index.ts`; the rules of Last Wing are in
+`src/sim/lastwing.ts`.
 
 ## The map and its scale
 The map is a static description in `src/shared/map.ts` (owned by the sim),

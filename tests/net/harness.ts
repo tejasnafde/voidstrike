@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { SavedMatch } from '../../src/shared/saved-match';
-import type { FrameResult, GameSession, InputCmd, Lobby, MatchConfig, Sim, SimEvent } from '../../src/shared/types';
+import type { FrameResult, GameMode, GameSession, InputCmd, Lobby, MatchConfig, Sim, SimEvent } from '../../src/shared/types';
 import { type LobbyDeps, hostLobby, joinLobby } from '../../src/net/lobby';
 import { type LinkQuality, LoopbackNetwork } from '../../src/net/loopback';
 import { createFakeSim } from './fake-sim';
@@ -109,7 +109,7 @@ export class World {
   }
 
   /** Host plus clients, match started. loaded: every machine has it ready at once. */
-  async start(clients: number, durationSec = 300, loaded = true): Promise<void> {
+  async start(clients: number, durationSec = 300, loaded = true, mode: GameMode = 'fleet'): Promise<void> {
     const host = await this.host();
     const lobbies = [host];
     for (let n = 1; n <= clients; n++) lobbies.push(await this.join(host.code, `Client ${n}`));
@@ -120,7 +120,7 @@ export class World {
         if (loaded) session.markReady?.();
       });
     }
-    host.start({ durationSec, botSkill: 0.5 });
+    host.start({ durationSec, botSkill: 0.5, mode });
     await this.net.advance(500);
     this.players.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
   }

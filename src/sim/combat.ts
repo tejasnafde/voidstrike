@@ -12,6 +12,8 @@ const DT = TICK_DT;
 
 /** Points on the scoreboard. In Dogfight a kill is 1, so the score is the kill count. */
 export const POINTS = { kill: 10, turret: 5, shieldgen: 40, engine: 40, bridge: 60 } as const;
+/** Last Wing scores rounds, not kills. */
+const KILL_POINTS = { fleet: POINTS.kill, dogfight: 1, lastwing: 0 } as const;
 export const RESPAWN_TIME = 5;
 const SPAWN_PROTECT = 2.5;
 export const CAPITAL_HULL_HP = 9000;
@@ -68,7 +70,7 @@ export function damageShip(ctx: Ctx, ship: ShipState, amount: number, byId: numb
   const killer = shipById(ctx.state, credited);
   if (killer && killer.id !== ship.id && killer.team !== ship.team) killer.kills++;
   const side = teamOf(ctx, credited);
-  if (side !== null && side !== ship.team) award(ctx, side, ctx.mode === 'fleet' ? POINTS.kill : 1);
+  if (side !== null && side !== ship.team) award(ctx, side, KILL_POINTS[ctx.mode]);
 }
 
 function damageHardpoint(ctx: Ctx, cap: CapitalState, h: HardpointState, amount: number, byId: number, pos: Vec3): void {

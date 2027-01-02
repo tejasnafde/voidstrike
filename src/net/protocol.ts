@@ -4,7 +4,7 @@ import type { Seat } from './snapshot';
 import { CLASSES, INPUT, Reader, Writer } from './wire';
 
 /** Raise on any change to the wire format or to how ships fly: peers with another number are turned away. */
-export const PROTOCOL = 12;
+export const PROTOCOL = 13;
 
 /** First byte of every packet between peers. */
 export const KIND = { control: 0, snapshot: 1, inputs: 2, events: 3, ping: 4, pong: 5 } as const;
@@ -79,7 +79,7 @@ const shape = (fields: Record<string, Check>): Check => {
 const list = (ok: Check, min: number, max: number): Check => (v) => Array.isArray(v) && v.length >= min && v.length <= max && v.every(ok);
 
 const SHIPS = TEAM_SIZE * 2;
-const mode = oneOf('fleet', 'dogfight');
+const mode = oneOf('fleet', 'dogfight', 'lastwing');
 const slot = { pilotId: text, name: text, team: oneOf(0, 1), cls: oneOf(...CLASSES) };
 const order: Check = (v) => list(text, 1, MAX_PLAYERS)(v) && new Set(v as string[]).size === (v as string[]).length;
 const seats = list(shape({ shipId: (v) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < SHIPS, pilotId: (v) => v === null || text(v), name: text }), 0, SHIPS);

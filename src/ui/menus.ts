@@ -10,7 +10,7 @@ import { h, setText } from './dom';
 import { hintKey, keycap, padCap } from './labels';
 import { createLoadingView } from './loading';
 import { SLANT } from './style';
-import { LENGTHS, LIMITS, loadSetup, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
+import { LENGTHS, LIMITS, loadSetup, matchSeconds, MODES, saveSetup, type Setup, SIDES, SKILLS } from './setup';
 
 export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pad' | 'loading' | 'pause' | 'end' | 'lost';
 
@@ -337,6 +337,7 @@ export class Menus {
   private solo(): Screen {
     const s = this.setup;
     const [mode, bots, minutes, limit] = this.rules() as [Item, Item, Item, Item];
+    minutes.off = () => s.mode === 'lastwing';
     limit.off = () => s.mode !== 'dogfight';
     const side = choice('Side', SIDES, () => s.team, (team) => this.set({ team }));
     const ship = shipRow(() => s.cls, () => s.team, (cls) => this.set({ cls }));
@@ -353,7 +354,7 @@ export class Menus {
       back: () => this.open('title'),
       refresh: () => {
         stats.refresh();
-        limit.el.style.visibility = limit.off!() ? 'hidden' : '';
+        for (const r of [minutes, limit]) r.el.style.visibility = r.off!() ? 'hidden' : '';
       },
     });
   }
@@ -365,7 +366,7 @@ export class Menus {
       mode: s.mode,
       killLimit: s.killLimit,
       players: [{ pilotId: LOCAL_PILOT_ID, name: getSettings().playerName, team: s.team, cls: s.cls }],
-      durationSec: s.minutes * 60,
+      durationSec: matchSeconds(s),
       botSkill: s.botSkill,
     });
   }
@@ -517,7 +518,7 @@ export class Menus {
     const key = `${s.mode}/${s.minutes}/${s.botSkill}/${s.killLimit}`;
     if (!this.lobby?.isHost || key === this.shared) return;
     this.shared = key; // first, because the lobby may answer with a change event at once
-    this.lobby.setOptions?.({ mode: s.mode, durationSec: s.minutes * 60, botSkill: s.botSkill, killLimit: s.killLimit });
+    this.lobby.setOptions?.({ mode: s.mode, durationSec: matchSeconds(s), botSkill: s.botSkill, killLimit: s.killLimit });
   }
 
   private lobbyScreen(): Screen {
@@ -542,7 +543,7 @@ export class Menus {
       this.set({ cls });
     });
     const rules = this.rules();
-    const [mode, , , limit] = rules as [Item, Item, Item, Item];
+    const [mode, , minutes, limit] = rules as [Item, Item, Item, Item];
     for (const r of rules) {
       r.off = guest;
       const { refresh } = r;
@@ -552,11 +553,12 @@ export class Menus {
       };
     }
     mode.off = guest;
+    minutes.off = () => guest() || s.mode === 'lastwing';
     limit.off = () => guest() || s.mode !== 'dogfight';
     const remove = this.kickRow();
     const start = action('Launch', () => {
       this.shareRules();
-      this.lobby?.start({ durationSec: s.minutes * 60, botSkill: s.botSkill, mode: s.mode, killLimit: s.killLimit });
+      this.lobby?.start({ durationSec: matchSeconds(s), botSkill: s.botSkill, mode: s.mode, killLimit: s.killLimit });
     }, () => (this.everyoneReady() ? '' : 'Some pilots are not ready.'), guest);
     const ready = action('Ready', () => this.lobby?.setSelf({ ready: !this.me()?.ready }), () => (this.me()?.ready ? 'Waiting for the host.' : ''), () => !guest());
     const word = ready.el.querySelector('span')!;
@@ -586,7 +588,7 @@ export class Menus {
         const o = l.options;
         const m = o && MODES.find((x) => x.value === o.mode);
         briefing.style.display = guest() ? '' : 'none';
-        setText(briefing, m ? `${m.label}, ${Math.round(o.durationSec / 60)} minutes. ${m.help}` : 'The host picks the mode and the length.');
+        setText(briefing, m ? `${m.label}${o.mode === 'lastwing' ? '' : `, ${Math.round(o.durationSec / 60)} minutes`}. ${m.help}` : 'The host picks the mode and the length.');
         board.showLobby(l.players, l.selfId);
       },
     });
@@ -903,7 +905,9 @@ export class Menus {
       word: winner === null ? 'Draw' : winner === team ? 'Victory' : 'Defeat',
       why: sunk
         ? `The ${names[sunk.team]} flagship is destroyed.`
-        : winner === null ? 'Time ran out on an even score.' : `${names[winner]} finished ahead on kills.`,
+        : state.round
+          ? winner === null ? 'Neither side won more rounds.' : `${names[winner]} won ${state.score[winner]} rounds to ${state.score[winner ? 0 : 1]}.`
+          : winner === null ? 'Time ran out on an even score.' : `${names[winner]} finished ahead on kills.`,
     };
     this.endBoard.showScore(state, session.localShipId);
     this.open('end');

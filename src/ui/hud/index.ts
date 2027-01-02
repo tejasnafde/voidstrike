@@ -3,7 +3,7 @@
 // with your ship on the left, its speed on the right, missiles below and warnings
 // above. Only the match itself (score, flagships, kills) sits at the screen edge.
 
-import { ARENA_RADIUS, TEAM_NAMES } from '../../shared/constants';
+import { ARENA_RADIUS, LAST_WING, TEAM_NAMES, TEAM_SIZE } from '../../shared/constants';
 import { LASER, SHIP_STATS } from '../../shared/ships';
 import type { BindingAction, CapitalState, FrameResult, GameMode, GameSession, HardpointKind, HardpointState, InputSource, ShipState, SimEvent, Team, UIDeps, Vec3, WorldState } from '../../shared/types';
 import { CLASS_NAMES } from '../board';
@@ -96,6 +96,12 @@ function shipById(state: WorldState, id: number | null): ShipState | undefined {
     if (s.id === id) return s;
   }
   return undefined;
+}
+
+function aliveOn(state: WorldState, team: Team): number {
+  let n = 0;
+  for (let i = 0; i < state.ships.length; i++) if (state.ships[i]!.alive && state.ships[i]!.team === team) n++;
+  return n;
 }
 
 export class Hud {
@@ -400,7 +406,7 @@ export class Hud {
 
   // ------------------------------------------------------------------- frame
 
-  draw(frame: FrameResult, session: GameSession, dt: number, rules: MatchRules): void {
+  draw(frame: FrameResult, session: GameSession, dt: number, rules: MatchRules, watchId: number | null = null): void {
     const { state } = frame;
     const { pen } = this;
     const { u } = pen;
@@ -484,13 +490,17 @@ export class Hud {
         pen.text('Leaving the battle. Turning back.', cx, this.sightY + (RING + 58) * u, 17, DANGER, 'center');
       }
     } else if (me && !me.alive && state.phase === 'battle') {
-      this.drawDown(me, cx);
+      const watched = shipById(state, watchId);
+      if (watched) this.drawShips(state, watched, null);
+      if (state.round) this.drawOut(watched, cx);
+      else this.drawDown(me, cx);
     } else if (!me) {
       this.drawShips(state, null, null);
     }
 
     if (state.phase === 'warmup') this.drawWarmup(state, me, cx);
-    if (state.phase === 'ended') this.drawVerdict(state, me, cx);
+    if (state.phase === 'roundover') this.drawRound(state, me, cx);
+    else if (state.phase === 'ended') this.drawVerdict(state, me, cx);
     else if (this.say && me?.alive) {
       const { text, color, age } = this.say;
       pen.text(text, cx, this.sightY - (RING + 34) * u, 19, color, 'center', 'strong', clamp((2.6 - age) * 3, 0, 1));
@@ -533,6 +543,8 @@ export class Hud {
         }
         capSig = (Math.imul(capSig, 131) + h) | 0;
       }
+    } else if (state.round) {
+      capSig = state.round.n * 256 + aliveOn(state, 0) * 16 + aliveOn(state, 1);
     }
     if (
       !this.topValid ||
@@ -563,6 +575,8 @@ export class Hud {
       let label: string;
       if (state.phase === 'warmup') {
         label = 'LAUNCH';
+      } else if (state.phase === 'roundover') {
+        label = `ROUND ${state.round?.n ?? ''}`;
       } else {
         if (clockSec !== this.lastClockSec) {
           this.lastClockSec = clockSec;
@@ -570,7 +584,7 @@ export class Hud {
         }
         label = this.lastClockStr;
       }
-      pen.text(label, cx, y, state.phase === 'warmup' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
+      pen.text(label, cx, y, state.phase === 'warmup' || state.phase === 'roundover' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
 
       if (state.score[0] !== this.lastScore0) {
         this.lastScore0 = state.score[0];
@@ -595,6 +609,17 @@ export class Hud {
       }
       if (rules.mode === 'dogfight') {
         pen.text(`First to ${rules.killLimit}`, cx, y + 24 * u, 14, INK, 'center', 'text', 0.85);
+      } else if (state.round) {
+        pen.text(`Round ${state.round.n}, first to ${LAST_WING.wins}`, cx, y + 26 * u, 14, INK, 'center', 'text', 0.85);
+        // One lamp for each ship of a side: filled while it flies.
+        for (const team of [0, 1] as const) {
+          const alive = aliveOn(state, team);
+          for (let i = 0; i < TEAM_SIZE; i++) {
+            pen.octagon(cx + (team ? 1 : -1) * (130 + i * 20) * u, y - 10 * u, 6.5 * u);
+            if (i < alive) pen.fill(sideOf(team));
+            else pen.line(sideOf(team), 1.4, 0.45);
+          }
+        }
       } else {
         for (let i = 0; i < state.capitals.length; i++) {
           const c = state.capitals[i]!;
@@ -1376,6 +1401,29 @@ export class Hud {
     pen.text(this.downBy || 'Ship lost', x, y, 24, INK, 'center');
     pen.text(String(Math.max(1, Math.ceil(me.respawnIn))), x, y + 104 * u, 112, INK, 'center', 'hull');
     pen.text(`Next ${CLASS_NAMES[me.nextCls ?? me.cls].toLowerCase()} launches from your flagship`, x, y + 142 * u, 17, INK, 'center', 'text', 0.9);
+  }
+
+  /** Out until the next round. watched: the teammate on screen. */
+  private drawOut(watched: ShipState | undefined, x: number): void {
+    const { pen } = this;
+    const { u } = pen;
+    const y = this.hgt - 92 * u;
+    if (!watched) {
+      pen.text(this.downBy || 'Ship lost', x, this.hgt * 0.4, 24, INK, 'center');
+      pen.text('You fly again next round', x, this.hgt * 0.4 + 30 * u, 17, INK, 'center', 'text', 0.9);
+      return;
+    }
+    pen.text(`Watching ${watched.name}`, x, y, 24, sideOf(watched.team), 'center');
+    pen.text(`${labelFor(this.input, 'cycleTarget')} for the next pilot. You fly again next round.`, x, y + 28 * u, 17, INK, 'center', 'text', 0.9);
+  }
+
+  private drawRound(state: WorldState, me: ShipState | undefined, x: number): void {
+    const { pen } = this;
+    const { u } = pen;
+    const winner = state.round?.winner ?? null;
+    const word = winner === null ? 'ROUND DRAWN' : !me ? `ROUND TO ${TEAM_NAMES[winner].split(' ')[0]!.toUpperCase()}` : winner === me.team ? 'ROUND WON' : 'ROUND LOST';
+    pen.text(word, x, this.hgt * 0.3, 96, winner === null ? INK : sideOf(winner), 'center', 'hull');
+    pen.text(`Helios ${state.score[0]}, Umbra ${state.score[1]}`, x, this.hgt * 0.3 + 38 * u, 24, INK, 'center');
   }
 
   private drawWarmup(state: WorldState, me: ShipState | undefined, x: number): void {

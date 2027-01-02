@@ -1,5 +1,6 @@
 import { createInput, rumbleFor } from './input';
 import { getSettings, onSettingsChange } from './shared/settings';
+import { Watcher } from './shared/watch';
 import type { FrameResult, GameAudio, GameRenderer, GameSession, MatchConfig, NetApi, SimEvent, Vec3 } from './shared/types';
 import { createFramePacer, createUI, inspectShaderErrors } from './ui';
 
@@ -535,6 +536,9 @@ let session: GameSession | null = null;
 // The last frame of the running match, redrawn while an offline match is paused.
 let held: FrameResult | null = null;
 let missileHeld = false;
+/** Whom a dead pilot is shown in a mode without respawns. */
+let watcher = new Watcher();
+let watchId: number | null = null;
 /** A driver that never says its shaders are done must not keep a player out for ever. */
 const WARM_GIVE_UP_MS = 60_000;
 let sessionAt = 0;
@@ -551,6 +555,8 @@ const ui = createUI(uiRoot, {
     session?.dispose();
     session = next;
     held = null;
+    watcher = new Watcher();
+    watchId = null;
     sessionAt = performance.now();
     matchDrawn = false;
     desktopLog?.onSessionStart();
@@ -673,9 +679,9 @@ function frame(now: number): void {
     if (ui.paused && held) {
       // Paused offline: the world stands still, and its events do not play twice.
       pausedFrame.state = held.state;
-      if (!hidden) renderer?.renderMatch(pausedFrame, session.localShipId, 0);
-      audio.update(pausedFrame, session.localShipId, dt);
-      if (!hidden) ui.update(pausedFrame, session, dt);
+      if (!hidden) renderer?.renderMatch(pausedFrame, watchId ?? session.localShipId, 0);
+      audio.update(pausedFrame, watchId ?? session.localShipId, dt);
+      if (!hidden) ui.update(pausedFrame, session, dt, watchId);
     } else {
       const cmd = input.poll(dt);
       const before = held?.state.ships[session.localShipId ?? -1]?.missiles;
@@ -697,11 +703,12 @@ function frame(now: number): void {
           }
         }
         missileHeld = cmd.fireSecondary;
-        if (!hidden) renderer?.renderMatch(result, session.localShipId, dt);
-        audio.update(result, session.localShipId, dt);
+        watchId = watcher.update(result.state, session.localShipId, cmd.cycleTarget, dt);
+        if (!hidden) renderer?.renderMatch(result, watchId ?? session.localShipId, dt);
+        audio.update(result, watchId ?? session.localShipId, dt);
         const shake = rumbleFor(result, session.localShipId);
         if (shake) input.rumble(shake.weak, shake.strong, shake.ms);
-        if (!hidden) ui.update(result, session, dt);
+        if (!hidden) ui.update(result, session, dt, watchId);
       }
     }
   } else if (!hidden) {

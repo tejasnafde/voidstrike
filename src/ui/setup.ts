@@ -1,5 +1,6 @@
 // What the player picked last time: match rules, side and ship.
 
+import { LAST_WING } from '../shared/constants';
 import type { GameMode, ShipClassId, Team } from '../shared/types';
 import type { Option } from './controls';
 
@@ -33,9 +34,14 @@ export function saveSetup(s: Setup): void {
   }
 }
 
+/** How long the match may take, in seconds. Last Wing has its own clock: every round it can have, with the pauses. */
+export const matchSeconds = (s: Setup): number =>
+  s.mode === 'lastwing' ? LAST_WING.maxRounds * (LAST_WING.roundSec + LAST_WING.pauseSec + LAST_WING.relaunchSec) : s.minutes * 60;
+
 export const MODES: readonly Option<GameMode>[] = [
   { value: 'fleet', label: 'Fleet Assault', help: 'Destroy the enemy flagship. Its hull is sealed until all three shield generators are down.' },
   { value: 'dogfight', label: 'Dogfight', help: 'Flagships cannot be harmed. First side to the kill limit wins.' },
+  { value: 'lastwing', label: 'Last Wing', help: `No respawns in a round. The side with the last ship flying takes it, and ${LAST_WING.wins} rounds win the match.` },
 ];
 export const SIDES: readonly Option<Team>[] = [
   { value: 0, label: 'Helios Vanguard' },

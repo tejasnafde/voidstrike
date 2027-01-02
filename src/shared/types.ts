@@ -14,7 +14,16 @@ export type Quat = [x: number, y: number, z: number, w: number];
 
 export type Team = 0 | 1;
 export type ShipClassId = 'interceptor' | 'fighter' | 'bomber';
-export type Phase = 'warmup' | 'battle' | 'ended';
+/** 'roundover': Last Wing only, the seconds between a decided round and the next launch. Nothing can be hurt. */
+export type Phase = 'warmup' | 'battle' | 'ended' | 'roundover';
+
+/** Last Wing only. state.score holds the rounds won. */
+export interface RoundState {
+  /** Number of the round being fought, from 1. */
+  n: number;
+  /** Who won the last decided round; null for a draw, or before the first is over. */
+  winner: Team | null;
+}
 
 /** One frame of pilot intent. Produced by input (humans) or bots, eaten by the sim. */
 export interface InputCmd {
@@ -166,6 +175,8 @@ export interface WorldState {
   ships: ShipState[];
   projectiles: ProjectileState[];
   capitals: CapitalState[];
+  /** Set in Last Wing. */
+  round?: RoundState;
   /** Host only: random stream, id counter and bot brains. A snapshot without them still resumes; bots just think afresh. */
   rng?: number;
   nextProjectileId?: number;
@@ -198,7 +209,7 @@ export interface PlayerSlot {
   cls: ShipClassId;
 }
 
-export type GameMode = 'fleet' | 'dogfight';
+export type GameMode = 'fleet' | 'dogfight' | 'lastwing';
 
 export interface MatchConfig {
   seed: number;
@@ -208,6 +219,7 @@ export interface MatchConfig {
   killLimit?: number;
   /** Humans. Every other seat up to TEAM_SIZE per team is a bot. */
   players: PlayerSlot[];
+  /** Length of the battle. Last Wing has its own round clock and ignores it. */
   durationSec: number;
   /** 0 easy .. 1 ace. */
   botSkill: number;
@@ -432,7 +444,7 @@ export interface GameUI {
   readonly paused?: boolean;
   /** True while any menu or lobby screen covers the viewport (main.ts caps menus to 60 fps). */
   readonly menuOpen?: boolean;
-  /** frame is null while in menus. Call once per rendered frame. */
-  update(frame: FrameResult | null, session: GameSession | null, dtSec: number): void;
+  /** frame is null while in menus. Call once per rendered frame. watchId: the teammate a dead pilot is shown. */
+  update(frame: FrameResult | null, session: GameSession | null, dtSec: number, watchId?: number | null): void;
   dispose(): void;
 }
