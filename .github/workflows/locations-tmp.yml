@@ -1,0 +1,74 @@
+name: Location pictures (temporary)
+
+# Renders docs/locations/render in Blender. Runs for a push whose last message holds [locations].
+on:
+  push:
+    branches: ['hub/locations-a-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: locations-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  list:
+    if: contains(github.event.head_commit.message, '[locations]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.read.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: read
+        run: echo "jobs=$(jq -c . docs/locations/render/jobs.json)" >> "$GITHUB_OUTPUT"
+
+  render:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list.outputs.jobs) }}
+    env:
+      BLENDER: blender-4.5.18-linux-x64
+      LOC: ${{ matrix.loc }}
+      SHOT: ${{ matrix.shot }}
+      SCALE: ${{ matrix.scale }}
+      SAMPLES: ${{ matrix.samples }}
+      VS_MODELS: ${{ github.workspace }}/models-plain
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node docs/locations/render/unpack.mjs "$VS_MODELS"
+      - name: Install Blender
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://download.blender.org/release/Blender4.5/$BLENDER.tar.xz"
+          curl -fsSL https://download.blender.org/release/Blender4.5/blender-4.5.18.sha256 | grep "$BLENDER.tar.xz" | sha256sum -c -
+          tar xf "$BLENDER.tar.xz"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1 > /dev/null
+          pip install -q numpy pillow
+      - name: Render
+        run: |
+          "$RUNNER_TEMP/$BLENDER/blender" -b --factory-startup -noaudio --python-exit-code 3 -P docs/locations/render/run.py -- "$LOC" "$SHOT" "$SCALE" "$SAMPLES" out | grep -v '^Fra:' | tail -60
+          exit "${PIPESTATUS[0]}"
+      - name: Grade
+        run: cd docs/locations/render && python3 grade.py ../../../out ../../../out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: loc-${{ matrix.loc }}-${{ matrix.shot }}
+          path: out/*
+          retention-days: 5
