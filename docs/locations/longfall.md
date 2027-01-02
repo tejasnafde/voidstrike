@@ -22,7 +22,7 @@ A bend runs down the tether at 900 m/s and couplings burst off as it passes. You
 - **Last Wing:** the planet is the clock. At 90 s the air reaches the lower half and closes it, 50 m a second upward.
 - **Last Light:** waves climb the tether from below; Highgate is what you hold.
 
-## Long mission: Last Car Down (27 km)
+## Long mission: Last Car Down (26 km)
 1. FLYING, 12 km, 60 s: dive down the outside, or inside the shaft past climbers.
 2. COMBAT: guard the last car with people in it while it is uncoupled.
 3. FLYING, 12 km, 60 s: on down, with a whip every 20 s.

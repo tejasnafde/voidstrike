@@ -88,7 +88,7 @@ const PLACES = {
       p.view(p.x + 20, p.y + 225, 0.0178);
       p.put('rect', { x: p.x, y: p.y + 365, width: p.w, height: 36, fill: '#8a2a0c' }); p.text(p.x + p.w / 2, p.y + 389, 'the star, 4 km below', 16, '#ffd9b0', 'middle');
       for (let i = 0; i < 18; i++) p.box(1000 + i * 1230, 900 + 500 * Math.sin(i * 0.9), 760 - (i % 3) * 160, 110, 0, { fill: C.cover, stroke: C.hazard, 'stroke-width': 1.4 });
-      p.box(27300, 900, 7000, 130, 0, { fill: C.cover, stroke: C.hazard, 'stroke-width': 1.4 }); p.label(27300, -3900, 'battle zone', { fill: C.text });
+      p.box(27300, 900, 7000, 130, 0, { fill: C.cover, stroke: C.hazard, 'stroke-width': 1.4 }); p.label(27300, 3300, 'battle zone', { fill: C.text });
       p.box(27300, -900, 700, 1500, 0, { fill: C.hazard });
       p.long([[300, 300], [4200, 500], [8400, 0], [12400, 300], [14000, 100], [17500, 2600], [22500, 2700], [25600, 300], [27000, -500]], [
         { to: 3, kind: 'FLYING', label: 'shade to shade', dx: -60, dy: -70 }, { to: 4, kind: 'COMBAT', label: 'Ladle Yard guns', dx: -40, dy: -84 },
@@ -124,9 +124,9 @@ const PLACES = {
       p.line([[22900, -3200], [22900, 6000]], { stroke: C.edge, 'stroke-width': 11 }); p.box(22900, 0, 1600, 260, 0, { fill: C.edge });
       p.put('rect', { x: p.x, y: p.y + 345, width: p.w, height: 36, fill: '#6b1d0d' }); p.text(p.x + 200, p.y + 369, 'hot layer', 16, '#ffd9b0', 'middle');
       p.label(20400, -3000, 'the eye', { fill: C.text });
-      p.long([[700, -1500], [5200, -2200], [10800, -500], [12400, -500], [13600, -500], [19200, 900], [21300, 3900], [24300, 3300], [24900, 300], [24300, -1300]], [
-        { to: 3, kind: 'FLYING', label: 'in the pipe or over it', dx: -130, dy: -58 }, { to: 4, kind: 'COMBAT', label: 'pump station, blind', dx: -120, dy: 48 },
-        { to: 8, kind: 'FLYING', label: 'dive, then\nride the updraft', dx: -122, dy: -18, anchor: 'middle' }, { to: 9, kind: 'COMBAT', label: 'cut the lift cells', dx: -44, dy: -98 }]);
+      p.long([[1200, -1580], [5200, -2200], [10800, -500], [12400, -500], [13600, -500], [19200, 900], [21300, 3900], [24300, 3300], [24900, 300], [24300, -1300]], [
+        { to: 3, kind: 'FLYING', label: 'in the pipe or over it', dx: -130, dy: -58 }, { to: 4, kind: 'COMBAT', label: 'pump\nstation, blind', dx: -104, dy: 44 },
+        { to: 8, kind: 'FLYING', label: 'dive, then\nride the updraft', dx: -84, dy: -2, anchor: 'middle' }, { to: 9, kind: 'COMBAT', label: 'cut the lift cells', dx: -44, dy: -98 }]);
       p.scale(5000, '5 km');
     },
   },
@@ -158,7 +158,7 @@ const PLACES = {
       p.put('rect', { x: p.x + p.w - 44, y: p.y + 48, width: 44, height: 330, fill: '#7a260e' }); const q = p.put('text', { x: 0, y: 0, 'font-size': 16, fill: '#ffd9b0', 'text-anchor': 'middle', 'font-family': FONT, transform: `translate(${p.x + p.w - 17} ${p.y + 210}) rotate(90)` }, 'air: the tether burns'); void q;
       p.long([[2700, 1200], [6500, 1500], [10500, 1100], [14800, 1400], [16000, 1200], [20000, 1500], [24000, 1100], [28000, 1300], [28900, 1100]], [
         { to: 3, kind: 'FLYING', label: 'down the outside, or inside the shaft', dx: -110, dy: 36 }, { to: 4, kind: 'COMBAT', label: 'guard the last car', dx: -60, dy: -84 },
-        { to: 7, kind: 'FLYING', label: 'whip after whip', dx: -70, dy: 36 }, { to: 8, kind: 'COMBAT', label: 'cut six couplings', dx: -96, dy: -84 }]);
+        { to: 7, kind: 'FLYING', label: 'whip after whip', dx: -70, dy: 36 }, { to: 8, kind: 'COMBAT', label: 'cut six\ncouplings', dx: -72, dy: -84 }]);
       p.scale(5000, '5 km');
     },
   },
@@ -195,7 +195,7 @@ const PLACES = {
       for (const a of [3800, 6200, 8600, 11000]) p.line([[a - 300, -200], [a + 300, -200]], { stroke: '#8ff5d4', 'stroke-width': 7 });
       p.line([[13200 - 800, -200], [13200 + 800, -200]], { stroke: '#8ff5d4', 'stroke-width': 9 });
       p.long([[2600, -1500], [3800, -200], [5000, 1300], [6200, -200], [7400, -1700], [8600, -200], [9800, 1300], [11000, -200], [12200, -1200], [13200, -1000], [13200, -200], [13200, 1100], [16800, 1700], [21000, 700], [24800, 1600]], [
-        { to: 7, kind: 'FLYING', label: 'a wall here is open there', dx: -148, dy: -102 }, { to: 9, kind: 'COMBAT', label: 'clear Cinder', dx: 16, dy: -36 },
+        { to: 7, kind: 'FLYING', label: 'a wall here is open there', dx: -112, dy: -78 }, { to: 9, kind: 'COMBAT', label: 'clear Cinder', dx: 16, dy: -36 },
         { to: 11, kind: 'COMBAT', label: 'clear Verdigris', dx: -76, dy: 62 }, { to: 14, kind: 'FLYING', label: 'out through the yard', dx: -40, dy: -38 }]);
       p.scale(5000, '5 km');
     },

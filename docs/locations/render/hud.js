@@ -18,7 +18,7 @@ export function hud({ marks = [], warn = '', dead = false, shield = 65, hull = 1
   for (const s of [-1, 1]) for (const [d, sw] of [[170, 4], [180, 1.6]]) {
     put('path', { d: `M${800 + s * (d - 50)} 285 L${800 + s * d} 340 V500 L${800 + s * (d - 50)} 555`, fill: 'none', stroke: ink, 'stroke-width': sw, 'stroke-dasharray': jag });
   }
-  const text = (x, y, t, size, fill, anchor = 'start') => put('text', { x, y, 'font-size': size, fill, 'text-anchor': anchor, 'font-weight': 600 }, t);
+  const text = (x, y, t, size, fill, anchor = 'start') => put('text', { x, y, 'font-size': size, fill, 'text-anchor': anchor, 'font-weight': 600, stroke: '#0a0706', 'stroke-width': 4, 'stroke-opacity': 0.55, 'paint-order': 'stroke' }, t);
   text(628, 282, dead ? 'Shield --' : `Shield ${shield}`, 20, ink, 'end');
   text(972, 282, dead ? '--- m/s' : `${speed} m/s`, 20, ink);
   text(628, 572, dead ? 'Hull --' : `Hull ${hull}`, 20, ink, 'end');
