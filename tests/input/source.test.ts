@@ -74,16 +74,18 @@ describe('controller', () => {
     expect(r.poll().pitch).toBe(1);
   });
 
-  test('evade and cycle target fire once per press, however long it is held', () => {
+  test('evade, cycle target and flares fire once per press, however long it is held', () => {
     const p = fakePad();
     r.pads.push(p);
     p.set(4, true);
     p.set(2, true);
+    p.set(3, true);
     const out = Array.from({ length: 30 }, () => r.poll());
     const starts = (f: (c: (typeof out)[0]) => boolean): number => out.filter((c, i) => f(c) && !(i && f(out[i - 1]!))).length;
     expect(starts((c) => c.evade === -1)).toBe(1);
     expect(starts((c) => c.cycleTarget)).toBe(1);
-    expect(out.at(-1)).toMatchObject({ evade: 0, cycleTarget: false });
+    expect(starts((c) => !!c.flare)).toBe(1);
+    expect(out.at(-1)).toMatchObject({ evade: 0, cycleTarget: false, flare: false });
   });
 
   test('settings apply live', () => {
@@ -408,6 +410,9 @@ test('rumble follows what happens to the local ship', () => {
   const boom: SimEvent = { type: 'explode', what: 'ship', id: 3, pos: [0, 0, 0], team: 0 };
   expect(rumbleFor(frame(hit(3, true), boom), 3)).toMatchObject({ weak: 1, strong: 1 });
   expect(rumbleFor(frame(boom), null)).toBe(null);
+  const flare = (shipId: number): SimEvent => ({ type: 'flare', shipId, pos: [0, 0, 0] });
+  expect(rumbleFor(frame(flare(3)), 3)!.strong).toBeLessThan(0.3);
+  expect(rumbleFor(frame(flare(4)), 3)).toBe(null);
 });
 
 test('gamepad polling stays at <= 60 Hz when idle and at most once per frame when connected', () => {

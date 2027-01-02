@@ -26,6 +26,7 @@ const ACTIONS: [FlightAction, string, (c: InputCmd) => boolean][] = [
   ['evadeLeft', 'Evade left', (c) => c.evade === -1],
   ['evadeRight', 'Evade right', (c) => c.evade === 1],
   ['cycleTarget', 'Next target', (c) => c.cycleTarget],
+  ['flare', 'Flares', (c) => !!c.flare],
 ];
 const AXES: [string, FlightAction, (c: InputCmd) => number][] = [
   ['Pitch', 'steer', (c) => c.pitch],
@@ -36,6 +37,7 @@ const AXES: [string, FlightAction, (c: InputCmd) => number][] = [
 const RUMBLES: [string, number, number, number][] = [
   ['Laser shot', 0.2, 0.03, 45],
   ['Missile launch', 0.5, 0.55, 190],
+  ['Flares', 0.4, 0.12, 110],
   ['Shield hit', 0.4, 0.1, 110],
   ['Hull hit', 0.55, 0.65, 160],
   ['Destroyed', 1, 1, 650],
@@ -230,7 +232,7 @@ let timeAlive = 0;
 let lit = 0;
 let acc = 0;
 /** Presses between two sim ticks. */
-let taps = { evade: 0 as InputCmd['evade'], cycleTarget: false };
+let taps = { evade: 0 as InputCmd['evade'], cycleTarget: false, flare: false };
 
 /** A dogfight of ten people of whom only the pilot and the drone take part. */
 function newRange(): void {
@@ -297,13 +299,14 @@ function leadOf(me: ShipState, d: ShipState): V {
 function stepRange(cmd: InputCmd, dt: number): void {
   if (cmd.evade) taps.evade = cmd.evade;
   if (cmd.cycleTarget) taps.cycleTarget = true;
+  if (cmd.flare) taps.flare = true;
   acc = Math.min(0.1, acc + dt);
   while (acc >= TICK_DT) {
     acc -= TICK_DT;
     const t = sim.state.tick / TICK_RATE;
     const weave: InputCmd = { ...NEUTRAL_INPUT, pitch: 0.16 * Math.sin(t * 0.9), yaw: 0.2 * Math.sin(t * 0.6 + 1), throttle: 0.5 };
-    const mine = { ...cmd, evade: taps.evade || cmd.evade, cycleTarget: taps.cycleTarget || cmd.cycleTarget };
-    taps = { evade: 0, cycleTarget: false };
+    const mine = { ...cmd, evade: taps.evade || cmd.evade, cycleTarget: taps.cycleTarget || cmd.cycleTarget, flare: taps.flare || cmd.flare };
+    taps = { evade: 0, cycleTarget: false, flare: false };
     for (const e of sim.step(new Map([[PILOT, mine], [DRONE, weave]]))) {
       if (e.type === 'fire' && e.ownerId === PILOT && e.kind === 'laser') {
         shots++;

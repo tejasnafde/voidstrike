@@ -6,13 +6,13 @@ import { defaultMap, padFamily, type PadFamily, type PadLike, type PadMap, type 
 
 export type FlightAction =
   | 'steer' | 'throttle' | 'roll' | 'firePrimary' | 'fireSecondary' | 'boost' | 'brake'
-  | 'evadeLeft' | 'evadeRight' | 'cycleTarget' | 'scoreboard' | 'pause' | 'menuAccept' | 'menuBack';
+  | 'evadeLeft' | 'evadeRight' | 'flare' | 'cycleTarget' | 'scoreboard' | 'pause' | 'menuAccept' | 'menuBack';
 
 export type BindingLabels = Readonly<Record<FlightAction, string>>;
 
 const KEYBOARD: BindingLabels = {
   steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click / F', fireSecondary: 'Right click / G',
-  boost: 'Shift', brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', cycleTarget: 'T', scoreboard: 'Tab', pause: 'Esc',
+  boost: 'Shift', brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', flare: 'X', cycleTarget: 'T', scoreboard: 'Tab', pause: 'Esc',
   menuAccept: 'Enter', menuBack: 'Esc',
 };
 

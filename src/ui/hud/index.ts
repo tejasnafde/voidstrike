@@ -5,7 +5,7 @@
 
 import { ARENA_RADIUS, isBossWave, LAST_LIGHT, LAST_WING, TEAM_NAMES, TEAM_SIZE } from '../../shared/constants';
 import { REACTOR } from '../../shared/map';
-import { LASER, SHIP_STATS, shipRadius } from '../../shared/ships';
+import { FLARE, LASER, SHIP_STATS, shipRadius } from '../../shared/ships';
 import type { BindingAction, CapitalState, FrameResult, GameMode, GameSession, HardpointKind, HardpointState, InputSource, MomentumState, ShipState, SimEvent, Team, UIDeps, Vec3, WaveState, WorldState } from '../../shared/types';
 import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
@@ -35,6 +35,7 @@ const WARMUP_ROW: readonly (readonly [BindingAction, string])[] = [
   ['fireSecondary', 'Missile'],
   ['boost', 'Boost'],
   ['evadeLeft', 'Evade'],
+  ['flare', 'Flares'],
   ['cycleTarget', 'Next target'],
 ];
 
@@ -980,6 +981,8 @@ export class Hud {
     if (nearest < Infinity) {
       const beat = Math.sin(this.time * (nearest < 500 ? 26 : 13)) > -0.4;
       pen.text(`Missile ${metres(nearest)}`, x, y - r + 5 * u, 19, DANGER, 'center', 'strong', beat ? 1 : 0.55);
+      // Only while it helps: gone once the missile is too close to fool.
+      if (me.flares && !me.flareCooldown && nearest > FLARE.tooClose && nearest < FLARE.range) pen.text(`Flares: ${labelFor(this.input, 'flare')}`, x, y - r + 27 * u, 17, INK, 'center', 'strong');
     }
   }
 
@@ -1061,6 +1064,35 @@ export class Hud {
     pen.c.lineTo(x + (gap + 6 * u), y);
     pen.c.lineTo(x + gap, y + 6 * u);
     pen.line(INK, 2, ready ? 1 : 0.28);
+    this.drawFlares(pen, me, x + gap + 24 * u, y);
+  }
+
+  /** To the right of the missiles: a pair of falling sparks for each burst of flares, filled and restocked as the missiles are. */
+  private drawFlares(pen: Pen, me: ShipState, x0: number, y: number): void {
+    const { u } = pen;
+    const st = SHIP_STATS[me.cls];
+    const have = me.flares ?? 0;
+    const step = 16 * u;
+    const top = y - 7 * u;
+    /** Down to this share of the full height. */
+    const pair = (i: number, k: number): void => {
+      const x = x0 + i * step;
+      pen.addSeg(x - 1.5 * u, top, x - (1.5 + 4 * k) * u, top + 14 * k * u);
+      pen.addSeg(x + 1.5 * u, top, x + (1.5 + 4 * k) * u, top + 14 * k * u);
+    };
+    if (have > 0) {
+      pen.c.beginPath();
+      for (let i = 0; i < have; i++) pair(i, 1);
+      pen.line(INK, 3.4);
+    }
+    if (have >= st.flares) return;
+    pen.c.beginPath();
+    for (let i = have; i < st.flares; i++) pair(i, 1);
+    pen.line(INK, 1.2, 0.4);
+    if (!me.flareReload) return;
+    pen.c.beginPath();
+    pair(have, 1 - clamp(me.flareReload / st.flareReload, 0, 1));
+    pen.line(INK, 2.4, 0.8);
   }
 
   /** Where the mouse holds its virtual stick, so you see how hard the ship turns. Gone at the centre. */

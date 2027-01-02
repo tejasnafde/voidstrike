@@ -42,6 +42,9 @@ export interface ShipStats {
   missileDamage: number;
   /** Seconds to restock one missile. */
   missileReload: number;
+  /** Bursts of flares at launch, and seconds to restock one. */
+  flares: number;
+  flareReload: number;
   /** Seconds the target must stay in the lock cone. */
   lockTime: number;
   /** Damage multiplier against capital ship hull and hardpoints. */
@@ -79,6 +82,8 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     missiles: 2,
     missileDamage: 60,
     missileReload: 11,
+    flares: 1,
+    flareReload: 20,
     lockTime: 1,
     capitalDamage: 0.7,
   },
@@ -112,6 +117,8 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     missiles: 4,
     missileDamage: 70,
     missileReload: 9,
+    flares: 2,
+    flareReload: 18,
     lockTime: 0.9,
     capitalDamage: 1,
   },
@@ -145,6 +152,8 @@ export const SHIP_STATS: Readonly<Record<ShipClassId, ShipStats>> = {
     missiles: 8,
     missileDamage: 85,
     missileReload: 6,
+    flares: 3,
+    flareReload: 15,
     lockTime: 0.75,
     capitalDamage: 2.4,
   },
@@ -190,6 +199,22 @@ export const MISSILE = {
   lockDecay: 1,
   /** An evade shakes off missiles closer than this. */
   evadeRange: 650,
+} as const;
+
+/** One press drops two flares, one to each side. They fool the missiles in the air at that moment, and only those. */
+export const FLARE = {
+  /** Seconds one burns. */
+  life: 2.5,
+  /** Seconds between two bursts. */
+  cooldown: 1,
+  /** A missile farther from the ship than this does not see them; one closer than tooClose is not fooled any more. */
+  range: 1300,
+  tooClose: 110,
+  /** A fooled missile goes off this close to its flare. */
+  fuse: 22,
+  /** Share of the ship's speed a flare keeps, and how fast it is thrown to the side, m/s. */
+  carry: 0.3,
+  kick: 60,
 } as const;
 
 /** Barrel roll: one full turn in `time` seconds with a sideways dash. */

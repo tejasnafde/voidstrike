@@ -21,6 +21,7 @@ function keepTaps(skipped: InputCmd, next: InputCmd): InputCmd {
     ...next,
     evade: next.evade || skipped.evade,
     cycleTarget: next.cycleTarget || skipped.cycleTarget,
+    flare: next.flare || skipped.flare,
     fireSecondary: next.fireSecondary || skipped.fireSecondary,
   };
 }

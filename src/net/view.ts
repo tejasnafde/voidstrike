@@ -102,6 +102,9 @@ export class Smoother {
         dst.overheated = undefined;
         dst.missileCooldown = undefined;
         dst.missileReload = undefined;
+        dst.flares = undefined;
+        dst.flareReload = undefined;
+        dst.flareCooldown = undefined;
         dst.shieldDelay = undefined;
         dst.spawnProtect = undefined;
         dst.lastInput = undefined;
@@ -196,6 +199,7 @@ export class InputLatch {
   private held: InputCmd = HANDS_OFF;
   private tapEvade: -1 | 0 | 1 = 0;
   private tapCycle = false;
+  private tapFlare = false;
   private tapFire = false;
   private tapSecondary = false;
   private seq = 0;
@@ -204,6 +208,7 @@ export class InputLatch {
     this.held = input;
     if (input.evade !== 0) this.tapEvade = input.evade;
     if (input.cycleTarget) this.tapCycle = true;
+    if (input.flare) this.tapFlare = true;
     if (input.firePrimary) this.tapFire = true;
     if (input.fireSecondary) this.tapSecondary = true;
   }
@@ -213,6 +218,7 @@ export class InputLatch {
     this.held = { ...HANDS_OFF, throttle: this.held.throttle };
     this.tapEvade = 0;
     this.tapCycle = false;
+    this.tapFlare = false;
     this.tapFire = false;
     this.tapSecondary = false;
   }
@@ -231,10 +237,12 @@ export class InputLatch {
       fireSecondary: this.tapSecondary || h.fireSecondary,
       evade: this.tapEvade !== 0 ? this.tapEvade : h.evade,
       cycleTarget: this.tapCycle || h.cycleTarget,
+      flare: this.tapFlare || h.flare,
       assist: h.assist,
     };
     this.tapEvade = 0;
     this.tapCycle = false;
+    this.tapFlare = false;
     this.tapFire = false;
     this.tapSecondary = false;
     return cmd;

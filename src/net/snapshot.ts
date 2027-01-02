@@ -58,6 +58,9 @@ const SHIP_EXTRA: { [K in OptionalKey<ShipState>]-?: Extra<NonNullable<ShipState
   lastHitBy: num(ID, -1),
   lastHitAge: num(SECONDS),
   scale: { codec: SCALE, atRest: () => false },
+  flares: num(COUNT, 0),
+  flareReload: num(SECONDS, 0),
+  flareCooldown: num(SECONDS, 0),
 };
 
 const EXTRA = Object.entries(SHIP_EXTRA) as [keyof ShipState, Extra<unknown>][];
@@ -329,7 +332,7 @@ function readWave(i: Reader): WaveState {
 const SHOT_REPEATS = 3;
 /** Far more than ten ships and all turrets can have in the air: a larger count is a damaged packet. */
 export const MAX_SHOTS = 4096;
-const KINDS: readonly ProjectileKind[] = ['laser', 'missile', 'flak'];
+const KINDS: readonly ProjectileKind[] = ['laser', 'missile', 'flak', 'flare'];
 const PHASES: readonly Phase[] = ['warmup', 'battle', 'ended', 'roundover'];
 const CAPITAL_DAMAGE = ufixed(2, 100);
 

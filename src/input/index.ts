@@ -50,7 +50,7 @@ const browserEnv = (): InputEnv => ({
 });
 
 /** Keys the browser would scroll or move focus with while you fly. */
-const FLIGHT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'KeyF', 'KeyG', 'KeyT', 'KeyQ', 'KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
+const FLIGHT_KEYS = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'KeyF', 'KeyG', 'KeyT', 'KeyX', 'KeyQ', 'KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD']);
 
 const isTextField = (t: EventTarget | null): boolean => {
   const el = t as { tagName?: string; isContentEditable?: boolean; type?: string } | null;
@@ -99,7 +99,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
   let releasing = false;
 
   const latch = {
-    fire: new PressLatch(), missile: new PressLatch(), left: new PressLatch(), right: new PressLatch(), cycle: new PressLatch(),
+    fire: new PressLatch(), missile: new PressLatch(), left: new PressLatch(), right: new PressLatch(), cycle: new PressLatch(), flare: new PressLatch(),
   };
   const held = { fire: false, missile: false };
   /** Presses waiting for pollMenu. */
@@ -127,6 +127,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     latch.left.clear();
     latch.right.clear();
     latch.cycle.clear();
+    latch.flare.clear();
   }
 
   function releasePointer(): void {
@@ -308,6 +309,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
     if (padState.lb && !before.lb) latch.left.press();
     if (padState.rb && !before.rb) latch.right.press();
     if ((padState.west && !before.west) || (padState.r3 && !before.r3)) latch.cycle.press();
+    if (padState.north && !before.north) latch.flare.press();
     const acceptKey = acceptSlot(padFamily(pad.id));
     const backKey = acceptKey === 'east' ? 'south' : 'east';
     if (padState[acceptKey] && !before[acceptKey]) nav.accept = true;
@@ -329,6 +331,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       case 'KeyQ': latch.left.press(); break;
       case 'KeyE': latch.right.press(); break;
       case 'KeyT': latch.cycle.press(); break;
+      case 'KeyX': latch.flare.press(); break;
       case 'KeyC': centreMouse(); break;
       case 'Enter': case 'NumpadEnter': nav.accept = true; break;
       case 'Space': if (!flying()) nav.accept = true; break;
@@ -428,6 +431,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
         latch.left.clear();
         latch.right.clear();
         latch.cycle.clear();
+        latch.flare.clear();
         return cmd;
       }
 
@@ -467,6 +471,7 @@ export function createInput(target: HTMLElement, env: InputEnv = browserEnv()): 
       cmd.firePrimary = latch.fire.step(held.fire, dtSec);
       cmd.fireSecondary = latch.missile.step(held.missile, dtSec);
       cmd.cycleTarget = latch.cycle.step(false, dtSec);
+      cmd.flare = latch.flare.step(false, dtSec);
       const left = latch.left.step(false, dtSec);
       const right = latch.right.step(false, dtSec);
       cmd.evade = left === right ? 0 : left ? -1 : 1;

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ARENA_RADIUS } from '../../src/shared/constants';
+import { SHIP_STATS } from '../../src/shared/ships';
 import type { GameMode, InputCmd, SimEvent, WorldState } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
 import { NO_INPUT, findBadNumber, human, input, inputs, run } from './helpers';
@@ -165,7 +166,28 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
 // and for carriers that are solid where their drawn hull is. And on 2027-01-02 for the momentum rules of
 // Fleet Assault: in Dogfight and Last Wing only the hit points stored for the carriers changed.
 // Last Light was recorded when it was added, on 2027-01-02; the others did not change.
+// Bots got flares on 2027-01-02. The old values stay below, for the proof that a match without flares did not change.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
+  fleet: {
+    state: '2c33710c7ad42003de1f023c736476c82ac2336efac351a90267e155ff21718d',
+    events: 'a42f052e48f45ceec64f27a813df61bfb128b24194760453dc155f6843360ed9',
+  },
+  dogfight: {
+    state: '9b364024c50af1351ffd9a4fa1a1f9157530c923ba8b67d29fb0145c53f5cf55',
+    events: 'ae3c4a74f596e7e60af7c370f7eb46faa7f6a7ee25deaa142d1ecd1160e5d63b',
+  },
+  lastwing: {
+    state: '33aca1fab51bfddcbe0c6144d70433c586f0ba5b7c9f669d06d18dd67e83f992',
+    events: '6ce62ca3e74117682b529ee6211c246b24cbeed7e5225030deaa3f2dfe64719b',
+  },
+  lastlight: {
+    state: '0aa9abf1b7f0b0f66253d9ad22543f87ae7ac75a210a1ef1aac70930dc13270a',
+    events: 'fd123dc32ec1b0953c88baeaa134fe7f27cefd009ec57c00d5f94c3bd661720f',
+  },
+};
+
+/** The same match from before there were flares. */
+const NO_FLARES_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
     state: '2c33710c7ad42003de1f023c736476c82ac2336efac351a90267e155ff21718d',
     events: 'a42f052e48f45ceec64f27a813df61bfb128b24194760453dc155f6843360ed9',
@@ -189,16 +211,34 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-test.each<GameMode>(['fleet', 'dogfight', 'lastwing', 'lastlight'])('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
+async function playHash(mode: GameMode): Promise<{ state: string; events: string; flares: number }> {
   const sim = createSim({ seed: 42, mode, players: [], durationSec: 600, botSkill: 0.6 });
   const evParts: string[] = [];
+  let flares = 0;
   for (let t = 0; t < 3600; t++) {
     const evs = sim.step(NO_INPUT);
+    flares += evs.filter((e) => e.type === 'flare').length;
     if (evs.length) evParts.push(JSON.stringify(evs));
   }
   // Stats only count what happened: they came later than the baselines and have tests of their own.
   const { stats: _, ...state } = sim.snapshot();
-  const stateHash = await sha256Hex(JSON.stringify(state));
-  const eventsHash = await sha256Hex(evParts.join(''));
-  expect({ state: stateHash, events: eventsHash }).toEqual(BASELINE_HASH[mode]);
+  // So did the supply of flares, which says nothing about how a ship flew.
+  if (flares === 0) for (const s of state.ships) for (const k of ['flares', 'flareReload', 'flareCooldown'] as const) delete s[k];
+  return { state: await sha256Hex(JSON.stringify(state)), events: await sha256Hex(evParts.join('')), flares };
+}
+
+const ALL_MODES: GameMode[] = ['fleet', 'dogfight', 'lastwing', 'lastlight'];
+test.each(ALL_MODES)('fixed-seed 3600-tick bots match (%s) stays bit-identical to baseline hash', { timeout: 30_000 }, async (mode) => {
+  const { state, events } = await playHash(mode);
+  expect({ state, events }).toEqual(BASELINE_HASH[mode]);
+});
+
+test.each(ALL_MODES)('a %s match in which nobody has flares flies exactly as before there were any', { timeout: 30_000 }, async (mode) => {
+  const had = Object.values(SHIP_STATS).map((st) => [st, st.flares] as const);
+  for (const [st] of had) Object.assign(st, { flares: 0 });
+  try {
+    expect(await playHash(mode)).toEqual({ ...NO_FLARES_HASH[mode], flares: 0 });
+  } finally {
+    for (const [st, flares] of had) Object.assign(st, { flares });
+  }
 });

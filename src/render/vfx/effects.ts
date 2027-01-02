@@ -180,6 +180,7 @@ export class Effects {
         case 'fire': this.onFire(e); break;
         case 'hit': this.onHit(e, localId); break;
         case 'explode': this.onExplode(e, localId); break;
+        case 'flare': this.onFlare(e.shipId, e.pos[0], e.pos[1], e.pos[2]); break;
         case 'evade': this.onEvade(e.shipId, e.dir); break;
         case 'spawn': this.onSpawn(e.shipId); break;
         case 'impact': this.onImpact(e.pos[0], e.pos[1], e.pos[2], e.kind === 'missile' ? 1 : 0); break;
@@ -401,6 +402,28 @@ export class Effects {
     }
   }
 
+  /** The pop that throws a pair of flares out. */
+  private onFlare(id: number, x: number, y: number, z: number): void {
+    const v = this.fleet.ships.get(id)?.velocity ?? NO_OFFSET;
+    const p = this.particles;
+    p.spawn(FLASH, x, y, z, v.x * 0.7, v.y * 0.7, v.z * 0.7, 0, 0.14, 7, 12, 16, 11, 6, 1);
+    for (let i = this.count(5); i > 0; i--) {
+      const d = this.spray();
+      p.spawn(SMOKE, x, y, z, v.x * 0.4 + d.x * 14, v.y * 0.4 + d.y * 14, v.z * 0.4 + d.z * 14, 0, 0.6 + Math.random() * 0.5, 1, 6, 0.24, 0.22, 0.2, 0.5, 2, 0, 1);
+    }
+    this.glow(x, y, z, 1, 0.75, 0.45, 9000, 1.2);
+  }
+
+  /** Burning drops that fall off a flare, about 30 a second each. */
+  private flareSparks(projectiles: readonly ProjectileState[], dt: number): void {
+    for (const p of projectiles) {
+      if (p.kind !== 'flare' || Math.random() > 30 * dt * this.q.particles) continue;
+      const d = this.spray();
+      const k = 12 + 30 * Math.random();
+      this.particles.spawn(SPARK, p.pos[0], p.pos[1], p.pos[2], p.vel[0] * 0.5 + d.x * k, p.vel[1] * 0.5 + d.y * k, p.vel[2] * 0.5 + d.z * k, 0, 0.4 + Math.random() * 0.6, 0.3, 0.1, 13, 8, 3.6, 1, 0.8, 0.05);
+    }
+  }
+
   private onSpawn(id: number): void {
     this.fleet.ships.get(id)?.cut();
   }
@@ -442,7 +465,8 @@ export class Effects {
     }
     for (const v of this.fleet.ships.values()) if (v.root.visible) this.shipTrails(v, dt);
     this.shipStates(state);
-    this.missileTrails(state.projectiles);
+    this.smokeTrails(state.projectiles);
+    this.flareSparks(state.projectiles, dt);
     for (const s of this.streamers) {
       if (s.left <= 0) continue;
       s.left -= dt;
@@ -514,9 +538,11 @@ export class Effects {
     } else v.smoke.active = false;
   }
 
-  private missileTrails(projectiles: readonly ProjectileState[]): void {
+  /** Missiles, and flares with less and shorter smoke. */
+  private smokeTrails(projectiles: readonly ProjectileState[]): void {
     for (const p of projectiles) {
-      if (p.kind !== 'missile') continue;
+      const flare = p.kind === 'flare';
+      if (p.kind !== 'missile' && !flare) continue;
       let m = this.missiles.get(p.id);
       if (!m) {
         m = this.spareTrails.pop() ?? { trail: newTrail(), seen: 0 };
@@ -525,7 +551,7 @@ export class Effects {
         this.missiles.set(p.id, m);
       }
       m.seen = this.frame;
-      this.ribbons.extend(m.trail, SMOKE_TRAIL, p.pos[0], p.pos[1], p.pos[2], 0.62, 1, 1, 1, 2.1, 4);
+      this.ribbons.extend(m.trail, SMOKE_TRAIL, p.pos[0], p.pos[1], p.pos[2], flare ? 0.9 : 0.62, 1, 1, 1, flare ? 1.1 : 2.1, 4);
     }
     for (const [id, m] of this.missiles) if (m.seen !== this.frame) {
       this.missiles.delete(id);

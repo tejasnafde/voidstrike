@@ -223,6 +223,97 @@ test('an attack reaches clients, a player who comes back in the middle of it, an
   }
 }, 60_000);
 
+test('flares: a pilot sees the own burst at once, everybody else sees it too, and the count holds through a rejoin and a new host', async () => {
+  const w = new World({ latency: 60, jitter: 10 }, 3, createSim);
+  await w.start(2, 300, true, 'dogfight');
+  const [host, next, guest] = w.players as [Player, Player, Player];
+  const whole = (): void => w.sims.forEach((s) => s.state.ships.forEach((x) => (x.spawnProtect = 1)));
+  await w.run(7, whole);
+  const { state } = w.sims[0]!;
+  const id = guest.session.localShipId!;
+  const most = state.ships[id]!.flares!;
+  const burning = (p: Player) => p.frame.state.projectiles.filter((s) => s.kind === 'flare' && s.ownerId === id);
+  const pops = (p: Player): number => p.events.filter((e) => e.type === 'flare' && e.shipId === id).length;
+  const before = [pops(host), pops(next), pops(guest)];
+
+  guest.steer = () => input({ flare: true });
+  await w.run(0.05, whole);
+  // The host has not heard of it yet.
+  expect(state.ships[id]!.flares).toBe(most);
+  expect(guest.frame.state.ships[id]!.flares).toBe(most - 1);
+  expect(burning(guest)).toHaveLength(2);
+  const names = burning(guest).map((s) => s.id).sort();
+  await w.run(1, whole);
+  expect(state.ships[id]!.flares).toBe(most - 1);
+  for (const p of [host, next, guest]) expect(burning(p)).toHaveLength(2);
+  expect(burning(guest).map((s) => s.id).sort()).toEqual(names);
+  const real = state.projectiles.filter((s) => s.kind === 'flare' && s.ownerId === id);
+  for (const f of burning(next)) expect(Math.min(...real.map((r) => dist(r.pos, f.pos)))).toBeLessThan(40);
+  await w.run(3, whole);
+  for (const p of [host, next, guest]) expect(burning(p)).toHaveLength(0);
+  expect([pops(host), pops(next), pops(guest)]).toEqual(before.map((n) => n + 1));
+
+  // A late joiner has the host's count and restock time.
+  w.kill(guest);
+  await w.run(0.5, whole);
+  state.ships[id]!.flares = 0;
+  const back = await w.rejoin(w.saved.get(guest.id)!);
+  await w.run(1, whole);
+  const mine = (p: Player): ShipState => p.frame.state.ships[id]!;
+  expect(mine(back).flares ?? 0).toBe(0);
+  expect(Math.abs(mine(back).flareReload! - state.ships[id]!.flareReload!)).toBeLessThan(0.5);
+
+  // The next host goes on with a burst that still burns.
+  state.ships[id]!.flares = 1;
+  await w.run(0.5, whole);
+  back.steer = () => input({ flare: true });
+  await w.run(0.6, whole);
+  expect(mine(back).flares ?? 0).toBe(0);
+  w.kill(host);
+  let taken: WorldState | null = null;
+  await w.run(4, () => {
+    if (!taken && next.session.role === 'host') taken = w.sims.at(-1)!.snapshot();
+    whole();
+  });
+  const got = taken as WorldState | null;
+  expect(got!.projectiles.filter((s) => s.kind === 'flare' && s.ownerId === id)).toHaveLength(2);
+  expect(got!.ships[id]!.flares ?? 0).toBe(0);
+  expect(mine(back).flares ?? 0).toBe(0);
+  expect(mine(back).flareReload).toBeGreaterThan(0);
+}, 60_000);
+
+test('a client that starts from nothing sees flares that already burn and the missile that chases them', () => {
+  const players = [0, 1].map((n) => ({ pilotId: `p${n}`, name: 'P', team: n as 0 | 1, cls: 'fighter' as const }));
+  const sim = createSim({ seed: 5, mode: 'dogfight', durationSec: 300, botSkill: 0.7, players });
+  const enc = new SnapshotEncoder(sim.snapshot());
+  const template = sim.snapshot();
+  const tick = (flare = false): void => {
+    sim.step(new Map([[5, input({ flare })]]));
+    enc.observe(sim.state);
+  };
+  for (let t = 0; t < 400; t++) tick();
+  const b = sim.state.ships[5]!;
+  Object.assign(b, { pos: [0, 2500, 0], rot: [0, 0, 0, 1], vel: [0, 0, -120] });
+  sim.state.projectiles.push({ id: 50_000, kind: 'missile', ownerId: 0, team: 0, pos: [0, 2500, 900], vel: [0, 0, -430], targetId: 5, life: 8, damage: 70, capitalDamage: 1 });
+  tick(true);
+  for (let t = 0; t < 30; t++) {
+    tick();
+    enc.encode(sim.state);
+  }
+  enc.resend();
+  const got = new SnapshotDecoder(template).decode(enc.encode(sim.state))!;
+  const real = sim.state.projectiles.filter((p) => p.kind === 'flare' && p.ownerId === 5);
+  expect(real).toHaveLength(2);
+  for (const r of real) {
+    const f = got.projectiles.find((p) => p.id === r.id)!;
+    expect(f).toMatchObject({ kind: 'flare', ownerId: 5, team: 1 });
+    expect(dist(f.pos, r.pos)).toBeLessThan(0.1);
+    expect(f.life).toBeCloseTo(r.life!, 2);
+  }
+  expect(real.map((r) => r.id)).toContain(got.projectiles.find((p) => p.id === 50_000)!.targetId);
+  expect(got.ships[5]).toMatchObject({ flares: b.flares });
+});
+
 test('a boss wave reaches clients, a player who comes back in the middle of it, and the next host', async () => {
   const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
   await w.start(2, 1800, true, 'lastlight');

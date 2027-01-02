@@ -5,19 +5,19 @@ type Labels = Record<BindingAction, string>;
 
 const KEYBOARD: Labels = {
   steer: 'Mouse / arrows', throttle: 'W / S', roll: 'A / D', firePrimary: 'Left click / F', fireSecondary: 'Right click / G', boost: 'Shift',
-  brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', cycleTarget: 'T', pause: 'Esc', scoreboard: 'Tab', menuAccept: 'Enter', menuBack: 'Esc',
+  brake: 'Space', evadeLeft: 'Q', evadeRight: 'E', flare: 'X', cycleTarget: 'T', pause: 'Esc', scoreboard: 'Tab', menuAccept: 'Enter', menuBack: 'Esc',
 };
 
-const pad = (south: string, east: string, west: string, l1: string, r1: string, l2: string, r2: string, start: string, view: string): Labels => ({
+const pad = (south: string, east: string, west: string, north: string, l1: string, r1: string, l2: string, r2: string, start: string, view: string): Labels => ({
   steer: 'Right stick', throttle: 'Left stick up / down', roll: 'Left stick left / right', firePrimary: r2, fireSecondary: l2, boost: south,
-  brake: east, evadeLeft: l1, evadeRight: r1, cycleTarget: west, pause: start, scoreboard: view, menuAccept: south, menuBack: east,
+  brake: east, evadeLeft: l1, evadeRight: r1, flare: north, cycleTarget: west, pause: start, scoreboard: view, menuAccept: south, menuBack: east,
 });
 
 const PADS: Record<PadFamily, Labels> = {
-  xbox: pad('A', 'B', 'X', 'LB', 'RB', 'LT', 'RT', 'Menu', 'View'),
-  playstation: pad('Cross', 'Circle', 'Square', 'L1', 'R1', 'L2', 'R2', 'Options', 'Create'),
-  switch: { ...pad('B', 'A', 'Y', 'L', 'R', 'ZL', 'ZR', 'Plus', 'Minus'), menuAccept: 'A', menuBack: 'B' },
-  generic: pad('Bottom button', 'Right button', 'Left button', 'L1', 'R1', 'L2', 'R2', 'Start', 'Select'),
+  xbox: pad('A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Menu', 'View'),
+  playstation: pad('Cross', 'Circle', 'Square', 'Triangle', 'L1', 'R1', 'L2', 'R2', 'Options', 'Create'),
+  switch: { ...pad('B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', 'Plus', 'Minus'), menuAccept: 'A', menuBack: 'B' },
+  generic: pad('Bottom button', 'Right button', 'Left button', 'Top button', 'L1', 'R1', 'L2', 'R2', 'Start', 'Select'),
 };
 
 /** Fallback for an input module that names no pad family. */

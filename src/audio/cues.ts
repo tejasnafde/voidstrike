@@ -132,6 +132,10 @@ export class CueTracker {
         else if (s) at('evade', s.pos, 110, 0.6, 2);
         break;
       }
+      case 'flare':
+        if (own(e.shipId)) mine('flare', 0.75, 8);
+        else at('flare', e.pos, 180, 0.6, 3);
+        break;
       case 'lock':
         if (own(e.shipId)) mine('lockOn', 0.6, 9);
         break;

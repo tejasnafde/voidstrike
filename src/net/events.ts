@@ -9,7 +9,7 @@ export interface TimedEvent {
   event: SimEvent;
 }
 
-const KINDS: readonly ProjectileKind[] = ['laser', 'missile', 'flak'];
+const KINDS: readonly ProjectileKind[] = ['laser', 'missile', 'flak', 'flare'];
 const KIND: Codec<ProjectileKind> = { write: (o, v) => o.u8(KINDS.indexOf(v)), read: (i) => KINDS[i.u8()] ?? 'laser' };
 const TEAM: Codec<Team> = { write: (o, v) => o.u8(v), read: (i) => (i.u8() & 1) as Team };
 const BOOL: Codec<boolean> = { write: (o, v) => o.u8(v ? 1 : 0), read: (i) => i.u8() !== 0 };

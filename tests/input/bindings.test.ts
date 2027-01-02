@@ -102,6 +102,10 @@ describe('rebind', () => {
     expect(usual.south).toEqual({ button: 0 });
   });
 
+  test('the flare button changes places like the others', () => {
+    expect(rebind(usual, 'north', { button: 0 })).toMatchObject({ north: { button: 0 }, south: { button: 3 } });
+  });
+
   test('a button with a hidden second job loses it', () => {
     const map = rebind(usual, 'lb', { button: 11 });
     expect(map.lb).toEqual({ button: 11 });
@@ -135,7 +139,28 @@ test('damaged storage falls back to the default', () => {
     expect(new PadMaps().get(fakePad())).toBe(defaultMap(fakePad()));
   }
   store['voidstrike.pads'] = JSON.stringify({ [STD_ID]: { south: { button: 3 }, east: { button: 'x' }, rt: { axis: 1, rest: 1, full: 1 } } });
-  expect(new PadMaps().get(fakePad())).toEqual({ south: { button: 3 } });
+  expect(new PadMaps().get(fakePad())).toMatchObject({ south: { button: 3 } });
+});
+
+describe('a map saved before there were flares', () => {
+  const load = (patch: object, id = STD_ID) => {
+    store['voidstrike.pads'] = JSON.stringify({ [id]: { ...defaultMap(fakePad(id)), ...patch } });
+    return new PadMaps().get(fakePad(id));
+  };
+
+  test('keeps every job it had and has the top button for flares', () => {
+    const saved = { south: { button: 5 }, rb: { button: 0 } };
+    expect(load(saved)).toEqual({ ...defaultMap(fakePad()), ...saved });
+    expect(padLabels(fakePad(), load(saved))).toMatchObject({ flare: 'Y', boost: 'RB', evadeRight: 'A' });
+  });
+
+  test('with another job on the top button, flares go to the button that job left', () => {
+    // What the old game saved for "boost on Y": the top button lost its own, unused slot.
+    const map = load({ south: { button: 3 }, north: undefined });
+    expect(map).toMatchObject({ south: { button: 3 }, north: { button: 0 }, west: { button: 2 } });
+    const raw = load({ rt: { button: 3 }, north: undefined }, RAW_ID);
+    expect(raw).toMatchObject({ rt: { button: 3 }, north: { button: 7 } });
+  });
 });
 
 describe('through the input source', () => {

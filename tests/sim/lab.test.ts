@@ -23,7 +23,7 @@ test.skipIf(!env.LAB)('lab', { timeout: 600_000 }, () => {
 
 function play(mode: GameMode, skill: number, seed: number): Record<string, string | number> {
   const sim = createSim({ seed, mode, players: [], durationSec: Number(env.SEC ?? 600), botSkill: skill });
-  const shots = { laser: 0, missile: 0, flak: 0 };
+  const shots = { laser: 0, missile: 0, flak: 0, flare: 0 };
   const cause = { laser: 0, missile: 0, crash: 0, creditedCrash: 0, turret: 0, bump: 0 };
   let laserHits = 0;
   let missileHits = 0;

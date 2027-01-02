@@ -466,6 +466,23 @@ export const SFX = recipe({
       p.tone({ wave: 'triangle', t: 0.004, f: 880, env: [[0, 0.001], [0.003, 0.4], [0.1, 0.0001]], voices: 2, cents: 8, width: 0.4, fm: { ratio: 3.01, index: [[0, 800], [0.04, 20]] }, to: verb });
     },
   },
+
+  // Last, whatever its group: the place in this list seeds the noise of every sound.
+  flare: {
+    label: 'Flares', group: 'Weapons', dur: 1.3, variants: 3, peak: 0.7, low: -8, high: 4,
+    build(p) {
+      const hot = p.drive(2);
+      hot.connect(p.reverb(0.7, 0.35, 0.25));
+      // Two charges a side, not quite together, then the magnesium hisses and spits.
+      for (const t of [0, 0.045, 0.1, 0.15]) {
+        const at = t * p.vary(0.2);
+        p.noise({ color: 'white', t: at, env: [[0, 0.9], [0.035, 0.0001]], filters: [{ type: 'bandpass', f: 1500 * p.vary(0.25), q: 1.6 }], to: hot });
+        p.tone({ wave: 'sine', t: at, f: [[0, 300 * p.vary(0.1)], [0.06, 95]], env: [[0, 0.7], [0.08, 0.0001]], to: hot });
+      }
+      p.noise({ color: 'white', t: 0.06, env: [[0, 0.001], [0.05, 0.3], [0.4, 0.14], [1.1, 0.0001]], filters: [{ type: 'bandpass', f: [[0, 5200], [1.1, 3000]], q: 0.9 }], to: hot });
+      p.grains({ t: 0.08, dur: 0.9, count: 50, low: 1800, high: 7000, gain: 0.25, ring: 0.008 });
+    },
+  },
 });
 
 export type SfxId = keyof typeof SFX;

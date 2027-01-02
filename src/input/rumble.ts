@@ -82,6 +82,10 @@ export function rumbleFor(frame: FrameResult, localShipId: number | null): Rumbl
       weak = 0.45;
       strong = 0.15;
       ms = 220;
+    } else if (e.type === 'flare' && e.shipId === localShipId) {
+      weak = 0.4;
+      strong = 0.12;
+      ms = 110;
     } else if (e.type === 'lock' && e.shipId === localShipId) {
       weak = 0.35;
       strong = 0;

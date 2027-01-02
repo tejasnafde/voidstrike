@@ -214,21 +214,21 @@ export const CLASS: Codec<ShipClassId> = {
 
 const AXIS = sfixed(2, 32767);
 
-/** Aim assist costs its byte only while it is on. */
-const assistByte = (v: number | undefined): number => clamp(Math.round((v ?? 0) * 255), 0, 255);
+/** Aim assist in 127 steps. It shares a byte with the flare button, sent only while one of them is on. */
+const assistStep = (v: number | undefined): number => clamp(Math.round((v ?? 0) * 127), 0, 127);
 
 export const INPUT: Codec<InputCmd> = {
   write(o, c) {
-    const assist = assistByte(c.assist);
+    const more = assistStep(c.assist) | (c.flare ? 128 : 0);
     o.varint(Math.max(0, c.seq));
     AXIS.write(o, c.pitch);
     AXIS.write(o, c.yaw);
     AXIS.write(o, c.roll);
     UNIT.write(o, c.throttle);
     o.u8(
-      (c.boost ? 1 : 0) | (c.brake ? 2 : 0) | (c.firePrimary ? 4 : 0) | (c.fireSecondary ? 8 : 0) | (c.cycleTarget ? 16 : 0) | (c.evade === 1 ? 32 : 0) | (c.evade === -1 ? 64 : 0) | (assist ? 128 : 0),
+      (c.boost ? 1 : 0) | (c.brake ? 2 : 0) | (c.firePrimary ? 4 : 0) | (c.fireSecondary ? 8 : 0) | (c.cycleTarget ? 16 : 0) | (c.evade === 1 ? 32 : 0) | (c.evade === -1 ? 64 : 0) | (more ? 128 : 0),
     );
-    if (assist) o.u8(assist);
+    if (more) o.u8(more);
   },
   read(i) {
     const seq = i.varint();
@@ -237,6 +237,8 @@ export const INPUT: Codec<InputCmd> = {
     const roll = AXIS.read(i);
     const throttle = UNIT.read(i);
     const b = i.u8();
+    const more = b & 128 ? i.u8() : 0;
+    if (b & 128 && more === 0) throw new RangeError('bad input');
     return {
       seq,
       pitch,
@@ -249,7 +251,8 @@ export const INPUT: Codec<InputCmd> = {
       fireSecondary: (b & 8) !== 0,
       cycleTarget: (b & 16) !== 0,
       evade: b & 32 ? 1 : b & 64 ? -1 : 0,
-      assist: b & 128 ? i.u8() / 255 : undefined,
+      flare: more >= 128 || undefined,
+      assist: (more & 127) / 127 || undefined,
     };
   },
 };
@@ -270,6 +273,7 @@ export function asSent(cmd: InputCmd): InputCmd {
     fireSecondary: !!cmd.fireSecondary,
     evade: cmd.evade === 1 ? 1 : cmd.evade === -1 ? -1 : 0,
     cycleTarget: !!cmd.cycleTarget,
-    assist: assistByte(cmd.assist) / 255 || undefined,
+    flare: !!cmd.flare || undefined,
+    assist: assistStep(cmd.assist) / 127 || undefined,
   };
 }

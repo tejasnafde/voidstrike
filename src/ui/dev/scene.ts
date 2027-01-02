@@ -155,7 +155,7 @@ export function createBackdrop(canvas: HTMLCanvasElement) {
         const l = Math.hypot(...p.vel) || 1;
         const k = p.kind === 'laser' ? 26 : 12;
         at.push(...p.pos, ...(p.pos.map((x, i) => x - (p.vel[i]! / l) * k) as Vec3));
-        const c = new THREE.Color(p.kind === 'missile' ? 0xffffff : TEAM_COLORS[p.team]);
+        const c = new THREE.Color(p.kind === 'missile' || p.kind === 'flare' ? 0xffffff : TEAM_COLORS[p.team]);
         col.push(c.r, c.g, c.b, c.r, c.g, c.b);
       }
       shots.geometry.dispose();

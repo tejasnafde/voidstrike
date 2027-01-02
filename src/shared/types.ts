@@ -72,6 +72,8 @@ export interface InputCmd {
   evade: -1 | 0 | 1;
   /** Edge-triggered: lock the next enemy nearest the crosshair. */
   cycleTarget: boolean;
+  /** Edge-triggered: drop flares. Missing (old inputs, most ticks) means no. */
+  flare?: boolean;
   /** 0..1 aim assist. Input sets it from the Aim assist setting; missing (bots) means none. */
   assist?: number;
 }
@@ -130,6 +132,10 @@ export interface ShipState {
   missileCooldown?: number;
   /** Seconds until one missile is restocked. */
   missileReload?: number;
+  /** Bursts of flares left, seconds until one is restocked (0 while full), and until the next may be dropped. */
+  flares?: number;
+  flareReload?: number;
+  flareCooldown?: number;
   /** Seconds without a hit before the shield regenerates. */
   shieldDelay?: number;
   /** Seconds of invulnerability left after a launch. */
@@ -146,7 +152,8 @@ export interface ShipState {
   scale?: number;
 }
 
-export type ProjectileKind = 'laser' | 'missile' | 'flak';
+/** A flare hurts nobody: it is there for missiles to chase. */
+export type ProjectileKind = 'laser' | 'missile' | 'flak' | 'flare';
 
 export interface ProjectileState {
   id: number;
@@ -156,7 +163,7 @@ export interface ProjectileState {
   team: Team;
   pos: Vec3;
   vel: Vec3;
-  /** Homing target id, or -1. */
+  /** Homing target id, or -1. For a missile that was fooled, the id of the flare it chases. */
   targetId: number;
   /** Seconds left before it burns out. */
   life?: number;
@@ -245,6 +252,8 @@ export type SimEvent =
   | { type: 'scrape'; shipId: number; pos: Vec3; speed: number }
   | { type: 'spawn'; shipId: number }
   | { type: 'evade'; shipId: number; dir: -1 | 1 }
+  /** A ship dropped one burst of flares. */
+  | { type: 'flare'; shipId: number; pos: Vec3 }
   | { type: 'lock'; shipId: number; targetId: number }
   | { type: 'phase'; phase: Phase }
   /** An attack began (attacker set), its reactor opened (finale), or it ended (attacker null). */
@@ -365,7 +374,7 @@ export type PadFamily = 'xbox' | 'playstation' | 'switch' | 'generic';
 /** Things the UI can name a button for. */
 export type BindingAction =
   | 'steer' | 'throttle' | 'roll' | 'firePrimary' | 'fireSecondary' | 'boost' | 'brake'
-  | 'evadeLeft' | 'evadeRight' | 'cycleTarget' | 'pause' | 'scoreboard' | 'menuAccept' | 'menuBack';
+  | 'evadeLeft' | 'evadeRight' | 'flare' | 'cycleTarget' | 'pause' | 'scoreboard' | 'menuAccept' | 'menuBack';
 
 /** What a player can put on another button, stick or trigger of a pad. */
 export type PadControl = 'steerX' | 'steerY' | Exclude<BindingAction, 'steer' | 'menuAccept' | 'menuBack'>;

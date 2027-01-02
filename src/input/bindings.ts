@@ -7,7 +7,7 @@ import { defaultMap, hatAxis, readSource, type PadLike, type PadMap, type PadSlo
 /** Where each control on the rebind screen lives in PadState. South and east also work the menus. */
 export const CONTROL_SLOT: Readonly<Record<PadControl, PadSlot>> = {
   steerX: 'rx', steerY: 'ry', roll: 'lx', throttle: 'ly', firePrimary: 'rt', fireSecondary: 'lt', cycleTarget: 'west',
-  boost: 'south', brake: 'east', evadeLeft: 'lb', evadeRight: 'rb', scoreboard: 'select', pause: 'start',
+  boost: 'south', brake: 'east', evadeLeft: 'lb', evadeRight: 'rb', flare: 'north', scoreboard: 'select', pause: 'start',
 };
 const ON_SCREEN: ReadonlySet<string> = new Set(Object.values(CONTROL_SLOT));
 const STICKS: readonly PadSlot[] = ['lx', 'ly', 'rx', 'ry'];
@@ -126,6 +126,14 @@ export class Capture {
   }
 }
 
+/**
+ * A button for the flares in a map from before there were any. The top button was on
+ * no screen then, so giving it another job left its slot empty, and the button that
+ * job had before is the one without work now.
+ */
+const freeButton = (map: PadMap, usual: PadMap): Source | undefined =>
+  [usual.north, ...Object.values(usual)].find((s) => s && 'button' in s && !Object.values(map).some((used) => clash(used, s)));
+
 const KEY = 'voidstrike.pads';
 
 const isIndex = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 0;
@@ -138,6 +146,8 @@ function isSource(s: unknown): s is Source {
 /** The saved maps: localStorage holds { [pad id]: map }, only for pads the player changed. */
 export class PadMaps {
   private readonly saved = new Map<string, PadMap>();
+  /** Pads whose map was looked at for a flare button. */
+  private readonly checked = new Set<string>();
 
   constructor() {
     try {
@@ -155,7 +165,14 @@ export class PadMaps {
   }
 
   get(pad: PadLike): PadMap {
-    return this.saved.get(pad.id) ?? defaultMap(pad);
+    const own = this.saved.get(pad.id);
+    if (!own) return defaultMap(pad);
+    if (!own.north && !this.checked.has(pad.id)) {
+      this.checked.add(pad.id);
+      const north = freeButton(own, defaultMap(pad));
+      if (north) this.saved.set(pad.id, { ...own, north });
+    }
+    return this.saved.get(pad.id)!;
   }
 
   /** null goes back to the default. */

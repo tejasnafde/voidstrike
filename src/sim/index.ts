@@ -53,6 +53,7 @@ function cleanInto(c: InputCmd, out: InputCmd): InputCmd {
   out.fireSecondary = !!c.fireSecondary;
   out.evade = c.evade > 0 ? 1 : c.evade < 0 ? -1 : 0;
   out.cycleTarget = !!c.cycleTarget;
+  out.flare = !!c.flare || undefined;
   out.assist = Math.max(0, unit(c.assist ?? 0)) || undefined;
   return out;
 }

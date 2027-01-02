@@ -1,8 +1,8 @@
 import { LAST_LIGHT, TICK_DT } from '../shared/constants';
 import { acos, hypot, sin } from '../shared/dmath';
 import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR, REACTOR } from '../shared/map';
-import { FEEL, LASER, MISSILE, SHIP_STATS, shipRadius } from '../shared/ships';
-import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
+import { FEEL, FLARE, LASER, MISSILE, SHIP_STATS, shipRadius } from '../shared/ships';
+import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ProjectileState, ShipState, Team, Vec3 } from '../shared/types';
 import { type Assist, NO_ASSIST } from './flight';
 import { waveKill } from './lastlight';
 import { attackerOf, momentumKill, underAttack } from './momentum';
@@ -173,6 +173,9 @@ export function launch(ctx: Ctx, ship: ShipState, speed: number): void {
   ship.overheated = false;
   ship.missileCooldown = 0;
   ship.missileReload = st.missileReload;
+  ship.flares = st.flares;
+  ship.flareReload = 0;
+  ship.flareCooldown = 0;
   ship.shieldDelay = 0;
   ship.spawnProtect = SPAWN_PROTECT;
   ship.lastHitBy = -1;
@@ -182,12 +185,17 @@ export function launch(ctx: Ctx, ship: ShipState, speed: number): void {
 
 // ------------------------------------------------------------- ship weapons
 
+/** Ids stay from 1000 to 65535: clear of ships and hardpoints, and 16 bits on the wire. */
+const FIRST_SHOT_ID = 1000;
+function nextShotId(state: Ctx['state']): number {
+  const n = state.nextProjectileId ?? 0;
+  state.nextProjectileId = (n + 1) % 60000;
+  return FIRST_SHOT_ID + n;
+}
+
 function addProjectile(ctx: Ctx, kind: ProjectileKind, ownerId: number, team: Team, pos: Vec3, dir: Vec3, speed: number, life: number, damage: number, capitalDamage: number, targetId: number): void {
-  const n = ctx.state.nextProjectileId ?? 0;
-  // Ids stay under 65536 so they fit 16 bits on the wire.
-  ctx.state.nextProjectileId = (n + 1) % 60000;
   ctx.state.projectiles.push({
-    id: 1000 + n,
+    id: nextShotId(ctx.state),
     kind,
     ownerId,
     team,
@@ -219,6 +227,15 @@ export function stepWeapons(ctx: Ctx, ship: ShipState, cmd: InputCmd): void {
     ship.missileReload = st.missileReload;
   }
 
+  // A boss carries none.
+  if ((ship.flares ?? 0) < st.flares && !ship.scale) {
+    ship.flareReload = (ship.flareReload || st.flareReload) - DT;
+    if (ship.flareReload <= 0) {
+      ship.flares = (ship.flares ?? 0) + 1;
+      ship.flareReload = 0;
+    }
+  }
+
   forward(ship.rot, fwd);
   stepLock(ctx, ship, cmd, st.lockTime);
 
@@ -227,7 +244,10 @@ export function stepWeapons(ctx: Ctx, ship: ShipState, cmd: InputCmd): void {
   if (ship.overheated && ship.heat <= HEAT_RESUME) ship.overheated = false;
   ship.fireCooldown = Math.max(0, (ship.fireCooldown ?? 0) - DT);
   ship.missileCooldown = Math.max(0, (ship.missileCooldown ?? 0) - DT);
+  ship.flareCooldown = Math.max(0, (ship.flareCooldown ?? 0) - DT);
   if (ctx.state.phase !== 'battle') return;
+
+  if (cmd.flare && !ship.lastInput?.flare && (ship.flares ?? 0) > 0 && ship.flareCooldown === 0) dropFlares(ctx, ship);
 
   if (cmd.firePrimary && !ship.overheated && ship.fireCooldown === 0) {
     fireLaser(ctx, ship, cmd.assist ?? 0);
@@ -461,6 +481,44 @@ export function breakLocks(ctx: Ctx, ship: ShipState): void {
   }
 }
 
+/**
+ * One flare to each side, falling behind. Every missile that chases this ship and sees
+ * one goes for it, and enemy locks start again from nothing. Uses nothing but the ship
+ * for the flares themselves, so a client predicts its own burst as the host makes it.
+ */
+function dropFlares(ctx: Ctx, ship: ShipState): void {
+  const { state } = ctx;
+  ship.flares = (ship.flares ?? 0) - 1;
+  ship.flareCooldown = FLARE.cooldown;
+  const pair = [-1, 1].map((side): ProjectileState => {
+    const at = rotate(ship.rot, [side * 3, -1, SHIP_STATS[ship.cls].length / 2], [0, 0, 0]);
+    const out = rotate(ship.rot, [side * FLARE.kick, -FLARE.kick / 4, 0], [0, 0, 0]);
+    return {
+      id: nextShotId(state),
+      kind: 'flare',
+      ownerId: ship.id,
+      team: ship.team,
+      pos: [ship.pos[0] + at[0], ship.pos[1] + at[1], ship.pos[2] + at[2]],
+      vel: [ship.vel[0] * FLARE.carry + out[0], ship.vel[1] * FLARE.carry + out[1], ship.vel[2] * FLARE.carry + out[2]],
+      targetId: -1,
+      // One burns a tick longer: a client tells its own flares apart by when they end.
+      life: FLARE.life + (side > 0 ? DT : 0),
+    };
+  });
+  for (const s of state.ships) if (s.lockTargetId === ship.id) s.lockProgress = 0;
+  for (const p of state.projectiles) {
+    if (p.kind !== 'missile' || p.targetId !== ship.id) continue;
+    const d = dist(p.pos, ship.pos);
+    if (d < FLARE.tooClose || d > FLARE.range) continue;
+    // The nearer one, so that it does not fly through the ship on its way.
+    const flare = dist(p.pos, pair[0]!.pos) < dist(p.pos, pair[1]!.pos) ? pair[0]! : pair[1]!;
+    for (let i = 0; i < 3; i++) toT[i] = flare.pos[i]! - p.pos[i]!;
+    if (dot(p.vel, toT) > 0 && sightTo(p.pos, flare.pos)) p.targetId = flare.id;
+  }
+  state.projectiles.push(...pair);
+  ctx.events.push({ type: 'flare', shipId: ship.id, pos: [...pair[0]!.pos] });
+}
+
 // ------------------------------------------------------------------- turrets
 
 export function stepTurrets(ctx: Ctx): void {
@@ -511,9 +569,8 @@ export function stepTurrets(ctx: Ctx): void {
 const heading: Vec3 = [0, 0, 0];
 const want: Vec3 = [0, 0, 0];
 
-function steerMissile(ctx: Ctx, vel: Vec3, pos: Vec3, targetId: number): void {
-  const tp = targetPos(ctx.state, targetId)!;
-  leadPoint(pos, tp, targetVel(ctx.state, targetId), MISSILE.speed, want);
+function steerMissile(vel: Vec3, pos: Vec3, tp: Vec3, tv: Vec3): void {
+  leadPoint(pos, tp, tv, MISSILE.speed, want);
   for (let i = 0; i < 3; i++) {
     want[i]! -= pos[i]!;
     heading[i] = vel[i]! / MISSILE.speed;
@@ -557,13 +614,24 @@ export function stepProjectiles(ctx: Ctx): void {
   for (let i = 0; i < list.length; i++) {
     const p = list[i]!;
     const life = (p.life = (p.life ?? 1) - DT);
+    let flare: ProjectileState | undefined;
     if (p.kind === 'missile' && p.targetId >= 0) {
-      if (isTarget(ctx, p.team, p.targetId)) steerMissile(ctx, p.vel, p.pos, p.targetId);
+      if (p.targetId >= FIRST_SHOT_ID) flare = list.find((f) => f.id === p.targetId && f.kind === 'flare' && f.life! > 0);
+      if (flare) steerMissile(p.vel, p.pos, flare.pos, flare.vel);
+      else if (isTarget(ctx, p.team, p.targetId)) steerMissile(p.vel, p.pos, targetPos(state, p.targetId)!, targetVel(state, p.targetId));
       else p.targetId = -1;
     }
     const dx = p.vel[0] * DT;
     const dy = p.vel[1] * DT;
     const dz = p.vel[2] * DT;
+    if (p.kind === 'flare') {
+      if (life <= 0 || segmentHit(p.pos[0], p.pos[1], p.pos[2], dx, dy, dz) >= 0) continue;
+      p.pos[0] += dx;
+      p.pos[1] += dy;
+      p.pos[2] += dz;
+      list[kept++] = p;
+      continue;
+    }
 
     let t = 2;
     let ship: ShipState | undefined;
@@ -617,6 +685,14 @@ export function stepProjectiles(ctx: Ctx): void {
     const wall = segmentHit(p.pos[0], p.pos[1], p.pos[2], dx, dy, dz);
     const blocked = wall >= 0 && wall < t;
     if (blocked) t = wall;
+    if (flare) {
+      const e = sphereHit(p.pos, dx, dy, dz, flare.pos, FLARE.fuse);
+      if (e < t) {
+        for (let k = 0; k < 3; k++) at[k] = p.pos[k]! + p.vel[k]! * DT * e;
+        burst(ctx, p.kind, p.id, p.team, at, p.ownerId, p.damage ?? 0, undefined);
+        continue;
+      }
+    }
 
     if (t > 1) {
       p.pos[0] += dx;

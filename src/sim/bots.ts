@@ -1,7 +1,7 @@
 import { TICK_DT } from '../shared/constants';
 import { acos, atan2, cos, exp, sin } from '../shared/dmath';
 import { ASTEROIDS, CAPITALS, HANGAR, MOON, MOON_FRAME, STATION, canyonCrossV, canyonLongU, moonHeight } from '../shared/map';
-import { LASER, SHIP_STATS, shipRadius } from '../shared/ships';
+import { FLARE, LASER, SHIP_STATS, shipRadius } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
 import { sightTo } from './combat';
 import { turnFactor } from './flight';
@@ -543,6 +543,7 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
     cmd.fireSecondary = false;
     cmd.evade = 0;
     cmd.cycleTarget = false;
+    cmd.flare = undefined;
     // The slot may have been a controller pilot's before this bot took the seat.
     cmd.assist = undefined;
   }
@@ -758,7 +759,15 @@ function noticeTarget(ctx: Ctx, ship: ShipState, b: BotBrain, tp: Vec3 | undefin
   b.sight = dist(tp, ship.pos) < 1700 && sightTo(ship.pos, tp);
 }
 
-/** Notice an incoming missile once, and dodge it at a distance that depends on skill. */
+/** How fast a missile comes up on a ship that flies away from it, m/s: for judging whether the roll is ready in time. */
+const CHASE_SPEED = 260;
+
+/**
+ * Notice an incoming missile once, and dodge it at a distance that depends on skill.
+ * The roll is free, so it comes first. Flares are for when it will not be ready in
+ * time, and for a run on a target that a roll would spoil. They use no random
+ * number, so bots without flares fly exactly as if there were none.
+ */
 function dodgeMissile(ctx: Ctx, ship: ShipState, b: BotBrain, cmd: InputCmd): void {
   if (ship.scale) return; // too heavy to roll away
   let near = Infinity;
@@ -779,7 +788,12 @@ function dodgeMissile(ctx: Ctx, ship: ShipState, b: BotBrain, cmd: InputCmd): vo
     b.dodgeAt = rand(ctx.state) < lerp(0.4, 0.92, ctx.skill) ? lerp(160, 420, rand(ctx.state)) : 0;
   }
   if (b.dodgeAt === 0 || !from) return;
-  if (near < b.dodgeAt && (ship.evadeCooldown ?? 0) === 0) {
+  // A beginner drops them late, often too late, or does not think of it.
+  const recalls = (id * 0.618034) % 1 < lerp(0.4, 1, ctx.skill);
+  const rollIn = ship.evadeCooldown ?? 0;
+  if (recalls && (ship.flares ?? 0) > 0 && ship.flareCooldown === 0 && near < b.dodgeAt * lerp(0.4, 1.3, ctx.skill) && near < FLARE.range && (b.mode === 'strike' || rollIn > near / CHASE_SPEED)) {
+    cmd.flare = true;
+  } else if (near < b.dodgeAt && rollIn === 0) {
     cmd.evade = rand(ctx.state) < 0.5 ? -1 : 1;
   } else if (near < 900 && b.mode === 'hunt' && b.calm === 0) {
     sideways(ctx, b.goal, 0.3);

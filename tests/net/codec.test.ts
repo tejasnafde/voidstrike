@@ -51,9 +51,12 @@ const full: Required<ShipState> = {
   overheated: true,
   missileCooldown: 0.7,
   missileReload: 11,
+  flares: 1,
+  flareReload: 17.5,
+  flareCooldown: 0.9,
   shieldDelay: 4,
   spawnProtect: 2.5,
-  lastInput: input({ seq: 40_000, pitch: -1, yaw: 0.25, roll: 1, throttle: 1, boost: true, fireSecondary: true, evade: -1 }),
+  lastInput: input({ seq: 40_000, pitch: -1, yaw: 0.25, roll: 1, throttle: 1, boost: true, fireSecondary: true, evade: -1, flare: true }),
   nextCls: 'bomber',
   lastHitBy: 0,
   lastHitAge: 5,
@@ -295,7 +298,7 @@ test('aim assist reaches the host as the pilot predicts with it, and costs a mou
     INPUT.write(o, input({ seq: 5, assist }));
     return o.done();
   };
-  for (const assist of [0.5, 1]) expect(INPUT.read(new Reader(bytes(assist))).assist).toBe(asSent(input({ assist })).assist);
+  for (const assist of [0.01, 0.5, 1]) expect(INPUT.read(new Reader(bytes(assist))).assist).toBe(asSent(input({ assist })).assist);
   expect(INPUT.read(new Reader(bytes(1))).assist).toBe(1);
   expect(INPUT.read(new Reader(bytes())).assist).toBeUndefined();
   expect(bytes(0)).toEqual(bytes());
@@ -304,6 +307,41 @@ test('aim assist reaches the host as the pilot predicts with it, and costs a mou
   const latch = new InputLatch();
   latch.frame(input({ assist: 1 }));
   expect(latch.tick().assist).toBe(1);
+});
+
+test('the flare button crosses the wire with every other button, and costs a byte only while it is down', () => {
+  const sent = (c: Parameters<typeof input>[0]): Uint8Array => {
+    const o = new Writer();
+    INPUT.write(o, input({ seq: 5, ...c }));
+    return o.done();
+  };
+  for (const flare of [undefined, true]) {
+    for (const evade of [-1, 0, 1] as const) {
+      for (const assist of [undefined, 0.5, 1]) {
+        for (const fireSecondary of [false, true]) {
+          const c = { flare, evade, assist, fireSecondary };
+          const got = INPUT.read(new Reader(sent(c)));
+          expect(got).toMatchObject({ seq: 5, evade, fireSecondary, cycleTarget: false });
+          expect(got.flare).toBe(flare);
+          expect(got.assist).toBe(asSent(input(c)).assist);
+          expect(asSent(input(c)).flare).toBe(flare);
+        }
+      }
+    }
+  }
+  expect(sent({ flare: false })).toEqual(sent({}));
+  expect(sent({ flare: true })).toHaveLength(sent({}).length + 1);
+  expect(sent({ flare: true, assist: 1 })).toHaveLength(sent({ assist: 1 }).length);
+  // No sender says "one more byte" and then nothing with it.
+  const bad = sent({ flare: true });
+  bad[bad.length - 1] = 0;
+  expect(() => INPUT.read(new Reader(bad))).toThrow(RangeError);
+  expect(() => INPUT.read(new Reader(bad.slice(0, -1)))).toThrow(RangeError);
+
+  const latch = new InputLatch();
+  latch.frame(input({ flare: true }));
+  latch.frame(input());
+  expect([latch.tick().flare, latch.tick().flare]).toEqual([true, undefined]);
 });
 
 test('an input survives being sent twice unchanged', () => {

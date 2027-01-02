@@ -75,6 +75,7 @@ export function launchEnemy(ctx: Ctx, ship: ShipState, humans: number): void {
   launch(ctx, ship, LAUNCH_SPEED);
   if (!boss) return;
   ship.scale = LAST_LIGHT.boss.scale;
+  ship.flares = 0;
   ship.hull = ship.hullMax = LAST_LIGHT.boss.hull;
   ship.shield = ship.shieldMax = LAST_LIGHT.boss.shield;
   // Too big for the hangar: it waits outside, above the way the others take.

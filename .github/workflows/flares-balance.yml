@@ -1,0 +1,43 @@
+name: Flares balance (temporary)
+on:
+  push:
+    branches: ['hub/flares-**']
+permissions:
+  contents: read
+jobs:
+  flares:
+    if: contains(github.event.head_commit.message, '[balance]')
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dogfight, fleet]
+        flares: ['0', '1']
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx vitest run tests/sim/flares.balance.test.ts --silent=false
+        env: { BALANCE: '1', MODE: '${{ matrix.mode }}', FLARES: '${{ matrix.flares }}', SEEDS: '100' }
+  modes:
+    if: contains(github.event.head_commit.message, '[modes]')
+    strategy:
+      fail-fast: false
+      matrix:
+        file: [balance, lastlight.balance]
+        flares: ['0', '1']
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - if: matrix.flares == '0'
+        run: sed -i -E 's/^    flares. [0-9]+,$/    flares{} 0,/; s/flares\{\}/flares:/' src/shared/ships.ts && grep -c 'flares. 0,' src/shared/ships.ts
+      - run: npx vitest run tests/sim/${{ matrix.file }}.test.ts --silent=false
+        env: { BALANCE: '1', SEEDS: '60' }

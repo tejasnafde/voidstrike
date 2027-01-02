@@ -23,6 +23,8 @@ const SNAP_DISTANCE = 60;
 const EASE = 12;
 /** Ids for shots drawn from prediction, clear of every sim id. */
 const LOCAL_SHOT_ID = 1_000_000;
+/** Hours of play above the lasers. */
+const LOCAL_FLARE_ID = 3_000_000;
 
 const NO_TURN: Quat = [0, 0, 0, 1];
 
@@ -170,10 +172,10 @@ export class ClientCore {
     return this.sim.step(this.predInput);
   }
 
-  /** Own shots and rolls are shown the moment the button goes down, so the host's copy is dropped. */
+  /** Own shots, flares and rolls are shown the moment the button goes down, so the host's copy is dropped. */
   private isForetold(e: SimEvent): boolean {
     if (this.localShipId === null) return false;
-    return (e.type === 'fire' && e.kind === 'laser' && e.ownerId === this.localShipId) || (e.type === 'evade' && e.shipId === this.localShipId);
+    return (e.type === 'fire' && e.kind === 'laser' && e.ownerId === this.localShipId) || ((e.type === 'evade' || e.type === 'flare') && e.shipId === this.localShipId);
   }
 
   private reconcile(state: WorldState, first: boolean): void {
@@ -203,7 +205,7 @@ export class ClientCore {
     return {
       ...state,
       ships: state.ships.map((s) => (s.pilotId === null ? { ...s, pilotId: `#${s.id}` } : s)),
-      projectiles: state.projectiles.filter((p) => this.isOwnLaser(p)),
+      projectiles: state.projectiles.filter((p) => this.isOwnShot(p)),
       capitals: state.capitals.map((c) => ({ ...c, hardpoints: c.hardpoints.map((h) => ({ ...h, cooldown: 1e6 })) })),
     };
   }
@@ -220,8 +222,9 @@ export class ClientCore {
     return { ...drawn, pos: [drawn.pos[0] + e[0], drawn.pos[1] + e[1], drawn.pos[2] + e[2]], rot: mul(this.errRot, drawn.rot) };
   }
 
-  private isOwnLaser(p: ProjectileState): boolean {
-    return p.kind === 'laser' && p.ownerId === this.localShipId;
+  /** Shots that leave the ship the moment the button goes down. */
+  private isOwnShot(p: ProjectileState): boolean {
+    return (p.kind === 'laser' || p.kind === 'flare') && p.ownerId === this.localShipId;
   }
 
   // ------------------------------------------------------------ everyone else
@@ -262,8 +265,8 @@ export class ClientCore {
       capitals: from.capitals,
       ships,
       projectiles: [
-        ...this.decoder.shotsAt(at).filter((p) => !this.isOwnLaser(p)),
-        ...this.sim.state.projectiles.filter((p) => this.isOwnLaser(p)).map((p) => ({ ...this.smoother.shot(p, alpha), id: localShotId(p, seq) })),
+        ...this.decoder.shotsAt(at).filter((p) => !this.isOwnShot(p)),
+        ...this.sim.state.projectiles.filter((p) => this.isOwnShot(p)).map((p) => ({ ...this.smoother.shot(p, alpha), id: localShotId(p, seq) })),
       ],
     };
   }
@@ -315,7 +318,7 @@ function place(a: ShipState, b: ShipState | undefined, ta: number, tb: number | 
   return { pos: lerp3(a.pos, b.pos, t), rot: nlerp(a.rot, b.rot, t), vel: lerp3(a.vel, b.vel, t) };
 }
 
-/** A replay may number a shot anew. The input tick it burns out on stays the same, and one ship fires one laser a tick. */
+/** A replay may number a shot anew. The input tick it burns out on stays the same, and no two lasers of a ship, or two flares, end on one tick. */
 function localShotId(p: ProjectileState, seq: number): number {
-  return LOCAL_SHOT_ID + (p.life === undefined ? p.id : Math.round(seq + p.life * TICK_RATE));
+  return (p.kind === 'flare' ? LOCAL_FLARE_ID : LOCAL_SHOT_ID) + (p.life === undefined ? p.id : Math.round(seq + p.life * TICK_RATE));
 }

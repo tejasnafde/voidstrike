@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import type { ProjectileState } from '../../shared/types';
+import { FLARE } from '../../shared/ships';
 import { TEAM_HDR } from '../palette';
 import { PREMULTIPLIED, QUAD } from './pool';
 
 const MAX = 700;
+/** Burning pieces one flare breaks into, and how far they spread, metres. */
+const FAN = 6;
+const SPREAD = 24;
 
 const VERT = /* glsl */ `
 in vec4 aPos;  // xyz, half length
@@ -40,7 +44,7 @@ void main(){
   outColor = vec4(vTint.rgb * (halo * 5. + core * vTint.a) + vec3(core * vTint.a * .62), 0.);
 }`;
 
-/** Lasers, flak shells and missile motors: rewritten every frame from the world state. */
+/** Lasers, flak shells, missile motors and flares: rewritten every frame from the world state. */
 export class Bolts {
   readonly object = new THREE.Group();
   private readonly geometry = new THREE.InstancedBufferGeometry();
@@ -76,15 +80,19 @@ export class Bolts {
   }
 
   update(projectiles: readonly ProjectileState[], pixelAngle: number): void {
-    const n = Math.min(projectiles.length, MAX);
+    let n = 0;
     const a = this.data;
     let missiles = 0;
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < projectiles.length && n < MAX; i++) {
       const p = projectiles[i]!;
       const v = p.vel;
       const s = 1 / Math.max(1e-3, Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));
       const c = TEAM_HDR[p.team];
-      const o = i * 12;
+      if (p.kind === 'flare') {
+        n = this.fan(p, n);
+        continue;
+      }
+      const o = n++ * 12;
       const laser = p.kind === 'laser';
       const missile = p.kind === 'missile';
       // Missiles: the motor sits behind the body.
@@ -115,6 +123,46 @@ export class Bolts {
     this.bodies.visible = missiles > 0;
     if (missiles > 0) this.bodies.instanceMatrix.needsUpdate = true;
     this.material.uniforms.uPxAngle!.value = pixelAngle;
+  }
+
+  /**
+   * The pieces of one flare, from its state alone, so a player who joins in the middle
+   * sees the same. They open like a fan across its way and lag behind it.
+   */
+  private fan(p: ProjectileState, from: number): number {
+    const a = this.data;
+    const left = p.life ?? 0;
+    const age = Math.max(0, FLARE.life - left);
+    const open = SPREAD * (1 - Math.exp(-2.2 * age));
+    const fade = Math.min(1, left / 0.5);
+    this.d.set(p.vel[0], p.vel[1], p.vel[2]).normalize();
+    this.p.set(this.d.z, 0, -this.d.x);
+    if (this.p.lengthSq() < 1e-4) this.p.set(1, 0, 0);
+    this.p.normalize();
+    // Across the way it goes: p, and d x p.
+    const ux = this.d.y * this.p.z - this.d.z * this.p.y;
+    const uy = this.d.z * this.p.x - this.d.x * this.p.z;
+    const uz = this.d.x * this.p.y - this.d.y * this.p.x;
+    let n = from;
+    for (let k = 0; k < FAN && n < MAX; k++) {
+      const turn = k * 2.4 + 0.7;
+      // The first stays in the middle: that is where the missile goes.
+      const r = open * Math.sqrt(k / FAN);
+      const c = Math.cos(turn) * r;
+      const s = Math.sin(turn) * r;
+      const back = -open * 0.5 * (k / FAN);
+      const flicker = 0.75 + 0.25 * Math.sin(age * 47 + k * 2.1 + p.ownerId);
+      const o = n++ * 12;
+      a[o] = p.pos[0] + this.p.x * c + ux * s + this.d.x * back;
+      a[o + 1] = p.pos[1] + this.p.y * c + uy * s + this.d.y * back;
+      a[o + 2] = p.pos[2] + this.p.z * c + uz * s + this.d.z * back;
+      a[o + 3] = 1;
+      a[o + 4] = this.d.x; a[o + 5] = this.d.y; a[o + 6] = this.d.z;
+      a[o + 7] = (k === 0 ? 5 : 3.2) * (0.4 + 0.6 * fade);
+      const gain = fade * flicker;
+      a[o + 8] = 1.5 * gain; a[o + 9] = 0.95 * gain; a[o + 10] = 0.5 * gain; a[o + 11] = 30 * gain;
+    }
+    return n;
   }
 
   dispose(): void {
