@@ -141,8 +141,8 @@ test('a dead pilot watches a living teammate, and the target button goes to the 
 });
 
 // Bots only. GitHub plays 40 matches and prints the numbers; a few are enough on a busy machine.
-test('bots fight their rounds out', { timeout: 900_000 }, () => {
-  const seeds = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env.CI ? 200 : 4;
+test('bots fight their rounds out', { timeout: 300_000 }, () => {
+  const seeds = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env.CI ? 40 : 4;
   const wins = { helios: 0, umbra: 0, draw: 0 };
   const won = [0, 0];
   const rounds: number[] = [];
