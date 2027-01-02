@@ -9,8 +9,9 @@ Four places for new maps. Concept only: nothing here is in the game yet.
 | Icefall, a comet breaking up at its sun | medium | [icefall.md](icefall.md) |
 | Hollow, a world with a sun inside | large, the biggest | [hollow.md](hollow.md) |
 
-Every game mode is meant to work in every place. Positions in the plans are the ones the scenes use,
-in metres, except where a picture moves a ship for the view (see below).
+Every game mode is meant to work in every place. Sizes in the plans and the scenes agree, but a plan is the
+layout to build and a scene is only built where its camera looks: Icefall's far lobe and melt hall, for
+example, exist only in the plan.
 
 ## How the pictures are made
 - `render/<place>.py` builds the scene in Blender 4.5 from noise and simple shapes, with the real ships
@@ -24,7 +25,7 @@ VS_MODELS=models-plain blender -b --factory-startup -P docs/locations/render/run
 python3 docs/locations/render/grade.py out out          # needs numpy and pillow
 node docs/locations/render/plans.mjs out
 ```
-Do not run Blender on a small machine: a picture needs 1 to 10 minutes on a 4-core GitHub runner.
+Do not run Blender on a small machine: a full-size picture took 3 to 17 minutes on a 4-core GitHub runner.
 
 ## What would look different in the game
 - Light here bounces and every lamp casts true shadows. In the game most of that is one shadow map and baked or faked light.

@@ -162,7 +162,7 @@ def over(s, sky, L=0, T=1):
 
 def glasswake_wow(s):
     R = 14000.0
-    sky = nebula(s, 5, (0.10, 0.018, 0.010), (0.020, 0.022, 0.040), 0.8) + stars(s, 26000, 3, 0.9)
+    sky = nebula(s, 5, (0.17, 0.028, 0.014), (0.022, 0.026, 0.050), 0.8) + stars(s, 26000, 3, 2.2)
     gap = lambda d: 320 + 1480 * np.exp(-(np.maximum(d, 0) / 2600.0) ** 1.15)  # noqa: E731
     def f(p, t):
         rho = np.sqrt(np.maximum(p[:, 1] ** 2 + (p[:, 2] + R) ** 2, 1))
@@ -183,7 +183,7 @@ def glasswake_wow(s):
     L, T = s.march(f, 50, 24000, 150)
     img = over(s, sky, L, T)
     img += rays(s, img, np.array((0, 9000, -2200 - 3000)), 0.35, gain=0.10)
-    return finish(s, img, 1.25, 0.55, 0.9)
+    return finish(s, img, 1.7, 0.5, 1.0)
 
 
 def glasswake_play(s):

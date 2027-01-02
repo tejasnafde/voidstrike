@@ -190,7 +190,7 @@ const plans = {
     c += w.line(curve((a) => th(a, 7170), a0 + 0.25, 1.25, 60), 'stroke="#c08a5a" stroke-width="12"');
     c += long(w, [th(a0 - 0.05, 13600), th(a0, 10800), th(a0, 8300), th(a0 + 0.10, 6750), th(a0 + 0.45, 6900), ...[-1.3, -0.7, -0.1, 0.5, 0.95].map((a) => th(a, 7050)), th(1.3, 6000), th(1.45, 3600), th(1.35, 1500)]);
     [th(a0 - 0.02, 12300), th(a0, 8900), th(-0.95, 7050), th(0.7, 7050), th(1.42, 3000)].forEach(([x, y], i) => { c += stage(w, x, y, i + 1); });
-    c += w.text(-2700, -3700, 'Throat: 1.4 km wide,\n3.6 km deep', { size: 15 }) + w.text(3000, -3100, 'Canyon: 600 m wide,\n330 m deep', { size: 15 }) + w.text(-3400, 2600, 'Battle zone:\nthe open middle', { size: 15 }) + w.text(1900, 9000, 'Shell, 4 km thick', { c: DIM, size: 15 });
+    c += w.text(-2700, -3700, 'Throat: 1.4 km wide,\n3.6 km deep', { size: 15 }) + w.text(3000, -3100, 'Canyon: 600 m wide,\n330 m deep', { size: 15 }) + w.text(-3400, 2600, 'Battle zone:\nthe open middle', { size: 15 }) + w.text(1900, 9000, 'Shell, 3.6 km thick', { c: DIM, size: 15 });
     c += w.bar(-10800, -10900, 4000, '4 km');
     return sheet('HOLLOW', 'Battle zone: cut through the middle', 'Long route: cut through the hole, 27 km', ['1 Round the cage', '2 Spires', '3 Canyon floor'], b, c, 'Noon: beams of light that turn with the shutters');
   },
