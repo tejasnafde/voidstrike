@@ -5,7 +5,7 @@ import { createRenderer } from '..';
 import { buildCapitalModel, buildShipModel, preloadShipModels } from '../ships';
 import { FakeBattle, moonPoint } from './battle';
 import { placeholderModels } from './placeholders';
-import { SimMatch } from './simMatch';
+import { SimMatch, findFlares } from './simMatch';
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -51,6 +51,17 @@ const renderer = createRenderer(canvas, {
   fixedResolution: params.has('fixed'),
   immediate: true,
   cameraOverride(camera, dt) {
+    if (burst && burst.view !== 'chaser') {
+      const near = burst.view === 'near';
+      const f = match!.state.projectiles.filter((p) => p.kind === 'flare' && p.ownerId === burst.shipId);
+      if (f[0]) burst.at.fromArray(f[0].pos).lerp(new THREE.Vector3().fromArray(f[1]?.pos ?? f[0].pos), 0.5);
+      camera.position.copy(burst.at).add(new THREE.Vector3(0.75, 0.3, 0.6).setLength(near ? 230 : 1000));
+      camera.up.copy(up);
+      camera.lookAt(burst.at);
+      camera.fov = 55;
+      camera.updateProjectionMatrix();
+      return true;
+    }
     if (view !== 'photo') return false;
     spotTime += dt;
     if (custom.on) {
@@ -72,10 +83,15 @@ const renderer = createRenderer(canvas, {
 });
 // ?real: the model files of the game, which take the place of the code-built ships once loaded.
 if (params.has('real')) void preloadShipModels(renderer.gl);
+/**
+ * ?flares=near|far|chaser&age=0.9: a burst that fools a missile in a real bots match, seen from 230 m, from 1000 m
+ * or by the pilot who fired. Flies up to that many seconds after it and stops; body[data-ok] is set then.
+ */
+const burst = params.has('flares') ? { view: params.get('flares'), at: new THREE.Vector3(), ...findFlares(Number(params.get('seed') ?? 7)) } : null;
 let battle = new FakeBattle();
 /** A real bots-only match, when it is the one on screen. The effect keys only drive the scripted battle. */
-let match: SimMatch | null = params.has('sim') ? new SimMatch() : null;
-let follow = 0;
+let match: SimMatch | null = burst ? burst.match : params.has('sim') ? new SimMatch() : null;
+let follow = burst?.shooterId ?? 0;
 
 /** Whichever flagship the current view can see. */
 const nearCapital = (): number => (view === 'photo' && spot === 1 ? 1 : 0);
@@ -149,7 +165,13 @@ function loop(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   ms += (dt * 1000 - ms) * 0.05;
-  step(paused ? 0 : dt);
+  if (burst && !paused) {
+    step(1 / 20);
+    if (match!.state.tick >= burst.tick + 60 * Number(params.get('age') ?? 0.9)) {
+      paused = true;
+      document.body.dataset.ok = '1';
+    }
+  } else step(paused ? 0 : dt);
   if (now - shown > 400) {
     shown = now;
     const name = view === 'photo' ? SPOTS[spot]!.name : view === 'hangar' ? 'Hangar' : view === 'chase' ? 'Chase camera' : 'Spectate';

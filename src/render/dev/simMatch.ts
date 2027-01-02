@@ -35,3 +35,22 @@ export class SimMatch {
     return { state: this.sim.state, events };
   }
 }
+
+/** The first burst of flares in this match that fools a missile, with the match a second before it. */
+export function findFlares(seed: number): { match: SimMatch; tick: number; shipId: number; shooterId: number } {
+  const probe = new SimMatch(seed);
+  for (;;) {
+    probe.step(TICK_DT);
+    const { state, events } = probe.frame();
+    if (state.phase !== 'battle') throw new Error('no flares in this match');
+    for (const e of events) {
+      const flares = e.type === 'flare' ? state.projectiles.filter((p) => p.kind === 'flare' && p.ownerId === e.shipId).map((p) => p.id) : [];
+      const fooled = state.projectiles.find((p) => p.kind === 'missile' && flares.includes(p.targetId));
+      if (e.type !== 'flare' || !fooled) continue;
+      const match = new SimMatch(seed);
+      while (match.state.tick < state.tick - 60) match.step(TICK_DT);
+      match.frame();
+      return { match, tick: state.tick, shipId: e.shipId, shooterId: fooled.ownerId };
+    }
+  }
+}

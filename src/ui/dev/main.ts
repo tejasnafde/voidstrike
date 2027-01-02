@@ -63,6 +63,9 @@ const ahead = (me: ShipState, t: ShipState | undefined, near: number, far: numbe
   return -l[2] > near && -l[2] < far && Math.abs(l[0]) < -l[2] * 0.3 && Math.abs(l[1]) < -l[2] * 0.22;
 };
 
+/** Metres to the nearest missile that chases this ship. */
+const hunter = (s: WorldState, me: ShipState): number => Math.min(Infinity, ...s.projectiles.filter((p) => p.kind === 'missile' && p.targetId === me.id).map((p) => Math.hypot(...toLocal(me.pos, me.rot, p.pos))));
+
 const inFront = (s: WorldState, me: ShipState, far: number): boolean => {
   const l = toLocal(me.pos, me.rot, s.capitals[1 - me.team]!.pos);
   return -l[2] > 400 && -l[2] < far && Math.abs(l[0]) < -l[2] * 0.5 && Math.abs(l[1]) < -l[2] * 0.3;
@@ -73,6 +76,8 @@ const MOMENTS: Record<string, { text: string; mode?: GameMode; when: Moment }> =
   fight: { text: 'Fight, lock building', when: (s, me) => s.phase === 'battle' && s.timeLeft < 560 && ahead(me, foe(s, me), 180, 700) && me.lockProgress > 0.3 && me.lockProgress < 0.9 && me.heat > 0.25 },
   locked: { text: 'Missile lock', mode: 'dogfight', when: (s, me) => s.timeLeft < 520 && ahead(me, foe(s, me), 250, 900) && me.lockProgress >= 1 && me.shield < me.shieldMax * 0.7 },
   missile: { text: 'Under fire, missile inbound', when: (s, me) => s.timeLeft < 560 && me.hull < me.hullMax * 0.6 && s.projectiles.some((p) => p.kind === 'missile' && p.targetId === me.id) },
+  flares: { text: 'Missile inbound, flares left', when: (s, me) => s.phase === 'battle' && me.alive && (me.flares ?? 0) > 0 && !me.flareCooldown && hunter(s, me) > 200 && hunter(s, me) < 700 },
+  noflares: { text: 'Missile inbound, no flares left', when: (s, me) => s.phase === 'battle' && me.alive && !me.flares && hunter(s, me) > 150 && hunter(s, me) < 900 },
   astern: { text: 'Target off the screen', when: (s, me) => { const t = foe(s, me); return s.timeLeft < 570 && !!t && toLocal(me.pos, me.rot, t.pos)[2] > 100; } },
   flagship: { text: 'Attack on the flagship', when: (s, me) => { const c = s.capitals.find((x) => x.team !== me.team)!; const l = toLocal(me.pos, me.rot, c.pos); return s.phase === 'battle' && -l[2] > 500 && -l[2] < 1100 && Math.abs(l[0]) < 250 && Math.abs(l[1]) < 200 && c.hardpoints.some((p) => p.kind === 'shieldgen' && p.hp < p.hpMax * 0.8); } },
   contest: { text: 'Contest, bar leaning', when: (s, me) => s.phase === 'battle' && me.alive && s.momentum?.attacker === null && Math.abs(s.momentum.bar) > 0.6 },
