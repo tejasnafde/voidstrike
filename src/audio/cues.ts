@@ -134,6 +134,13 @@ export class CueTracker {
       case 'lock':
         if (own(e.shipId)) mine('lockOn', 0.6, 9);
         break;
+      case 'momentum':
+        // Ours to attack: the lock chime, lower. Theirs: the shield alarm.
+        if (me && e.attacker !== null) {
+          if (e.attacker === me.team) mine('lockOn', 0.8, 9, 0.75, 0.3);
+          else mine('shieldDown', 0.8, 9, 0.9, 0.3);
+        } else if (e.attacker === null) mine('gunsReady', 0.6, 7);
+        break;
       case 'phase':
         break; // The score answers phase changes.
     }

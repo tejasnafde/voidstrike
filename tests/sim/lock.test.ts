@@ -6,7 +6,7 @@ import type { ShipClassId, Vec3 } from '../../src/shared/types';
 import { sightTo } from '../../src/sim/combat';
 import { lookAlong, normalize } from '../../src/sim/vec';
 import { HARDPOINTS } from '../../src/sim/world';
-import { duel, input, inputs, place, run } from './helpers';
+import { attack, duel, input, inputs, place, run } from './helpers';
 
 /**
  * Fly a human-like straight approach at a generator from `offset` (world metres from the generator),
@@ -24,6 +24,7 @@ function approachGenerator(opts: {
 }): { seconds: number | null; lockedId: number; sawSight: boolean } {
   const { cls, generatorIndex, offset, staleShipAt, flankerAt, pressCycle = false, wobble = false, maxSec = 6 } = opts;
   const { sim, a, b } = duel(3000, { mode: 'fleet' });
+  attack(sim, 0);
   a.cls = cls;
   const cap = CAPITALS[1];
   const genId = cap.id + 1 + generatorIndex;
@@ -130,5 +131,28 @@ describe('human missile lock on enemy shield generators', () => {
     });
     expect(r.seconds).not.toBeNull();
     expect(r.seconds!).toBeLessThanOrEqual(SHIP_STATS.fighter.lockTime + 0.2);
+  });
+
+  test('an enemy ship in the corner of the view does not keep the lock from a generator under the nose', () => {
+    const genPos = HARDPOINTS.get(CAPITALS[1].id + 1)!.pos;
+    // 0.25 and 0.5 rad off the line: inside the lock cone, and outside it but still on screen.
+    for (const side of [330, 700]) {
+      const r = approachGenerator({
+        cls: 'fighter', generatorIndex: 0, offset: [0, 120, -1400],
+        staleShipAt: [genPos[0] + side, genPos[1] + 120, genPos[2] - 130],
+      });
+      expect(r.seconds, `${side} m to the side`).not.toBeNull();
+      expect(r.seconds!).toBeLessThanOrEqual(SHIP_STATS.fighter.lockTime + 0.15);
+    }
+  });
+
+  test('outside an attack no generator can be locked', () => {
+    const { sim, a } = duel(3000, { mode: 'fleet' });
+    const p = HARDPOINTS.get(CAPITALS[1].id + 1)!.pos;
+    place(a, [p[0], p[1] + 120, p[2] - 1400]);
+    a.rot = lookAlong(normalize([0, -120, 1400]));
+    a.lockTargetId = -1;
+    run(sim, 90, inputs([0, input({ throttle: 0 })]));
+    expect(HARDPOINTS.has(a.lockTargetId)).toBe(false);
   });
 });

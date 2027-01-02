@@ -26,6 +26,8 @@ interface Game {
   behindAttacked: boolean;
   wasBehind: boolean;
   finale: number;
+  /** Done to both flagships together. */
+  damage: number;
   kills: number;
   /** Plain crashes within 300 m of the flagship during a finale. */
   bayCrashes: number;
@@ -50,6 +52,7 @@ test.skipIf(!env.BALANCE)('balance', { timeout: 1_800_000 }, () => {
       attacksPerMatch: +(games.reduce((s, g) => s + g.attacks[0] + g.attacks[1], 0) / n).toFixed(1),
       bothAttacked: share((g) => g.attacks[0] > 0 && g.attacks[1] > 0),
       behindGotAttack: `${behind.filter((g) => g.behindAttacked).length}/${behind.length}`,
+      damagePerAttack: Math.round(games.reduce((s, g) => s + g.damage, 0) / Math.max(1, games.reduce((s, g) => s + g.attacks[0] + g.attacks[1], 0))),
       sawFinale: share((g) => g.finale >= 0),
       kills: mid((g) => g.kills), bayCrashes: games.reduce((s, g) => s + g.bayCrashes, 0),
       msPerStep: +(games.reduce((s, g) => s + g.ms, 0) / n).toFixed(4),
@@ -63,7 +66,7 @@ function play(skill: number, seed: number): Game {
     if (hull) c.hull = c.hullMax = hull;
     for (const h of c.hardpoints) if (gen && h.kind === 'shieldgen') h.hp = h.hpMax = gen;
   }
-  const g: Game = { winner: null, by: 'clock', sec: 0, firstAttack: Infinity, attacks: [0, 0], behindAttacked: false, wasBehind: false, finale: -1, kills: 0, bayCrashes: 0, ms: 0 };
+  const g: Game = { winner: null, by: 'clock', sec: 0, firstAttack: Infinity, attacks: [0, 0], behindAttacked: false, wasBehind: false, finale: -1, damage: 0, kills: 0, bayCrashes: 0, ms: 0 };
   let behind: Team | null = null;
   const t0 = performance.now();
   while (sim.state.phase !== 'ended') {
@@ -92,6 +95,7 @@ function play(skill: number, seed: number): Game {
     }
   }
   g.ms = (performance.now() - t0) / sim.state.tick;
+  g.damage = sim.state.capitals.reduce((n, c) => n + damageTaken(c), 0);
   g.winner = sim.state.winner;
   g.sec = Math.round(sim.state.tick / 60 - 5);
   if (g.by === 'clock' && sim.state.capitals.some((c) => !c.alive)) g.by = 'hull';

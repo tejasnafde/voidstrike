@@ -200,9 +200,9 @@ function shipScore(ctx: Ctx, ship: ShipState, b: BotBrain, e: ShipState, claimed
   return s;
 }
 
-/** Seat 1 of each team is the first to go home when its flagship is attacked. Seat 4 and any bomber work on the enemy one. */
+/** Seat 1 of each team is the first to go home when its flagship is attacked. Seats 0 and 4 and any bomber work on the enemy one; the rest escort them. */
 const isDefender = (ship: ShipState): boolean => ship.id % 5 === 1;
-const isStriker = (ship: ShipState): boolean => ship.cls === 'bomber' || ship.id % 5 === 4;
+const isStriker = (ship: ShipState): boolean => ship.cls === 'bomber' || ship.id % 5 === 0 || ship.id % 5 === 4;
 
 function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
   const { state } = ctx;
@@ -225,7 +225,8 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
     for (const [id, h] of HARDPOINTS) {
       if (h.team === ship.team || !isTarget(ctx, ship.team, id)) continue;
       const hp = hardpointState(state, id)!;
-      const worth = hp.kind === 'turret' ? 800 : 1100;
+      // An attack is short: turrets only in passing.
+      const worth = hp.kind === 'turret' ? 0 : 1600;
       const s = dist(h.pos, ship.pos) - appetite - worth + (hp.hp / hp.hpMax) * 700 - (id === b.target ? 500 : 0);
       if (s < best) {
         best = s;
@@ -236,7 +237,8 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
   const hull = CAPITALS[enemyOf(ship.team)];
   if (hullOpen(ctx, ship, hull.id) && !isDefender(ship)) {
     const s = dist(hull.pos, ship.pos) - (isStriker(ship) ? 3000 : 1100) - (b.target === hull.id ? 500 : 0);
-    if (s < best) pick = hull.id;
+    // With the reactor open nothing else on the ship is worth a pass.
+    if (s < best || (isStriker(ship) && ctx.state.momentum?.finale)) pick = hull.id;
   }
   b.target = pick;
   if (pick !== before) {
@@ -660,7 +662,7 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
         for (let i = 0; i < 3; i++) tmp[i] = axis[i]! * 0.9 + nose[i]! * 0.6 + (rand(state) - 0.5) * 1.1;
         normalize(tmp);
         for (let i = 0; i < 3; i++) b.goal[i] = ship.pos[i]! + tmp[i]! * 1400;
-        setMode(b, 'extend', lerp(3, 4.6, rand(state)));
+        setMode(b, 'extend', lerp(2, 3.2, rand(state)));
       }
       break;
     }

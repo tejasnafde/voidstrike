@@ -292,3 +292,27 @@ test('an input survives being sent twice unchanged', () => {
   expect(asSent(once)).toEqual(once);
   expect(once).toMatchObject({ seq: 5, evade: -1, cycleTarget: true, boost: false });
 });
+
+describe('momentum of a Fleet Assault', () => {
+  const play = (momentum: unknown): WorldState => {
+    const template = createFakeSim(config(2)).state;
+    const state = { ...createFakeSim(config(2)).state, tick: 5, momentum } as WorldState;
+    return new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+  };
+
+  test('reaches a client that sees only this snapshot', () => {
+    for (const m of [
+      { bar: 0.5, attacker: null, strength: 0, finale: false },
+      { bar: 1, attacker: 0, strength: 0.25, finale: false },
+      { bar: -1, attacker: 1, strength: 0.75, finale: true },
+    ]) expect(play(m).momentum).toEqual(m);
+    expect(play(undefined)).not.toHaveProperty('momentum');
+  });
+
+  test('numbers that no host sends are refused', () => {
+    const ok = { bar: 0, attacker: null, strength: 0, finale: false };
+    for (const bad of [{ bar: NaN }, { bar: 1.5 }, { strength: Infinity }, { strength: -0.1 }, { attacker: 2 }]) {
+      expect(() => play({ ...ok, ...bad })).toThrow(RangeError);
+    }
+  });
+});
