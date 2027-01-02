@@ -1,0 +1,247 @@
+// Sunforge: a foundry held up over a star by the light on its own heat shields.
+import * as K from './kit.js';
+import { SUNFORGE as MAP } from './layout.js';
+
+const { THREE, V, hdr, PAINT } = K;
+
+const SKY = /* glsl */ `
+${K.STARS}
+uniform float uFlare;
+const float R = 260., H = 4.2; // km
+vec3 ramp(float t){
+  vec3 c = mix(vec3(.05, .004, .001), vec3(.55, .05, .008), smoothstep(.0, .35, t));
+  c = mix(c, vec3(1.7, .36, .045), smoothstep(.3, .68, t));
+  return mix(c, vec3(5.5, 2.3, .62), smoothstep(.66, 1.05, t));
+}
+vec3 sky(vec3 d){
+  vec3 o = uEye * .001 + vec3(0., R + H, 0.);
+  float b = dot(o, d), c = dot(o, o) - R * R, disc = b * b - c;
+  float az = atan(d.x, d.z);
+  if (b < 0. && disc > 0.) {
+    float t = -b - sqrt(disc);
+    vec3 p = o + d * t;
+    float far = smoothstep(10., 60., t);
+    vec3 w = vec3(fbm(p * .05, 3), fbm(p * .05 + 9., 3), fbm(p * .05 + 21., 3));
+    float big = fbm(p * .035 + w * 1.2, 4);
+    float fil = ridged(p * vec3(.11, .11, .19) + w * 1.6, 5);
+    float fine = ridged(p * .55 + w * 4., 4) * (1. - far);
+    float gran = gnoise(p * 2.2) * (1. - smoothstep(6., 22., t));
+    float heat = .16 + .62 * fil * (.62 + 1.1 * big) + .16 * fine + .07 * gran + .2 * big;
+    float rim = exp(-max(0., dot(normalize(p), -d)) * 16.);
+    return ramp(heat + uFlare * .12) + vec3(1.25, .26, .035) * rim * 1.1;
+  }
+  float h = (b < 0. ? sqrt(max(0., dot(o, o) - b * b)) : length(o)) - R;
+  float ray = .62 + .7 * fbm(vec3(az * 9., h * .018, 2.), 4);
+  vec3 col = vec3(1.25, .24, .03) * exp(-h / 2.6) * 1.1 + vec3(.55, .07, .012) * exp(-h / 11.) * ray + vec3(.11, .012, .006) * exp(-h / 42.) * ray;
+  // Prominences standing on the edge.
+  float arch = ridged(vec3(az * 7., h * .075 - .3 * sin(az * 6.), 4.), 4);
+  col += vec3(2.1, .36, .05) * pow(arch, 3.) * exp(-h / 9.) * smoothstep(.1, .5, gnoise(vec3(az * 3.1, 0., 7.)) + .12);
+  float neb = fbm(d * 2.2 + 4., 5);
+  col += vec3(.035, .0075, .008) * smoothstep(-.1, .5, neb) + vec3(.004, .006, .011);
+  return col + vec3(.8, .78, .75) * stars(d, .012) * smoothstep(4., 30., h);
+}`;
+
+const HOT = hdr(1, 0.2, 0.028, 2.6);
+const MOLTEN = hdr(1, 0.34, 0.06, 7);
+const DUCT = hdr(1, 0.34, 0.08, 1.1);
+
+/** One heat shield: a six-sided plate. Its top is a works deck, its rim glows from the fire below. */
+function shield(w, radius, r, crowd) {
+  const H = 70;
+  const cos30 = Math.cos(Math.PI / 6);
+  const at = (k, rad, y) => V(Math.sin((k * Math.PI) / 3) * rad, y, Math.cos((k * Math.PI) / 3) * rad);
+  const inside = (x, z, rad) => {
+    for (let k = 0; k < 6; k++) { const a = ((k + 0.5) * Math.PI) / 3; if (x * Math.sin(a) + z * Math.cos(a) > rad * cos30) return false; }
+    return true;
+  };
+  w.paint(PAINT.soot, 0.8);
+  for (let k = 0; k < 6; k++) {
+    w.hull.quad(V(0, -H, 0), at(k + 1, radius, -H), at(k, radius, -H), at(k, radius, -H));
+    w.hull.quad(V(0, -14, 0), at(k, radius, -14), at(k + 1, radius, -14), at(k + 1, radius, -14));
+    // Rim: dark lip, then a band that glows.
+    w.hull.quad(at(k, radius, -26), at(k + 1, radius, -26), at(k + 1, radius, 0), at(k, radius, 0));
+    w.lamps.color = HOT.clone().multiplyScalar(1.1);
+    w.lamps.far = HOT.clone().multiplyScalar(0.12);
+    w.lamps.quad(at(k, radius, -H), at(k + 1, radius, -H), at(k + 1, radius, -26), at(k, radius, -26));
+    w.lamps.far = null;
+  }
+  // Deck tiles; a missing one shows the heat coming through.
+  const s = 128;
+  for (let x = -radius; x < radius; x += s) for (let z = -radius; z < radius; z += s) {
+    if (!inside(x + s / 2, z + s / 2, radius - 75)) continue;
+    const k = r();
+    if (k < 0.035) { w.lamps.color = HOT.clone().multiplyScalar(0.1 + 0.3 * r()); w.lamps.box(x + s / 2, -13, z + s / 2, s, 2, s); continue; }
+    w.paint([PAINT.dark, PAINT.grey, PAINT.soot, PAINT.rust][Math.floor(r() * 3.25)], 0.7 + r() * 0.5);
+    const y = 4 + Math.floor(r() * 3) * 5;
+    w.hull.box(x + s / 2, y / 2 - 8, z + s / 2, s - 5, y + 12, s - 5);
+  }
+  for (let k = 0; k < 6; k++) {
+    w.truss(at(k, 90, 22), at(k, radius * 0.97, 22), 46, 4, Math.round(radius / 90), PAINT.grey);
+    w.truss(at(k, radius * 0.62, 20), at(k + 1, radius * 0.62, 20), 34, 3, Math.round(radius / 110), PAINT.rust);
+    w.paint(PAINT.bone, 0.75);
+    const c = at(k, radius * 0.98, 20);
+    w.drum(c.clone().setY(-60), c.clone().setY(120), 34, 8);
+    w.light(c.clone().setY(126), 12, K.RED);
+    // Radiator fins along each side, still warm.
+    const a = at(k, radius * 0.86, 0); const b = at(k + 1, radius * 0.86, 0);
+    const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+    for (let i = 1; i < 8; i++) {
+      const p = a.clone().lerp(b, i / 8);
+      w.paint(PAINT.dark, 1);
+      w.hull.box(p.x, 46, p.z, 7, 92, 84, new THREE.Euler(0, yaw + Math.PI / 2, 0));
+      w.lamps.color = HOT.clone().multiplyScalar(0.10 + 0.13 * r());
+      w.lamps.box(p.x, 46, p.z, 7.6, 62, 60, new THREE.Euler(0, yaw + Math.PI / 2, 0));
+    }
+  }
+  const keep = w.hull.frame.clone();
+  for (let i = 0; i < crowd; i++) {
+    const a = r() * Math.PI * 2; const d = radius * (0.22 + 0.5 * r());
+    w.frame(keep.clone().multiply(new THREE.Matrix4().makeRotationY(Math.floor(r() * 6) * Math.PI / 3).setPosition(Math.sin(a) * d, 2, Math.cos(a) * d)));
+    w.town(r, 16, V(130, 0, 150), { top: 130 });
+  }
+  w.frame(keep);
+}
+
+/** The Crucible: a tilted vessel of molten metal in a gantry over the middle shield. */
+function crucible(w, r) {
+  const keep = w.hull.frame.clone();
+  const lip = V(0, 1180, 0);
+  for (const s of [-1, 1]) {
+    for (const z of [-260, 260]) w.truss(V(s * 640, 0, z * 1.5), V(s * 560, 1080, z * 0.35), 90, 8, 12, PAINT.grey);
+    w.truss(V(s * 640, 420, -380), V(s * 640, 420, 380), 60, 6, 8, PAINT.rust);
+    w.paint(PAINT.bone);
+    w.drum(V(s * 380, 1010, 0), V(s * 640, 1010, 0), 110, 14);
+    w.drum(V(s * 640, 1010, 0), V(s * 655, 1010, 0), 70, 14);
+    w.light(V(s * 560, 1150, 0), 14, K.RED);
+  }
+  const tilt = new THREE.Matrix4().makeRotationX(0.42).setPosition(0, 1010, 0);
+  w.frame(keep.clone().multiply(tilt));
+  const N = 28;
+  const ring = (rad, y) => Array.from({ length: N + 1 }, (_, k) => V(Math.sin((k / N) * Math.PI * 2) * rad, y, Math.cos((k / N) * Math.PI * 2) * rad));
+  const shape = [[60, -360], [250, -320], [355, -190], [395, 0], [405, 190], [440, 205], [440, 262], [372, 262], [366, 150]];
+  for (let i = 1; i < shape.length; i++) {
+    const a = ring(...shape[i - 1]); const b = ring(...shape[i]);
+    for (let k = 0; k < N; k++) { w.paint(i === 5 || i === 6 ? PAINT.rust : PAINT.grey, 0.55 + 0.4 * r()); w.hull.quad(a[k], a[k + 1], b[k + 1], b[k]); }
+  }
+  for (const y of [-120, 40, 120]) for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2; w.paint(PAINT.dark); w.hull.box(Math.sin(a) * 402, y, Math.cos(a) * 402, 34, 46, 30, new THREE.Euler(0, a, 0)); }
+  const top = ring(366, 176);
+  w.lamps.color = MOLTEN;
+  for (let k = 0; k < N; k++) w.lamps.quad(V(0, 176, 0), top[k], top[k + 1], top[k + 1]);
+  w.lamps.color = MOLTEN.clone().multiplyScalar(0.28);
+  for (let k = 0; k < N; k++) w.lamps.quad(ring(369, 176)[k + 1], ring(369, 176)[k], ring(371, 262)[k], ring(371, 262)[k + 1]);
+  w.frame(keep);
+  return lip;
+}
+
+export function build(kit, shot) {
+  const r = K.rng(41);
+  const scene = new THREE.Scene();
+  const wow = shot === 'wow';
+  const camera = new THREE.PerspectiveCamera(wow ? 52 : 62, kit.width / kit.height, 2, 400000);
+  if (wow) { camera.position.set(1230, 930, 5350); camera.lookAt(-60, 260, 0); } else { camera.position.set(2105, 236, 2210); camera.lookAt(1560, 330, 900); camera.rotateZ(0.13); }
+  camera.updateMatrixWorld(true);
+  K.createSky(kit, scene, camera, SKY, { uFlare: { value: wow ? 0 : 1 } }, wow ? 0.34 : 0.26);
+  scene.fog = new THREE.FogExp2(new THREE.Color(0.12, 0.016, 0.005), wow ? 0.000045 : 0.00006);
+
+  // Light comes straight up from the star, so the shields throw columns of shade.
+  K.keyLight(scene, V(0.10, -1, 0.16), new THREE.Color(1, 0.42, 0.13), wow ? 9 : 26, V(0, 300, wow ? 1200 : 900), wow ? 5200 : 3200);
+  K.fillLight(scene, V(0.5, 1, 0.8), new THREE.Color(0.30, 0.42, 0.62), wow ? 0.5 : 0.34);
+
+  for (const p of MAP.plates) {
+    const w = new K.Works(kit);
+    w.frame(new THREE.Matrix4().makeRotationY(p.turn ?? 0).setPosition(p.x, 0, p.z));
+    shield(w, p.r, r, Math.round(p.r / 190));
+    if (p.id === 'centre') crucible(w, r);
+    w.addTo(scene);
+  }
+  const ducts = new K.Works(kit);
+  for (const d of MAP.ducts) ducts.pipe(V(...d.a), V(...d.b), d.outer, d.inner, 16, 14, PAINT.grey, DUCT);
+  ducts.addTo(scene);
+
+  K.addCapital(scene, 0, V(0, MAP.berthHeight, MAP.berth), -Math.PI / 2);
+  K.addCapital(scene, 1, V(0, MAP.berthHeight, -MAP.berth), -Math.PI / 2);
+
+  const ribbons = new K.Ribbons(camera.position);
+  const air = new K.Billboards(camera);
+  // The pour: metal falls from the lip of the vessel to the moulds.
+  const pour = Array.from({ length: 24 }, (_, i) => { const t = i / 23; return V(Math.sin(t * 5) * 5, 1120 - 1080 * t * t, 455 + 150 * t); });
+  ribbons.add(pour, (t) => 46 - 20 * t, MOLTEN, { core: 2.4, flow: 0.012 });
+  ribbons.add(pour, 150, hdr(1, 0.2, 0.03, 0.3));
+  air.add(V(0, 30, 605), 420, hdr(1, 0.3, 0.05, 2.0));
+  air.add(V(0, 1180, 60), 900, hdr(1, 0.26, 0.04, 0.55));
+  K.lamp(scene, V(0, 600, 700), new THREE.Color(1, 0.36, 0.09), 16, 700);
+  for (let i = 0; i < 150; i++) {
+    const a = r() * 6.28; const k = r() ** 0.6;
+    const p = V(Math.cos(a) * 260 * k, 40 + r() * 330 * (1 - k), 605 + Math.sin(a) * 260 * k);
+    ribbons.add([p, p.clone().add(V(Math.cos(a) * 14, 22 - 50 * k, Math.sin(a) * 14))], 1.8, hdr(1, 0.42, 0.1, 8));
+  }
+
+  const fighters = [];
+  const fly = (cls, team, pos, look, o = {}) => { const s = K.addShip(scene, cls, team, pos, look, o); fighters.push(s); K.trail(ribbons, s, team, o.tail ?? 130, { gain: 0.9 }); return s; };
+  if (wow) {
+    fly('fighter', 0, V(1196, 913, 5292), V(-0.24, -0.02, -1), { roll: 0.25 });
+    fly('interceptor', 0, V(1244, 922, 5262), V(-0.2, -0.03, -1), { roll: -0.1, boost: true });
+    fly('bomber', 0, V(1120, 906, 5215), V(-0.22, -0.03, -1), { roll: 0.1 });
+    for (let i = 0; i < 5; i++) fly(['fighter', 'interceptor'][i % 2], 1, V(300 + i * 90, 640 + i * 30, -1400 + i * 70), V(0.1, 0, 1), { tail: 600 });
+  } else playFlare(scene, camera, fly, ribbons, air, r);
+  ribbons.addTo(scene);
+  air.addTo(scene, V(0, -1, 0));
+
+  const overlay = wow ? null : {
+    warn: 'FLARE  -  next shade 410 m', speed: 318, shield: 41,
+    marks: [mark(camera, fighters[2], 1, 'Gristle  390 m'), mark(camera, fighters[1], 0, 'Pascal')],
+  };
+  return { scene, camera, sun: null, overlay, look: wow ? { exposure: 0.95 } : { exposure: 0.9, speed: 0.35 } };
+}
+
+export function mark(camera, ship, team, label) {
+  const p = ship.object.position.clone().project(camera);
+  return { x: p.x * 0.5 + 0.5, y: 0.5 - p.y * 0.5, team, label };
+}
+
+/** The sweep: fire stands in every gap, and each shield carries a column of shade. */
+function playFlare(scene, camera, fly, ribbons, air, r) {
+  const ahead = V(-545, 20, -1310).normalize();
+  const side = V(0, 0, 0).crossVectors(ahead, V(0, 1, 0)).normalize();
+  const at = (f, s, u) => camera.position.clone().addScaledVector(ahead, f).addScaledVector(side, s).add(V(0, u, 0));
+  fly('fighter', 0, at(27, 0, -6.2), ahead.clone().add(V(0, 0.02, 0)), { roll: 0.34, boost: true, tail: 60 });
+  fly('interceptor', 0, at(170, -46, 16), ahead, { roll: -0.3, boost: true });
+  fly('fighter', 1, at(390, 52, 26), ahead.clone().add(V(0.15, 0.04, 0)), { roll: -0.9, hull: 0.3, tail: 220 });
+  // Walls of light on the edges of the shade.
+  const m = K.shader(
+    'out vec3 vP; out vec2 vU; void main(){ vP = position; vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    `in vec3 vP; in vec2 vU; uniform float uGain;
+     void main(){
+       float y = vP.y; float a = atan(vP.x, vP.z);
+       float streak = .35 + .9 * smoothstep(-.3, .5, gnoise(vec3(a * 46., y * .0011, 1.)) + .5 * gnoise(vec3(a * 130., y * .002, 5.)));
+       float tongue = smoothstep(.1, .75, ridged(vec3(a * 9., y * .0016, 2.), 4));
+       float k = exp(-max(0., y) / 620.) * streak + .9 * tongue * exp(-max(0., y) / 260.);
+       outColor = vec4(mix(vec3(1., .16, .02), vec3(1., .46, .13), exp(-y / 300.)) * k * uGain, 0.);
+     }`,
+    { uGain: { value: 0.62 } },
+    { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide },
+  );
+  for (const p of MAP.plates) {
+    const g = new THREE.CylinderGeometry(p.r, p.r, 2600, 6, 1, true);
+    g.translate(0, 1240, 0);
+    const wall = new THREE.Mesh(g, m);
+    wall.position.set(p.x, 0, p.z);
+    wall.rotation.y = p.turn ?? 0;
+    wall.renderOrder = 3;
+    scene.add(wall);
+  }
+  // Loops of plasma climbing through the gaps.
+  for (let i = 0; i < 7; i++) {
+    const c = V(900 + r() * 900, -500, 500 - r() * 900); const span = 260 + r() * 420; const tall = 700 + r() * 900; const a = r() * 3;
+    const arch = Array.from({ length: 30 }, (_, k) => { const t = (k / 29) * Math.PI; return c.clone().add(V(Math.cos(t) * span * Math.cos(a), Math.sin(t) * tall + Math.sin(t * 7) * 24, Math.cos(t) * span * Math.sin(a))); });
+    for (let s = 0; s < 3; s++) ribbons.add(arch.map((p) => p.clone().add(V((r() - 0.5) * 60, s * 26, (r() - 0.5) * 60))), 9 + 10 * r(), hdr(1, 0.3, 0.05, 2.6), { core: 2, flow: 0.01 });
+  }
+  for (let i = 0; i < 260; i++) {
+    const p = at(60 + r() * 900, (r() - 0.5) * 700, -160 + r() * 420);
+    ribbons.add([p, p.clone().add(V(4, 16 + r() * 26, 3))], 0.5 + r() * 0.9, hdr(1, 0.4, 0.1, 6));
+  }
+  const burn = at(390, 52, 26);
+  air.add(burn, 46, hdr(1, 0.3, 0.06, 2.5));
+  for (let i = 0; i < 7; i++) air.add(burn.clone().addScaledVector(ahead, -i * 13).add(V(0, i * 1.5, 0)), 7 + i * 2.4, hdr(1, 0.34, 0.07, 2.4), K.FIRE, { seed: i * 3, alpha: 0.8 - i * 0.08 });
+  for (const s of [-3.4, 3.4]) ribbons.bolt(at(60, s, -3), ahead.clone().addScaledVector(side, 0.13).normalize(), 34, 0, 0.5);
+}
