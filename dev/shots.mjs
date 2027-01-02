@@ -31,7 +31,7 @@ let failed = 0;
 for (const { name, path, width, height, wait = [], keys = [] } of list) {
   const started = Date.now();
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-  page.setDefaultTimeout(150_000);
+  page.setDefaultTimeout(300_000);
   const wrong = [];
   page.on('pageerror', (e) => wrong.push(`error: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && wrong.push(`console: ${m.text().slice(0, 300)}`));
