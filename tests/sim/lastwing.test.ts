@@ -141,9 +141,10 @@ test('a dead pilot watches a living teammate, and the target button goes to the 
 });
 
 // Bots only. GitHub plays 40 matches and prints the numbers; a few are enough on a busy machine.
-test('bots fight their rounds out', { timeout: 300_000 }, () => {
-  const seeds = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env.CI ? 40 : 4;
+test('bots fight their rounds out', { timeout: 900_000 }, () => {
+  const seeds = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env.CI ? 200 : 4;
   const wins = { helios: 0, umbra: 0, draw: 0 };
+  const won = [0, 0];
   const rounds: number[] = [];
   let onClock = 0;
   for (let seed = 1; seed <= seeds; seed++) {
@@ -157,10 +158,12 @@ test('bots fight their rounds out', { timeout: 300_000 }, () => {
         if (left < 0.02) onClock++;
       }
     }
-    const { winner } = sim.state;
+    const { winner, score } = sim.state;
+    won[0]! += score[0];
+    won[1]! += score[1];
     wins[winner === null ? 'draw' : winner === 0 ? 'helios' : 'umbra']++;
   }
   const mean = rounds.reduce((a, b) => a + b, 0) / rounds.length;
-  console.log(`last wing, ${seeds} matches: ${JSON.stringify(wins)}, ${rounds.length} rounds, ${mean.toFixed(1)} s on average, ${onClock} ran to the clock`);
+  console.log(`last wing, ${seeds} matches: ${JSON.stringify(wins)}, ${rounds.length} rounds (${won.join(' to ')}), ${mean.toFixed(1)} s on average, ${onClock} ran to the clock`);
   expect(onClock / rounds.length).toBeLessThan(0.4);
 });
