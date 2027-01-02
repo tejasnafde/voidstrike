@@ -180,7 +180,7 @@ def glasswake_wow(s):
         k = np.clip((up + 3200) / 4200, 0, 1)[:, None]
         c = (1 - k) ** 2 * np.array((4.2, 1.25, 0.26)) + k * np.array((0.85, 0.105, 0.022)) * np.exp(-np.maximum(up, 0) / 3000)[:, None]
         return d, c
-    L, T = s.march(f, 50, 24000, 56)
+    L, T = s.march(f, 50, 24000, 150)
     img = over(s, sky, L, T)
     img += rays(s, img, np.array((0, 9000, -2200 - 3000)), 0.35, gain=0.10)
     return finish(s, img, 1.25, 0.55, 0.9)
@@ -195,10 +195,10 @@ def glasswake_play(s):
         d = 5.5e-5 * n + 1.5e-4 * smooth(7000, 3000, r) * n
         k = smooth(8200, 2600, r)[:, None]
         return d, np.array((0.20, 0.022, 0.006)) * (1 - k) + np.array((2.6, 0.62, 0.11)) * k
-    L, T = s.march(f, 20, 12000, 48)
+    L, T = s.march(f, 20, 12000, 90)
     img = over(s, sky, L, T)
     img += rays(s, img, core + np.array((0, 0, 2300.)), 0.5, gain=0.35)
-    return finish(s, img, 1.15, 0.5, 1.0)
+    return finish(s, img, 1.35, 0.5, 1.0)
 
 
 def ribs_sky(s):
@@ -243,7 +243,7 @@ def ribs_fog(dens=1.0, red=1.0):
 def ribs_wow(s):
     L, T = s.march(ribs_fog(), 200, 14000, 56, 1.2)
     img = over(s, ribs_sky(s), L, T)
-    return finish(s, img, 1.5, 0.5, 0.9)
+    return finish(s, img, 1.7, 0.5, 0.9)
 
 
 def ribs_play(s):
@@ -338,7 +338,7 @@ def hollow_fog(spin, dens=1.0):
         low = np.exp(-(7000 - r) / 420)
         d = (3.4e-5 * n + 1.1e-4 * low * n) * dens
         fall = 1 / (0.10 + (r / 3000) ** 2)
-        c = np.array((1.0, 0.24, 0.060)) * (b * 0.80 * np.minimum(fall, 4))[:, None] + np.array((0.010, 0.0095, 0.0160))
+        c = np.array((1.0, 0.24, 0.060)) * (b * 0.60 * np.minimum(fall, 4))[:, None] + np.array((0.010, 0.0095, 0.0160))
         return d, c
     return f
 

@@ -18,7 +18,7 @@ def ice_mat(name='ice'):
     col = m.mix(w, crust, ice)
     veins = m.ramp(m.cells(210).outputs[0], (0.0, 1.0), (0.06, 0.25), (0.25, 0.0))
     thin = m.attr('thin')
-    e = m.math('MULTIPLY', thin, m.math('ADD', 0.35, m.math('ADD', m.math('MULTIPLY', veins, 1.1), m.math('MULTIPLY', band, 0.5))))
+    e = m.math('MULTIPLY', thin, m.math('ADD', 0.35, m.math('ADD', m.math('MULTIPLY', veins, 0.25), m.math('MULTIPLY', band, 0.5))))
     h = m.math('ADD', m.noise(90, 7, 0.62), m.math('MULTIPLY', m.cells(75, 'F1').outputs[0], 0.35))
     return m.surface(Base_Color=col, Roughness=m.mix(w, (0.9, 0.9, 0.9), (0.22, 0.22, 0.22)), Normal=m.bump(h, 26, 0.85),
                      Emission_Color=m.mix(m.math('MULTIPLY', thin, 0.8, clamp=True), (1.0, 0.12, 0.035), (1.0, 0.56, 0.32)), Emission_Strength=m.math('MULTIPLY', e, 0.62))
@@ -28,13 +28,13 @@ def fragment(name, c, r, seed, mat, cell, cuts=5, tunnel=None, squash=(1, 1, 1))
     """A broken piece: a lump cut by a few flat breaks. Breaks are fresh ice."""
     g = np.random.default_rng(seed)
     N = unit(g.normal(size=(cuts, 3)))
-    D = g.uniform(0.35, 0.72, cuts) * r
+    D = g.uniform(0.42, 0.80, cuts) * r
     c = np.array(c, float)
     sq = np.array(squash, float)
     def parts(p):
         q = (p - c) / sq
         lump = np.linalg.norm(q, axis=-1) - r * (1 + 0.24 * fbm(q / (r * 0.8), 3, seed) + 0.07 * fbm(q / (r * 0.2), 4, seed + 5))
-        w = fbm(p / 420, 4, seed + 9) * 70 + (worley(p / 330.0, seed + 2)[2] - 0.5) * 120
+        w = fbm(p / 420, 4, seed + 9) * 110 + (worley(p / 330.0, seed + 2)[2] - 0.5) * 150 + fbm(p / 900, 3, seed + 31) * 260
         cut = np.max(q @ N.T - D, axis=-1) + w
         return lump, cut
     def f(p):
@@ -88,15 +88,16 @@ def chasm(p):
 def wow():
     rig()
     m = ice_mat()
-    fragment('left', NUCLEI[0][1], 1750, 11, m, 24, 6, squash=(1, 1, 0.85))
-    fragment('right', NUCLEI[1][1], 1750, 29, m, 30, 6, squash=(1, 1, 0.85))
-    fragment('main', NUCLEI[2][1], 3100, 5, m, 42, 6, chasm, (0.9, 1.25, 0.9))
+    fragment('left', NUCLEI[0][1], 1750, 47, m, 22, 11, squash=(1.05, 1, 0.95))
+    fragment('right', NUCLEI[1][1], 1750, 29, m, 28, 11, squash=(1, 1, 0.85))
+    fragment('main', NUCLEI[2][1], 3100, 5, m, 38, 12, chasm, (0.9, 1.25, 0.9))
     crumbs(m, np.array((-1500, 0, 0)), np.array((1900, 1500, 800)), 260, 3, clear=[((900, -3600, 100), 900), ((2350, -3300, 560), 750)])
     crumbs(m, np.array((-3800, 0, -200)), np.array((1200, 3600, 1300)), 220, 4, hi=340, clear=[((900, -3600, 100), 900)])
     ship('helios-capital', (1150, -2500, 190), (0.5, 1, 0.02), power=1.3)
     ship('umbra-capital', (900, 3700, 60), (-0.2, -1, 0))
     for q in ((2868, -3215, 428), (2835, -3180, 417), (2880, -3160, 436)):
         ship('helios-bomber' if q[0] == 2868 else 'helios-fighter', q, (-1, 0.62, -0.06), flame_len=14)
+    area((2300, -3600, 900), (1150, -2500, 190), (0.65, 0.78, 1.0), 2.2e7, 300)
     return dict(cam_pos=(3050, -3350, 420), look=(-1, 0.335, 0.045), fov=60, far=90000)
 
 
@@ -108,10 +109,10 @@ def clear_ice():
     layer = m.noise(26, 4, stretch=(1.0, 0.25, 1.0), distort=0.6)
     col = m.ramp(deep, (0.34, (0.030, 0.050, 0.075)), (0.5, (0.105, 0.155, 0.20)), (0.66, (0.34, 0.41, 0.47)))
     frost = m.ramp(m.cells(48).outputs[0], (0.0, 1.0), (0.02, 0.25), (0.06, 0.0))
-    col = m.mix(m.math('MULTIPLY', frost, 0.55), col, (0.62, 0.68, 0.72))
+    col = m.mix(m.math('MULTIPLY', frost, 0.14), col, (0.62, 0.68, 0.72))
     col = m.mix(m.ramp(layer, (0.55, 0.0), (0.68, 0.5)), col, (0.55, 0.60, 0.64))
     h = m.math('ADD', m.math('MULTIPLY', m.noise(16, 6, 0.6), 0.6), m.math('MULTIPLY', frost, -0.2))
-    e = m.math('MULTIPLY', thin, m.math('ADD', 0.4, m.math('MULTIPLY', frost, 1.2)))
+    e = m.math('MULTIPLY', thin, m.math('ADD', 0.4, m.math('MULTIPLY', frost, 0.25)))
     return m.surface(Base_Color=col, Roughness=m.ramp(layer, (0.4, 0.07), (0.7, 0.34)), Specular_IOR_Level=0.75, Normal=m.bump(h, 3.2, 0.7),
                      Emission_Color=m.mix(m.math('MULTIPLY', thin, 0.7, clamp=True), (1.0, 0.16, 0.05), (1.0, 0.60, 0.34)), Emission_Strength=m.math('MULTIPLY', e, 0.9))
 
@@ -138,7 +139,7 @@ def play():
     hoop = np.exp(-((np.mod(y / 300.0, 1) - 0.5) / 0.055) ** 2)[:, None] * 22   # hard bands that melt slower
     P = path[:, None] + rad * (r - hoop)[..., None]
     warm = smooth(0.25, 0.75, fbm(P / 230, 4, 15) * 1.3 + 0.45 * -rad[..., 0] + 0.2 * rad[..., 2])
-    thin = (warm * 0.85 + 0.25 * lip * smooth(600, 3000, y)[:, None]) * (0.35 + 0.9 * smooth(0, 3000, y))[:, None]
+    thin = (warm * 0.85 + 0.14 * lip * smooth(600, 3000, y)[:, None]) * (0.35 + 0.9 * smooth(0, 3000, y))[:, None]
     grid('bore', P, m, True, {'thin': thin}, wrap_v=True)
     # Gates: blades of ice that slide in from the wall, with red warning light in their roots.
     for gy, shut, seed in ((560, 0.40, 1), (1500, 0.55, 2), (2600, 0.25, 3)):
