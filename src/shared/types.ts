@@ -14,7 +14,29 @@ export type Quat = [x: number, y: number, z: number, w: number];
 
 export type Team = 0 | 1;
 export type ShipClassId = 'interceptor' | 'fighter' | 'bomber';
-export type Phase = 'warmup' | 'battle' | 'ended';
+/** 'roundover': Last Wing only, the seconds between a decided round and the next launch. Nothing can be hurt. */
+export type Phase = 'warmup' | 'battle' | 'ended' | 'roundover';
+
+/** What one ship did in a match. Only damage that took something off counts. */
+export interface ShipStats {
+  shipDamage: number;
+  /** To hardpoints and the hull of the enemy flagship. */
+  flagshipDamage: number;
+  generators: number;
+  /** On ships and flagships. */
+  missileHits: number;
+  /** Most kills without a loss, and how many it has now. */
+  bestStreak: number;
+  streak: number;
+}
+
+/** Last Wing only. state.score holds the rounds won. */
+export interface RoundState {
+  /** Number of the round being fought, from 1. */
+  n: number;
+  /** Who won the last decided round; null for a draw, or before the first is over. */
+  winner: Team | null;
+}
 
 /** One frame of pilot intent. Produced by input (humans) or bots, eaten by the sim. */
 export interface InputCmd {
@@ -166,6 +188,10 @@ export interface WorldState {
   ships: ShipState[];
   projectiles: ProjectileState[];
   capitals: CapitalState[];
+  /** Set in Last Wing. */
+  round?: RoundState;
+  /** By ship id. Not in snapshots: a client hears them every 2 seconds and when the match ends. Missing until something happened. */
+  stats?: ShipStats[];
   /** Host only: random stream, id counter and bot brains. A snapshot without them still resumes; bots just think afresh. */
   rng?: number;
   nextProjectileId?: number;
@@ -198,7 +224,7 @@ export interface PlayerSlot {
   cls: ShipClassId;
 }
 
-export type GameMode = 'fleet' | 'dogfight';
+export type GameMode = 'fleet' | 'dogfight' | 'lastwing';
 
 export interface MatchConfig {
   seed: number;
@@ -208,6 +234,7 @@ export interface MatchConfig {
   killLimit?: number;
   /** Humans. Every other seat up to TEAM_SIZE per team is a bot. */
   players: PlayerSlot[];
+  /** Length of the battle. Last Wing has its own round clock and ignores it. */
   durationSec: number;
   /** 0 easy .. 1 ace. */
   botSkill: number;
@@ -267,6 +294,11 @@ export interface GameSession {
   readonly loading?: LoadingState | null;
   /** This machine has the match loaded and has drawn its first frame. */
   markReady?(): void;
+  /**
+   * After an online match: leave it for the lobby of the same room, with the same side and ship.
+   * The session is over then. Null when the connection is gone.
+   */
+  backToLobby?(): Lobby | null;
   /** Call once per rendered frame with real elapsed seconds and the latest local input. */
   update(dtSec: number, input: InputCmd): FrameResult;
   dispose(): void;
@@ -378,6 +410,8 @@ export interface Lobby {
   readonly selfId: string;
   readonly isHost: boolean;
   readonly players: readonly LobbyPlayer[];
+  /** After a match: the player who will host, as long as that one is not back in the lobby. players then only holds this player. */
+  readonly waitingFor?: string | null;
   /** Fires when players join, leave, or change team, ship or ready state. */
   onChange(cb: () => void): void;
   setSelf(patch: Partial<Pick<LobbyPlayer, 'name' | 'team' | 'cls' | 'ready'>>): void;
@@ -432,7 +466,7 @@ export interface GameUI {
   readonly paused?: boolean;
   /** True while any menu or lobby screen covers the viewport (main.ts caps menus to 60 fps). */
   readonly menuOpen?: boolean;
-  /** frame is null while in menus. Call once per rendered frame. */
-  update(frame: FrameResult | null, session: GameSession | null, dtSec: number): void;
+  /** frame is null while in menus. Call once per rendered frame. watchId: the teammate a dead pilot is shown. */
+  update(frame: FrameResult | null, session: GameSession | null, dtSec: number, watchId?: number | null): void;
   dispose(): void;
 }

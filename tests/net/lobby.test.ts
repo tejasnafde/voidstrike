@@ -74,7 +74,7 @@ describe('lobby', () => {
   });
 
   test('another game version is turned away', async () => {
-    expect(PROTOCOL).toBe(12);
+    expect(PROTOCOL).toBe(13);
     for (const bad of [4, PROTOCOL + 1]) {
       const w = new World();
       const host = await w.host();

@@ -164,6 +164,8 @@ export class Smoother {
       this.outWorld.score = state.score;
       this.outWorld.winner = state.winner;
       this.outWorld.capitals = state.capitals;
+      this.outWorld.round = state.round;
+      this.outWorld.stats = state.stats;
       this.outWorld.rng = state.rng;
       this.outWorld.nextProjectileId = state.nextProjectileId;
       this.outWorld.bots = state.bots;

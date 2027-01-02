@@ -2,13 +2,20 @@
 // scoreboard are the same object with other columns.
 
 import { TEAM_NAMES, TEAM_SIZE } from '../shared/constants';
+import { type AwardKind, awardsOf } from '../shared/awards';
 import type { LobbyPlayer, ShipClassId, Team, WorldState } from '../shared/types';
 import { h, setText, svg } from './dom';
 import { shipPlanSvg } from './plans';
 
 export const CLASS_NAMES: Readonly<Record<ShipClassId, string>> = { interceptor: 'Interceptor', fighter: 'Fighter', bomber: 'Bomber' };
 
+const AWARD_NAMES: Readonly<Record<AwardKind, string>> = {
+  generators: 'Most generators', flagship: 'Most flagship damage', streak: 'Best streak', missiles: 'Most missile hits', damage: 'Most damage', losses: 'Fewest losses',
+};
+
 interface Seat {
+  /** In place of the class name: the drawing shows the class. */
+  award?: string;
   name: string;
   cls: ShipClassId | null;
   cells: string[];
@@ -56,11 +63,12 @@ export function createBoard(cls = ''): Board {
         seat.drawn = key;
       }
       setText(seat.name, r?.name ?? '');
-      setText(seat.sub, r?.cls ? CLASS_NAMES[r.cls] : '');
+      setText(seat.sub, r?.award ?? (r?.cls ? CLASS_NAMES[r.cls] : ''));
       setText(seat.cells[0]!, r?.cells[0] ?? '');
       setText(seat.cells[1]!, r?.cells[1] ?? '');
       seat.el.classList.toggle('self', !!r?.self);
       seat.el.classList.toggle('dim', !!r?.dim);
+      seat.el.classList.toggle('won', !!r?.award);
     });
   }
 
@@ -83,12 +91,17 @@ export function createBoard(cls = ''): Board {
     },
     showScore(state, localShipId) {
       el.classList.remove('roster');
+      const awards = state.phase === 'ended' ? awardsOf(state) : [];
+      const awardOf = (id: number): string | undefined => {
+        const a = awards.find((x) => x.shipId === id);
+        return a && `${AWARD_NAMES[a.kind]}: ${a.value}`;
+      };
       for (const team of [0, 1] as const) {
         const rows = state.ships
           .filter((s) => s.team === team)
           .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.id - b.id)
           .map((s): Seat => ({
-            name: s.name, cls: s.cls, cells: [String(s.kills), String(s.deaths)], self: s.id === localShipId, dim: !s.alive && state.phase === 'battle',
+            name: s.name, cls: s.cls, cells: [String(s.kills), String(s.deaths)], self: s.id === localShipId, dim: !s.alive && state.phase === 'battle', award: awardOf(s.id),
           }));
         fill(team, ['Kills', 'Lost'], String(state.score[team]), rows);
       }

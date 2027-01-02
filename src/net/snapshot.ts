@@ -1,5 +1,5 @@
 import { TICK_DT } from '../shared/constants';
-import type { CapitalState, Phase, ProjectileKind, ProjectileState, ShipState, Team, Vec3, WorldState } from '../shared/types';
+import type { CapitalState, Phase, ProjectileKind, ProjectileState, RoundState, ShipState, Team, Vec3, WorldState } from '../shared/types';
 import { along, lerp3 } from './math';
 import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader, SECONDS, SHIP_POINTS, SHOT_VEL, SPIN, UNIT, UNIT8, VEL, Writer, ufixed } from './wire';
 
@@ -262,13 +262,30 @@ function readCapital(i: Reader, base: CapitalState): CapitalState {
   };
 }
 
+// -------------------------------------------------------------- mode state
+
+/** Bits of the byte after the capital ships: which mode's block follows. */
+const MODE_BLOCK = { round: 2 } as const;
+
+function writeRound(o: Writer, r: RoundState): void {
+  o.u8(r.n);
+  o.u8(r.winner === null ? 0 : r.winner + 1);
+}
+
+function readRound(i: Reader): RoundState {
+  const n = i.u8();
+  const winner = i.u8();
+  if (n < 1 || winner > 2) throw new RangeError('bad round');
+  return { n, winner: winner === 0 ? null : ((winner - 1) as Team) };
+}
+
 // ------------------------------------------------------------------- shots
 
 const SHOT_REPEATS = 3;
 /** Far more than ten ships and all turrets can have in the air: a larger count is a damaged packet. */
 export const MAX_SHOTS = 4096;
 const KINDS: readonly ProjectileKind[] = ['laser', 'missile', 'flak'];
-const PHASES: readonly Phase[] = ['warmup', 'battle', 'ended'];
+const PHASES: readonly Phase[] = ['warmup', 'battle', 'ended', 'roundover'];
 const CAPITAL_DAMAGE = ufixed(2, 100);
 
 interface Sighting {
@@ -379,6 +396,8 @@ export class SnapshotEncoder {
     for (let n = 0; n < state.capitals.length; n++) {
       writeCapital(o, state.capitals[n]!, this.template.capitals[n]!);
     }
+    o.u8(state.round ? MODE_BLOCK.round : 0);
+    if (state.round) writeRound(o, state.round);
 
     let freshCount = 0;
     for (const r of this.shots.values()) if (r.sent < SHOT_REPEATS) freshCount++;
@@ -476,6 +495,8 @@ export class SnapshotDecoder {
     const baseCaps = this.template.capitals;
     const capitals: CapitalState[] = new Array(baseCaps.length);
     for (let n = 0; n < baseCaps.length; n++) capitals[n] = readCapital(i, baseCaps[n]!);
+    const blocks = i.u8();
+    const round = blocks & MODE_BLOCK.round ? readRound(i) : undefined;
     const seenCount = i.varint();
     if (seenCount > MAX_SHOTS) throw new RangeError('too many shots');
     // Grown as they are read: a short packet must not reserve room for what it only claims.
@@ -507,6 +528,7 @@ export class SnapshotDecoder {
       capitals,
       rng,
       nextProjectileId,
+      ...(round && { round }),
     };
   }
 

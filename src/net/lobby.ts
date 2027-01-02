@@ -1,11 +1,11 @@
 import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
 import { type SavedMatch, forgetMatch, saveMatch, savedMatch } from '../shared/saved-match';
-import type { GameSession, Lobby, LobbyPlayer, MatchConfig, Team } from '../shared/types';
+import type { GameSession, Lobby, LobbyPlayer, MatchConfig, PlayerSlot, Team } from '../shared/types';
 import { FloodGuard } from './limits';
 import { silent } from './log';
 import { type Control, type LobbyOptions, PROTOCOL, type PlayerPatch, type StartOptions, control, readControl } from './protocol';
-import { type Found, findMatch } from './rejoin';
-import { MatchSession, type SessionDeps } from './session';
+import { type Found, MATCH_OVER, findMatch } from './rejoin';
+import { ALREADY_STARTED, MatchSession, type SessionDeps, lobbyHost } from './session';
 import { RoomGone, type Rooms, type Transport } from './transport';
 import { CLASSES } from './wire';
 
@@ -30,6 +30,10 @@ const SHARE_EVERY_MS = 250;
 const REMOVED = 'The host removed you from that room.';
 /** A removed player gets this long to read why before its link closes. */
 const GOODBYE_MS = 1000;
+/** After a match, how often a player asks whether the host is back in the lobby. */
+const HELLO_EVERY_MS = 1000;
+/** A newcomer is sent on to the real host at most this often. */
+const MAX_HOPS = 3;
 const HOST_ABSENT = 'The host is not in that room any more. Ask for a new code.';
 
 const cleanName = (name: unknown): string => {
@@ -94,6 +98,10 @@ class NetLobby implements Lobby {
   onWelcome: () => void = () => {};
   private picked: LobbyOptions | undefined;
   onRefused: (reason: string) => void = () => {};
+  /** Client only, in joinLobby(): another peer hosts this room now. */
+  onElsewhere: (hostId: string) => void = () => {};
+  /** After a match: name of the host who is not back yet. */
+  waitingFor: string | null = null;
   private readonly guard: FloodGuard;
   private readonly removed = new Set<string>();
   private lastShare = -Infinity;
@@ -103,7 +111,7 @@ class NetLobby implements Lobby {
 
   constructor(
     readonly code: string,
-    private readonly hostId: string,
+    private hostId: string,
     private readonly transport: Transport,
     private readonly deps: LobbyDeps,
   ) {
@@ -164,24 +172,33 @@ class NetLobby implements Lobby {
     if (this.error !== null) cb(this.error);
   }
 
+  /** In joinLobby(): who is taken for the host now. */
+  callAt(hostId: string): void {
+    this.hostId = hostId;
+  }
+
   hostAdds(id: string, name: string): void {
     this.roster.add(id, name, id === this.selfId);
   }
 
   setSelf(patch: PlayerPatch): void {
     if (this.done) return;
-    if (this.isHost) this.changed(this.roster.patch(this.selfId, patch), true);
+    if (this.isHost || this.waitingFor !== null) this.changed(this.roster.patch(this.selfId, patch), true);
     else this.transport.send(this.hostId, control({ t: 'set', patch }), true);
   }
 
   kick(pilotId: string): void {
     if (!this.isHost || this.done || pilotId === this.selfId || this.removed.has(pilotId)) return;
     this.removed.add(pilotId);
-    this.transport.send(pilotId, control({ t: 'reject', reason: REMOVED }), true);
+    this.turnAway(pilotId, REMOVED);
     this.transport.kick(pilotId);
     this.deps.log?.(`player ${pilotId} removed from the room`);
     this.changed(this.roster.remove(pilotId), true);
-    void this.wait(GOODBYE_MS).then(() => this.transport.disconnect(pilotId));
+  }
+
+  private turnAway(id: string, reason: string): void {
+    this.transport.send(id, control({ t: 'reject', reason }), true);
+    void this.wait(GOODBYE_MS).then(() => this.transport.disconnect(id));
   }
 
   start(opts: StartOptions): void {
@@ -189,7 +206,10 @@ class NetLobby implements Lobby {
     // A player still waiting for its first lobby must get that before the start.
     if (this.shareDue) this.share();
     for (const id of this.removed) this.transport.disconnect(id);
-    this.transport.lock();
+    // Still on the end screen of the last match, or a moment too late: no part of this one.
+    for (const id of this.transport.peers) {
+      if (this.transport.linked(id) && !this.players.some((p) => p.pilotId === id)) this.turnAway(id, ALREADY_STARTED);
+    }
     const order = this.players.map((p) => p.pilotId);
     const config: MatchConfig = {
       seed: this.deps.newSeed(),
@@ -217,11 +237,52 @@ class NetLobby implements Lobby {
     this.begin(config, order, seats);
   }
 
+  /** After a match, in the room it was played in. */
+  reopen(order: readonly string[], self: PlayerSlot, players: readonly PlayerSlot[]): void {
+    this.roster.players = [{ ...self, isHost: false, ready: false }];
+    void this.findHost(order, players);
+  }
+
+  private async findHost(order: readonly string[], players: readonly PlayerSlot[]): Promise<void> {
+    do {
+      const host = lobbyHost(order, this.transport);
+      this.hostId = host;
+      if (host === this.selfId) {
+        this.waitingFor = null;
+        this.roster.players = this.players.map((p) => ({ ...p, isHost: true, ready: false }));
+        return this.changed(true, true);
+      }
+      const name = players.find((p) => p.pilotId === host)?.name ?? 'the host';
+      const news = name !== this.waitingFor;
+      this.waitingFor = name;
+      if (news) this.changed(true);
+      if (!this.transport.linked(host)) await this.transport.connect(host).catch(() => {});
+      const me = this.players.find((p) => p.pilotId === this.selfId);
+      if (me && this.seeking && this.transport.linked(host)) {
+        const { name, team, cls } = me;
+        this.transport.send(host, control({ t: 'hello', protocol: PROTOCOL, name, build: this.deps.build, patch: { team, cls } }), true);
+      }
+      await this.wait(HELLO_EVERY_MS);
+    } while (this.seeking);
+  }
+
+  private get seeking(): boolean {
+    return !this.done && this.waitingFor !== null;
+  }
+
   private begin(config: MatchConfig, order: string[], seats?: Found['seats']): void {
     this.done = true;
     const { pass } = this.transport;
     saveMatch({ ...pass, until: Date.now() + config.durationSec * 1000 + SAVED_GRACE_MS });
-    const session = new MatchSession(config, order, this.transport, { ...this.deps, onOver: () => forgetMatch(pass.id) }, seats);
+    const session = new MatchSession(config, order, this.transport, {
+      ...this.deps,
+      onOver: () => forgetMatch(pass.id),
+      reopen: (crew, self, players) => {
+        const lobby = new NetLobby(this.code, this.selfId, this.transport, this.deps);
+        lobby.reopen(crew, self, players);
+        return lobby;
+      },
+    }, seats);
     this.session = session;
     for (const cb of this.startCbs) cb(session);
   }
@@ -267,7 +328,7 @@ class NetLobby implements Lobby {
   private onLeave(id: string): void {
     if (this.done) return;
     if (this.isHost) this.changed(this.roster.remove(id));
-    else if (id === this.hostId) this.fail('The host closed the room.');
+    else if (id === this.hostId && this.waitingFor === null) this.fail('The host closed the room.');
   }
 
   private onControl(from: string, msg: Control): void {
@@ -275,14 +336,27 @@ class NetLobby implements Lobby {
     if (this.isHost) {
       if (msg.t === 'hello') this.greet(from, msg);
       else if (msg.t === 'set') this.changed(this.roster.patch(from, msg.patch));
+      // Thrown out of a match that ended meanwhile.
+      else if (msg.t === 'back') this.transport.send(from, control({ t: 'reject', reason: MATCH_OVER }), true);
       return;
     }
-    if (from !== this.hostId) return;
+    if (from !== this.hostId) {
+      if (msg.t === 'hello' || msg.t === 'back') this.transport.send(from, control({ t: 'host', id: this.hostId }), true);
+      return;
+    }
     if (msg.t === 'lobby') {
+      // Sent to all before the host has read our hello.
+      if (!msg.players.some((p) => p.pilotId === this.selfId)) return;
+      const mine = this.waitingFor === null ? undefined : this.players[0];
       this.roster.players = msg.players;
       this.picked = msg.options;
+      this.waitingFor = null;
       this.onWelcome();
       this.changed(true);
+      // What the player changed between our hello and now.
+      if (mine) this.setSelf({ name: mine.name, team: mine.team, cls: mine.cls, ready: mine.ready });
+    } else if (msg.t === 'host') {
+      this.onElsewhere(msg.id);
     } else if (msg.t === 'reject') {
       this.fail(msg.reason);
     } else if (msg.t === 'start' && msg.order[0] === this.hostId) {
@@ -294,7 +368,10 @@ class NetLobby implements Lobby {
     if (msg.protocol !== PROTOCOL) {
       this.transport.send(from, control({ t: 'reject', reason: 'You and the host have different versions of the game. Update both.' }), true);
       this.deps.log?.(`player ${from} refused: protocol ${msg.protocol}, ours ${PROTOCOL}`);
+    } else if (this.players.some((p) => p.pilotId === from)) {
+      this.changed(true);
     } else if (this.roster.add(from, msg.name, false)) {
+      if (msg.patch) this.roster.patch(from, msg.patch);
       const [theirs, ours] = [cleanBuild(msg.build), cleanBuild(this.deps.build)];
       if (sameBuild(theirs, ours)) this.deps.log?.(`player ${from} joined build=${theirs}`);
       else this.deps.log?.(`build mismatch: player ${from} has ${theirs}, this game is ${ours}`, true);
@@ -336,7 +413,15 @@ async function rejoinMatch(saved: SavedMatch, deps: LobbyDeps): Promise<Lobby> {
 /** With the code of a match this player was thrown out of, it goes back to it. */
 export async function joinLobby(typed: string, playerName: string, deps: LobbyDeps): Promise<Lobby> {
   const saved = savedMatch();
-  if (saved && bare(saved.code) === bare(typed)) return rejoinMatch(saved, deps);
+  if (saved && bare(saved.code) === bare(typed)) {
+    try {
+      return await rejoinMatch(saved, deps);
+    } catch (err) {
+      // The others may be back in the lobby: come in as anyone else.
+      if (!(err instanceof Error && err.message === MATCH_OVER) || err instanceof RoomGone) throw err;
+      forgetMatch(saved.id);
+    }
+  }
   const { code, hostId, transport } = await deps.rooms.join(typed);
   const lobby = new NetLobby(code, hostId, transport, deps);
   const welcome = new Promise<void>((resolve, reject) => {
@@ -347,12 +432,21 @@ export async function joinLobby(typed: string, playerName: string, deps: LobbyDe
   welcome.catch(() => {});
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (!transport.inRoom(hostId)) throw new Error(HOST_ABSENT);
-    await transport.connect(hostId).catch((err: unknown) => {
-      // The host may have left while we were calling.
-      throw transport.inRoom(hostId) ? err : new Error(HOST_ABSENT);
-    });
-    transport.send(hostId, control({ t: 'hello', protocol: PROTOCOL, name: playerName, build: deps.build }), true);
+    const call = async (id: string | undefined): Promise<void> => {
+      if (id === undefined || !transport.inRoom(id)) throw new Error(HOST_ABSENT);
+      lobby.callAt(id);
+      await transport.connect(id).catch((err: unknown) => {
+        // The host may have left while we were calling.
+        throw transport.inRoom(id) ? err : new Error(HOST_ABSENT);
+      });
+      transport.send(id, control({ t: 'hello', protocol: PROTOCOL, name: playerName, build: deps.build }), true);
+    };
+    let hops = 0;
+    lobby.onElsewhere = (id) => {
+      if (hops++ < MAX_HOPS) call(id).catch((err: Error) => lobby.onRefused(err.message));
+    };
+    // Who opened the room may have left since; then anyone in it knows who hosts.
+    await call(transport.inRoom(hostId) ? hostId : transport.peers[0]);
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('The host does not answer. Try again.')), WELCOME_TIMEOUT_MS);
     });
@@ -363,6 +457,7 @@ export async function joinLobby(typed: string, playerName: string, deps: LobbyDe
     lobby.leave();
     throw err;
   } finally {
+    lobby.onElsewhere = () => {};
     clearTimeout(timer);
   }
 }

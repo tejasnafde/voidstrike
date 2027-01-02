@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { SavedMatch } from '../../src/shared/saved-match';
-import type { FrameResult, GameSession, InputCmd, Lobby, MatchConfig, Sim, SimEvent } from '../../src/shared/types';
+import type { FrameResult, GameMode, GameSession, InputCmd, Lobby, MatchConfig, Sim, SimEvent } from '../../src/shared/types';
 import { type LobbyDeps, hostLobby, joinLobby } from '../../src/net/lobby';
 import { type LinkQuality, LoopbackNetwork } from '../../src/net/loopback';
 import { createFakeSim } from './fake-sim';
@@ -99,28 +99,32 @@ export class World {
     return hostLobby(name, this.deps);
   }
 
-  async join(code: string, name: string): Promise<Lobby> {
-    this.useStorage(null);
+  /** saved: what an earlier run of this player's game left behind. */
+  async join(code: string, name: string, saved: SavedMatch | null = null): Promise<Lobby> {
+    this.useStorage(saved);
     let done = false;
     const joining = joinLobby(code, name, this.deps).finally(() => (done = true));
     joining.catch(() => {});
-    for (let n = 0; n < 200 && !done; n++) await this.net.advance(20);
+    for (let n = 0; n < 400 && !done; n++) await this.net.advance(20);
     return joining;
   }
 
+  /** This player joins players once the lobby starts a match. */
+  seat(lobby: Lobby, loaded = true): void {
+    lobby.onStart((session) => {
+      const p: Player = { id: lobby.selfId, lobby, session, events: [], frame: { state: undefined as never, events: [] }, asleep: false, steer: () => input() };
+      this.players.push(p);
+      if (loaded) session.markReady?.();
+    });
+  }
+
   /** Host plus clients, match started. loaded: every machine has it ready at once. */
-  async start(clients: number, durationSec = 300, loaded = true): Promise<void> {
+  async start(clients: number, durationSec = 300, loaded = true, mode: GameMode = 'fleet'): Promise<void> {
     const host = await this.host();
     const lobbies = [host];
     for (let n = 1; n <= clients; n++) lobbies.push(await this.join(host.code, `Client ${n}`));
-    for (const lobby of lobbies) {
-      lobby.onStart((session) => {
-        const p: Player = { id: lobby.selfId, lobby, session, events: [], frame: { state: undefined as never, events: [] }, asleep: false, steer: () => input() };
-        this.players.push(p);
-        if (loaded) session.markReady?.();
-      });
-    }
-    host.start({ durationSec, botSkill: 0.5 });
+    for (const lobby of lobbies) this.seat(lobby, loaded);
+    host.start({ durationSec, botSkill: 0.5, mode });
     await this.net.advance(500);
     this.players.sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
   }

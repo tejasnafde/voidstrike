@@ -103,6 +103,15 @@ describe('snapshot codec', () => {
     near(got.capitals, state.capitals);
   });
 
+  test('the round of a Last Wing match arrives, and other modes carry none', () => {
+    const template = createFakeSim(config(2)).state;
+    const code = (patch: Partial<WorldState>): WorldState | null => new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode({ ...template, tick: 1, ...patch }));
+    for (const winner of [null, 0, 1] as const) expect(code({ phase: 'roundover', round: { n: 7, winner } })).toMatchObject({ phase: 'roundover', round: { n: 7, winner } });
+    expect(code({})).not.toHaveProperty('round');
+    expect(() => code({ round: { n: 0, winner: null } })).toThrow(RangeError);
+    expect(() => code({ round: { n: 1, winner: 2 as never } })).toThrow(RangeError);
+  });
+
   test('rotations keep their accuracy whichever part is largest', () => {
     for (let n = 0; n < 200; n++) {
       const raw = [Math.sin(n * 1.3), Math.cos(n * 2.1), Math.sin(n * 0.7 + 1), Math.cos(n * 3.3 + 2)];

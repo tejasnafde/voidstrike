@@ -1,0 +1,12 @@
+[
+  { "name": "check-game-title", "path": "dev/ui.html?view=title&side=1&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000] },
+  { "name": "check-game-solo", "path": "dev/ui.html?view=title&side=1&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 1500], "keys": ["Enter", 2500] },
+  { "name": "check-game-loading", "path": "dev/ui.html?view=loadingroom&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500] },
+  { "name": "hangar-0f", "path": "dev/render.html?view=hangar&fixed", "width": 1600, "height": 900, "wait": 40000, "keys": ["h", "n", 20000] },
+  { "name": "hangar-1i", "path": "dev/render.html?view=hangar&fixed", "width": 1600, "height": 900, "wait": 30000, "keys": ["h", "n", "n", 20000] },
+  { "name": "hangar-1f", "path": "dev/render.html?view=hangar&fixed", "width": 1600, "height": 900, "wait": 30000, "keys": ["h", "n", "n", "n", 20000] },
+  { "name": "spot-0", "path": "dev/render.html?view=photo&spot=0&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", 2000] },
+  { "name": "spot-1", "path": "dev/render.html?view=photo&spot=1&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", 2000] },
+  { "name": "spot-6", "path": "dev/render.html?view=photo&spot=6&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", 2000] },
+  { "name": "chase-kill", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "3", 2500] }
+]

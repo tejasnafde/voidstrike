@@ -16,7 +16,7 @@ const GOOD: { [T in Control['t']]: Extract<Control, { t: T }>[] } = {
   start: [{ t: 'start', config, order: ['p1'] }, { t: 'start', config: { ...config, mode: 'dogfight', killLimit: 5 }, order: ['p1', 'p2'] }],
   roster: [{ t: 'roster', order: ['p1'], seats: [seat, { ...seat, shipId: 9, pilotId: null }] }],
   resume: [{ t: 'resume', tick: 7, order: ['p1'], seats: [seat] }],
-  minds: [{ t: 'minds', bots: [] }],
+  minds: [{ t: 'minds', bots: [] }, { t: 'minds', bots: [], stats: Array.from({ length: 10 }, () => ({ shipDamage: 1.5, flagshipDamage: 0, generators: 0, missileHits: 0, bestStreak: 0, streak: 0 })) }],
   'host-alive': [{ t: 'host-alive' }],
   rejoin: [{ t: 'rejoin' }],
   match: [{ t: 'match', config, order: ['p1'], seats: [seat] }],
@@ -30,6 +30,7 @@ const GOOD: { [T in Control['t']]: Extract<Control, { t: T }>[] } = {
 const BAD: object[] = [
   {}, { t: 5 }, { t: 'nonsense' }, { t: 'constructor' }, { t: '__proto__' },
   { t: 'hello', name: 'Ada' }, { t: 'hello', protocol: '6', name: 'Ada' }, { t: 'hello', protocol: 6 },
+  { t: 'hello', protocol: 6, name: 'Ada', patch: 5 }, { t: 'minds', bots: [], stats: [] }, { t: 'minds', bots: [], stats: Array.from({ length: 10 }, () => ({ shipDamage: 'x' })) },
   { t: 'set' }, { t: 'set', patch: null }, { t: 'set', patch: 5 }, { t: 'set', patch: [] },
   { t: 'reject' }, { t: 'reject', reason: {} },
   { t: 'lobby' }, { t: 'lobby', players: 5 }, { t: 'lobby', players: [null] }, { t: 'lobby', players: [{ ...lobbyPlayer, cls: 'deathstar' }] },
