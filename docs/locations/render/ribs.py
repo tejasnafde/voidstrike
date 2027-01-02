@@ -21,7 +21,9 @@ def bone():
     pores = m.cells(26, 'F1').outputs[0]
     pit = m.ramp(pores, (0.10, 0.0), (0.34, 1.0))
     where = m.ramp(m.noise(300, 3), (0.48, 0.0), (0.6, 1.0))
-    crack = m.ramp(m.cells(170, stretch=(1, 1, 0.6)).outputs[0], (0.0, 0.0), (0.02, 1.0))
+    wob = m.n('VectorMath', {'operation': 'ADD'}, i0=m.pos, i1=m.n('VectorMath', {'operation': 'SCALE'}, i0=m.n('TexNoise', None, Vector=m.pos, Scale=0.008, Detail=5.0).outputs[1], Scale=190.0).outputs[0]).outputs[0]
+    crack = m.ramp(m.cells(330, at=wob, stretch=(1, 1, 0.45)).outputs[0], (0.0, 0.0), (0.009, 1.0))
+    crack = m.math('MAXIMUM', crack, m.ramp(m.noise(700, 3), (0.48, 1.0), (0.56, 0.0)))
     dark = m.mix(m.math('MULTIPLY', m.math('SUBTRACT', 1.0, pit), where), (1, 1, 1), (0.22, 0.17, 0.14))
     col = m.mix(1.0, m.mix(1.0, col, dark, 'MULTIPLY'), m.mix(crack, (0.25, 0.2, 0.17), (1, 1, 1)), 'MULTIPLY')
     h = m.math('ADD', m.noise(70, 7, 0.62), m.math('ADD', m.math('MULTIPLY', m.math('MULTIPLY', pit, where), 0.35), m.math('MULTIPLY', crack, 0.25)))
@@ -152,6 +154,16 @@ def skull(mat, cell=27):
             bpy.context.collection.objects.link(o := bpy.data.objects.new('eye', dots('e', np.array([[0., 0, 0]]), 1, (1, 1, 1), k).data))
             o.location = SKULL @ Vector((s * c[0], c[1], c[2]))
             o.scale = (r, r, r)
+    g = np.random.default_rng(5)
+    co = np.empty(len(a.data.vertices) * 3, np.float32)
+    a.data.vertices.foreach_get('co', co)
+    co = co.reshape(-1, 3)
+    hubs = co[g.integers(0, len(co), 46)]
+    near = np.min(np.linalg.norm(co[:, None, :] - hubs[None], axis=-1), 1) if len(co) < 60000 else np.min([np.linalg.norm(co - q, axis=-1) for q in hubs], 0)
+    pick = co[(g.random(len(co)) < 0.085 * np.exp(-(near / 95) ** 2))]
+    pick = np.array([SKULL @ Vector(q * 1.004) for q in pick])
+    tint = np.array([(34, 11, 3.2), (30, 15, 6), (40, 5, 1.3)])[g.integers(0, 3, len(pick))]
+    dots('skulltown', pick, g.uniform(3.5, 7.5, len(pick)), tint * 0.8, glow_attr('skull'))
     lamp(SKULL @ Vector((0, -300, 150)), (1.0, 0.12, 0.03), 7e7, 90)
     for y in (700, 1500):
         lamp(SKULL @ Vector((0, y, 0)), (1.0, 0.2, 0.05), 6e6, 40)
@@ -267,12 +279,14 @@ def wow():
     skull(b)
     town(R, h)
     heart()
-    ship('helios-capital', (-3150, 5150, 250), (0.35, 1, 0.0), power=1.3)
+    ship('helios-capital', (-3900, 620, -60), (0.22, 1, 0.0), power=1.3)
     ship('umbra-capital', (3900, 300, 0), (0, 1, 0))
-    for q in ((-3320, 8150, 520), (-3385, 8205, 490), (-3250, 8220, 540)):
-        ship('helios-fighter', q, (0.25, -1, -0.03), flame_len=14)
-    sun((-0.62, 0.50, 0.60), (0.58, 0.82, 1.0), 2.4, 0.02)
-    return dict(cam_pos=(-3500, 9150, 380), look=(0.50, -1, 0.0), fov=62, far=60000)
+    for q in ((-5860, 2170, -415), (-5815, 2120, -405), (-5800, 2185, -428)):
+        ship('helios-fighter', q, (1, -0.35, 0.10), flame_len=14)
+    sun((0.55, 0.62, 0.62), (0.50, 0.78, 1.0), 5.0, 0.02)          # rim light from behind
+    sun((-0.80, 0.35, 0.40), (0.62, 0.80, 0.95), 0.55, 0.3)
+    lamp((-1200, 6200, -1500), (1.0, 0.10, 0.03), 9e7, 200)
+    return dict(cam_pos=(-6250, 2350, -520), look=(1, 0.03, 0.10), up=(0, 0.05, 1), fov=65, far=60000)
 
 
 def play():

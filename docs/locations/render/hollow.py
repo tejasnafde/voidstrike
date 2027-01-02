@@ -29,21 +29,21 @@ def height(n):
 def ground():
     m = Mat('ground')
     a = m.noise(900, 7, 0.6)
-    col = m.ramp(a, (0.34, (0.030, 0.022, 0.020)), (0.5, (0.095, 0.064, 0.048)), (0.66, (0.21, 0.145, 0.10)))
+    col = m.ramp(a, (0.34, (0.026, 0.024, 0.027)), (0.5, (0.080, 0.070, 0.070)), (0.66, (0.19, 0.16, 0.145)))
     f = m.cells(230, 'F1')
     field = m.mix(0.45, (1, 1, 1), f.outputs[1], 'MULTIPLY')
     col = m.mix(0.5, col, m.mix(1.0, col, field, 'MULTIPLY'))
     sea, can = m.attr('sea'), m.attr('canyon')
     col = m.mix(sea, col, (0.010, 0.009, 0.012))
-    col = m.mix(m.math('MULTIPLY', can, 0.7), col, (0.05, 0.028, 0.02))
+    col = m.mix(m.math('MULTIPLY', can, 0.8), col, (0.022, 0.018, 0.020))
     # street lights: the net of roads seen from the other side of the world
-    road = m.ramp(m.cells(310).outputs[0], (0.0, 0.5), (0.022, 0.0))
-    road2 = m.ramp(m.cells(90).outputs[0], (0.0, 0.7), (0.05, 0.0))
+    road = m.ramp(m.cells(310).outputs[0], (0.0, 0.10), (0.016, 0.0))
+    road2 = m.ramp(m.cells(90).outputs[0], (0.0, 0.07), (0.04, 0.0))
     city = m.attr('city')
     lit = m.math('MULTIPLY', m.math('ADD', m.math('MULTIPLY', road, 2.2), m.math('MULTIPLY', road2, 0.7)), city)
     rim = m.math('MULTIPLY', can, 0.0)
     h = m.noise(120, 8, 0.62)
-    return m.surface(Base_Color=col, Roughness=m.mix(sea, (0.9, 0.9, 0.9), (0.18, 0.18, 0.18)), Normal=m.bump(h, m.math('ADD', 4.0, m.math('MULTIPLY', m.math('SUBTRACT', 1.0, sea), 34.0)), 0.8),
+    return m.surface(Base_Color=col, Roughness=m.mix(sea, (0.9, 0.9, 0.9), (0.34, 0.34, 0.34)), Normal=m.bump(h, m.math('ADD', 4.0, m.math('MULTIPLY', m.math('SUBTRACT', 1.0, sea), 34.0)), 0.8),
                      Emission_Color=(1.0, 0.43, 0.13), Emission_Strength=m.math('ADD', m.math('MULTIPLY', lit, 2.4), rim))
 
 
@@ -73,7 +73,7 @@ def shell(name, th, nphi, pole, mat):
     return grid(name, P, mat, True, {'sea': sea, 'canyon': can, 'city': city}, wrap_v=True)
 
 
-def city(mat, n_try, pole=None, spread=None, seed=1, size=1.0, tall=1.0, keep=None):
+def city(mat, n_try, pole=None, spread=None, seed=1, size=1.0, tall=1.0, keep=None, base_share=0.0):
     r = np.random.default_rng(seed)
     if pole is None:
         n = unit(r.normal(size=(n_try, 3)))
@@ -81,7 +81,7 @@ def city(mat, n_try, pole=None, spread=None, seed=1, size=1.0, tall=1.0, keep=No
         z = unit(np.array(pole, float))
         n = unit(z + r.normal(size=(n_try, 3)) * spread)
     h, can, sea, hole, c = height(n)
-    share = city_share(n) * (1 - sea) * (can < 0.03) * (hole > 1500)
+    share = np.maximum(city_share(n), base_share) * (1 - sea) * (can < 0.03) * (hole > 1500)
     ok = r.random(n_try) < share ** 1.3
     if keep is not None:
         ok &= keep(n)
@@ -254,7 +254,7 @@ def throat(mat, lights, top=6750.0, depth=3600.0):
 
 def wow():
     """The way in: the flagship slides out of the Throat and the world opens round it."""
-    setup((0.0048, 0.0036, 0.0036))
+    setup((0.0055, 0.0062, 0.0105))
     g, b, p = mats()
     th = np.concatenate([np.linspace(0.085, 0.45, 380)[:-1], np.linspace(0.45, np.pi, 1250)])
     shell('shell', th, 2100, THROAT, g)
@@ -266,19 +266,19 @@ def wow():
     columns(p, lights, COLUMNS)
     for i, (d, L) in enumerate(SPIRES):
         spire(d, L, b, lights, i, 85)
-    throat(metal('lining', (0.17, 0.135, 0.12), rough=0.5, panel=22, lit=(1.0, 0.42, 0.14), lit_strength=8, share=0.05, win=(7, 5)), lights)
+    throat(metal('lining', (0.15, 0.14, 0.145), rough=0.5, panel=22, lit=(1.0, 0.42, 0.14), lit_strength=8, share=0.010, win=(7, 5)), lights)
     q, s, k = zip(*lights)
     dots('lamps', np.array(q), np.array(s, float), np.array(k, float), glow_attr('lamps'))
     z = -THROAT
     right = unit(np.cross(z, (0, 0, 1)))
     up = np.cross(right, z)
-    eye = THROAT * 8150 + right * 120 - up * 40
+    eye = THROAT * 7820 + right * 120 - up * 40
     at = lambda f, r_, u_: eye + z * f + right * r_ + up * u_  # noqa: E731
-    ship('helios-capital', at(1950, -430, -215), unit(z + right * 0.30 + up * 0.03), up, power=1.2)
+    ship('helios-capital', at(1850, -470, -250), unit(z + right * 0.30 + up * 0.03), up, power=1.2)
     ship('umbra-capital', (3300, 400, 120), (-0.55, -1, 0.0))
     for a_, r_, u_ in ((430, 105, -62), (470, 160, -48), (480, 62, -40)):
         ship('helios-fighter', at(a_, r_, u_), unit(z + right * 0.02 + up * 0.05), unit(up + right * 0.2), flame_len=13)
-    area(at(-500, 300, 500), at(1900, -400, -200), (0.75, 0.85, 1.0), 3.0e7, 500)
+    area(at(-500, 300, 500), at(1850, -470, -250), (0.75, 0.85, 1.0), 5.0e7, 500)
     return dict(cam_pos=eye, look=unit(z - right * 0.03 - up * 0.01), up=unit(up + right * 0.10), fov=66, far=40000)
 
 
@@ -287,7 +287,7 @@ PLACE = unit(np.array([0.25, -0.35, -0.90]))
 
 def play():
     """Low over a city, straight at the edge of the light. The ground curves up and over."""
-    setup((0.0055, 0.0042, 0.0042))
+    setup((0.0060, 0.0068, 0.0115))
     g, b, p = mats()
     th = np.concatenate([np.linspace(0.0005, 0.42, 1000)[:-1], np.linspace(0.42, 1.5, 420)[:-1], np.linspace(1.5, np.pi, 160)])
     shell('shell', th, 1700, PLACE, g)
@@ -300,7 +300,7 @@ def play():
         q = n * R - PLACE * R
         x, y = q @ side, q @ look0
         return ~((np.abs(x - 90 * np.sin(y / 800)) < 95) & (y > -400) & (y < 3500))
-    city(b, 60000, PLACE, 0.22, 5, 1.0, 1.0, street)
+    city(b, 150000, PLACE, 0.26, 5, 1.0, 1.0, street, 0.45)
     city(b, 220000, None, None, 6, 1.25)
     night(330000, 8, glow_attr('night'))
     lights = []
@@ -313,13 +313,14 @@ def play():
     q, s, k = zip(*lights)
     dots('lamps', np.array(q), np.array(s, float), np.array(k, float), glow_attr('lamps'))
     # climbing away, rolled over: the city is a wall on the left, the sun hangs on the right
-    look = unit(look0 * 0.80 + up * 0.60)
+    look = unit(look0 * 0.72 + up * 0.69)
     right = unit(up - look * (up @ look))
     u2 = unit(np.cross(right, look) + right * 0.42)
     ship('helios-fighter', F, look, u2, flame_len=9)
     E = F + look * 290 - side * 40 + up * 20
     ship('umbra-bomber', E, unit(look - side * 0.25), unit(up - side * 0.7), flame_len=12)
     bolts(F + look * 50, E + side * 6, 'h', 3)
+    lamp(F - look * 30 + right * 34 + u2 * 40, (0.95, 0.92, 1.0), 3.0e5, 12)
     cam, lk, cu = chase(F, look, u2, 24, 6.5)
     return dict(cam_pos=cam, look=lk, up=cu, fov=76, far=40000)
 

@@ -69,7 +69,7 @@ def crumbs(mat, center, ext, n, seed, lo=8, hi=170, clear=()):
 def rig(power=1.0):
     setup((0.005, 0.0055, 0.011), tuple(SUN), (0.10, 0.022, 0.008), 5.0)
     sun(SUN, LIGHT, 9.0 * power, 0.35)
-    sun((0.75, -0.45, 0.55), (0.42, 0.60, 1.0), 0.75 * power, 0.5)   # cold light from the tail and the sky behind us
+    sun((0.75, -0.45, 0.55), (0.42, 0.62, 1.0), 1.7 * power, 0.5)   # cold light from the tail and the sky behind us
 
 
 NUCLEI = [  # the comet in three pieces: two that shelter the berths and the heart of it behind
@@ -95,8 +95,8 @@ def wow():
     crumbs(m, np.array((-3800, 0, -200)), np.array((1200, 3600, 1300)), 220, 4, hi=340, clear=[((900, -3600, 100), 900)])
     ship('helios-capital', (1150, -2500, 190), (0.5, 1, 0.02), power=1.3)
     ship('umbra-capital', (900, 3700, 60), (-0.2, -1, 0))
-    for q in ((2080, -2960, 430), (2040, -2900, 400), (2130, -2885, 445)):
-        ship('helios-bomber' if q[0] == 2080 else 'helios-fighter', q, (-1, 0.62, -0.06), flame_len=14)
+    for q in ((2868, -3215, 428), (2835, -3180, 417), (2880, -3160, 436)):
+        ship('helios-bomber' if q[0] == 2868 else 'helios-fighter', q, (-1, 0.62, -0.06), flame_len=14)
     return dict(cam_pos=(3050, -3350, 420), look=(-1, 0.335, 0.045), fov=60, far=90000)
 
 

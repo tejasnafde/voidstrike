@@ -162,7 +162,7 @@ def over(s, sky, L=0, T=1):
 
 def glasswake_wow(s):
     R = 14000.0
-    sky = nebula(s, 5, (0.030, 0.008, 0.006), (0.010, 0.014, 0.024), 0.8) + stars(s, 26000, 3, 0.9)
+    sky = nebula(s, 5, (0.10, 0.018, 0.010), (0.020, 0.022, 0.040), 0.8) + stars(s, 26000, 3, 0.9)
     gap = lambda d: 320 + 1480 * np.exp(-(np.maximum(d, 0) / 2600.0) ** 1.15)  # noqa: E731
     def f(p, t):
         rho = np.sqrt(np.maximum(p[:, 1] ** 2 + (p[:, 2] + R) ** 2, 1))
@@ -175,7 +175,7 @@ def glasswake_wow(s):
         below = np.exp(-np.maximum(up + 2300, 0) / 720)            # deep glow
         wake = np.exp(-(x / (620 + 0.10 * np.maximum(up, 0))) ** 2) * np.exp(-np.maximum(up, 0) / 2600) * smooth(-2600, 400, up)
         veil = wake * np.clip(n - 0.45, 0, 2) ** 1.5
-        d = 2.6e-4 * below * n * (np.abs(x) < gap(-up) + 500) + 5.5e-5 * veil
+        d = 2.6e-4 * below * n * (np.abs(x) < gap(-up) + 500) + 2.1e-4 * veil
         # light falls off with height: white-orange below, deep red above
         k = np.clip((up + 3200) / 4200, 0, 1)[:, None]
         c = (1 - k) ** 2 * np.array((4.2, 1.25, 0.26)) + k * np.array((0.85, 0.105, 0.022)) * np.exp(-np.maximum(up, 0) / 3000)[:, None]
@@ -202,7 +202,7 @@ def glasswake_play(s):
 
 
 def ribs_sky(s):
-    return nebula(s, 21, (0.012, 0.030, 0.034), (0.035, 0.012, 0.012), 0.75) * 1.3 + stars(s, 30000, 8, 0.9, (1, 0.9, 0.8))
+    return nebula(s, 21, (0.016, 0.050, 0.060), (0.10, 0.016, 0.012), 0.75) * 1.5 + stars(s, 30000, 8, 0.9, (1, 0.9, 0.8))
 
 
 HEART = np.array((0., 300, -250))
@@ -289,7 +289,7 @@ def icefall_wow(s):
             skin = np.exp(-((rr - w * 0.98) / (r * 0.20 + 0.05 * np.maximum(back, 0))) ** 2)
             d = d + skin * smooth(-r * 0.9, r * 0.2, back) * np.exp(-np.maximum(back, 0) / 7000) * np.clip(0.25 + 1.9 * n, 0, 2)
         mid = np.exp(-(p[:, 1] / 1500) ** 2 - ((p[:, 2] + 150) / 900) ** 2) * np.clip(0.1 + 1.6 * n, 0, 2)
-        dens = 2.1e-4 * d + 5e-5 * mid + 4e-6
+        dens = 4.6e-4 * d + 1.0e-4 * mid + 4e-6
         side = np.clip((-s.dir @ -SUN), -1, 1)
         return dens, np.array((1.25, 0.30, 0.085)) * np.clip(0.3 + 0.6 * n, 0.1, 1)[:, None] + np.array((0.02, 0.016, 0.03))
     L, T = s.march(f, 60, 12000, 60, 1.3)
@@ -338,7 +338,7 @@ def hollow_fog(spin, dens=1.0):
         low = np.exp(-(7000 - r) / 420)
         d = (3.4e-5 * n + 1.1e-4 * low * n) * dens
         fall = 1 / (0.10 + (r / 3000) ** 2)
-        c = np.array((1.0, 0.24, 0.060)) * (b * 0.80 * np.minimum(fall, 4))[:, None] + np.array((0.020, 0.0085, 0.0075))
+        c = np.array((1.0, 0.24, 0.060)) * (b * 0.80 * np.minimum(fall, 4))[:, None] + np.array((0.010, 0.0095, 0.0160))
         return d, c
     return f
 

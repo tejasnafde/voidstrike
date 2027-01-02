@@ -183,13 +183,13 @@ def wow():
     dust(g, (-1700, -2500, -300), (1700, 4000, 2400), 120, 5, (5, 60))
     p, s, k = zip(*lights)
     dots('lamps', np.array(p, float), np.array(s, float), np.array(k, float), glow_attr('lamps'))
-    ship('helios-capital', (-250, -3750, 420), (0.42, 1, 0.0), power=1.3)
+    ship('helios-capital', (-170, -4350, 900), (0.30, 1, -0.03), power=1.3)
     ship('umbra-capital', (250, 3650, 560), (-0.5, -1, 0))
-    for q in ((330, -5330, 1010), (385, -5385, 985), (270, -5400, 1045)):
-        ship('helios-fighter', q, (-0.12, 1, -0.16), flame_len=14)
-    sun((-0.80, 0.50, 0.30), (0.60, 0.76, 1.0), 5.5, 0.01)
-    area((-250, -3900, -1500), (-250, -3750, 420), (1.0, 0.30, 0.07), 4.5e7, 900)
-    return dict(cam_pos=(820, -5620, 1480), look=(-0.20, 1, -0.33), fov=66, far=60000)
+    for q in ((330, -6080, 2085), (366, -6116, 2068), (292, -6122, 2102)):
+        ship('helios-fighter', q, (-0.10, 1, -0.34), flame_len=14)
+    sun((-0.80, 0.42, 0.34), (0.60, 0.76, 1.0), 6.5, 0.01)
+    area((-170, -4300, -900), (-170, -4350, 900), (1.0, 0.30, 0.07), 4.5e7, 900)
+    return dict(cam_pos=(280, -6350, 2280), look=(-0.035, 1, -0.44), up=(0.06, 0, 1), fov=66, far=60000)
 
 
 def play():
@@ -216,7 +216,7 @@ def play():
     hotm = hot.surface(Base_Color=(0.02, 0.016, 0.016), Roughness=0.4, Normal=hot.bump(hot.noise(6, 5), 2), Emission_Color=(1, 0.20, 0.03), Emission_Strength=hot.math('MULTIPLY', w, 5.0))
     side = unit(np.cross(look, up))
     u2 = np.cross(side, look)
-    for i, (x, y, z, s) in enumerate(((-58, 34, 150, 15), (74, -12, 210, 20), (-96, -38, 300, 30), (40, 62, 360, 24), (132, 40, 430, 42), (-30, -70, 520, 34), (-150, 70, 620, 60), (88, -96, 760, 55), (-60, 110, 980, 70), (150, -20, 1250, 80))):
+    for i, (x, y, z, s) in enumerate(((-50, 30, 120, 13), (66, -14, 190, 20), (-90, -34, 260, 30), (34, 70, 300, 22), (118, 52, 380, 44), (-34, -74, 430, 30), (-128, 74, 520, 62), (80, -104, 640, 52), (-30, 120, 760, 58), (150, -20, 900, 78), (10, 190, 1150, 85), (-90, -190, 1300, 80), (60, 300, 1700, 110), (20, -330, 1900, 120))):
         hull('rock', F + side * x * 1.25 + u2 * y * 1.25 + look * z, s, hotm, 60 + i, 17, (0.5, 0.7, 1.25))
     E = F + look * 330 + side * 26 + u2 * 20
     ship('umbra-fighter', E, unit(look + side * 0.12), unit(up - side * 0.9), flame_len=12)
@@ -224,7 +224,7 @@ def play():
     t = metal('strut', (0.16, 0.13, 0.12), lit=(1, 0.35, 0.1), lit_strength=12, share=0.2)
     for z, off in ((-7000, 60), (-8100, -80)):
         sweep('strut', np.linspace((-700, off - 300, z + 60), (700, off - 120, z - 60), 40), 34, 34, mat_cable(), 12, 3, 30)
-    sun(-look, (1.0, 0.72, 0.55), 0.35, 0.3)  # light from the open sky far behind
+    sun(-look + side * 0.35, (0.62, 0.74, 1.0), 0.9, 0.3)  # light from the open sky far behind
     lamp(F - look * 34 + side * 26 + u2 * 46, (1.0, 0.86, 0.74), 3.2e5, 12)
     cam, lk, cu = chase(F, look, up, 24, 6.5)
     return dict(cam_pos=cam, look=lk, up=cu, fov=74, far=40000)

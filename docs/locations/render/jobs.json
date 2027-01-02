@@ -1,10 +1,10 @@
 [
-  { "loc": "glasswake", "shot": "wow", "scale": 0.5, "samples": 24 },
-  { "loc": "glasswake", "shot": "play", "scale": 0.5, "samples": 24 },
-  { "loc": "ribs", "shot": "wow", "scale": 0.5, "samples": 24 },
-  { "loc": "ribs", "shot": "play", "scale": 0.5, "samples": 24 },
-  { "loc": "icefall", "shot": "wow", "scale": 0.5, "samples": 24 },
-  { "loc": "icefall", "shot": "play", "scale": 0.5, "samples": 24 },
-  { "loc": "hollow", "shot": "wow", "scale": 0.5, "samples": 24 },
-  { "loc": "hollow", "shot": "play", "scale": 0.5, "samples": 24 }
+  {"loc": "glasswake", "shot": "wow", "scale": 0.75, "samples": 40},
+  {"loc": "glasswake", "shot": "play", "scale": 0.75, "samples": 40},
+  {"loc": "ribs", "shot": "wow", "scale": 0.75, "samples": 40},
+  {"loc": "ribs", "shot": "play", "scale": 0.75, "samples": 40},
+  {"loc": "icefall", "shot": "wow", "scale": 0.75, "samples": 40},
+  {"loc": "icefall", "shot": "play", "scale": 0.75, "samples": 40},
+  {"loc": "hollow", "shot": "wow", "scale": 0.75, "samples": 40},
+  {"loc": "hollow", "shot": "play", "scale": 0.75, "samples": 40}
 ]
