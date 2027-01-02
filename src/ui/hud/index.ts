@@ -413,8 +413,9 @@ export class Hud {
         const whose = me ? (cap.team === me.team ? 'Our flagship' : 'Enemy flagship') : `${TEAM_NAMES[cap.team]} flagship`;
         this.announce(left ? `${whose}: ${left} generator${left > 1 ? 's' : ''} left` : `${whose}: hull open`, sideOf(cap.team));
       } else if (e.type === 'momentum') {
+        // What happened; the order under the bar says what to do.
         if (e.attacker === null) this.announce('Attack over');
-        else if (state.momentum) this.announce(orderFor({ ...state.momentum, attacker: e.attacker, finale: e.finale }, me?.team ?? null), sideOf(e.attacker));
+        else this.announce(e.finale ? 'Reactor open' : 'Attack begins', sideOf(e.attacker));
       } else if (e.type === 'phase' && e.phase === 'battle') {
         this.feed.length = 0;
       } else if (e.type === 'spawn' && e.shipId === me?.id) {
