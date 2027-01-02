@@ -113,7 +113,7 @@ function opening(target, radius, seed, colour, surge) {
        vec2 push = vQ / uR * exp(-e * 15.) * .05 + .0035 * vec2(gnoise(vec3(vQ / 120., 1.)), gnoise(vec3(vQ / 120., 7.))) * exp(-e * 4.);
        vec3 c = texture(uFar, gl_FragCoord.xy / uSize - push).rgb;
        float fil = pow(ridged(vec3(vQ / uR * 3.4, uSeed + 2.), 5), 4.);
-       c += uTint * (exp(-e * 85.) * 4.5 + exp(-e * 17.) * .22 + fil * exp(-e * 13.) * (.5 + 1.1 * uSurge));
+       c += uTint * (exp(-e * 85.) * 3. + exp(-e * 17.) * .22 + fil * exp(-e * 13.) * (.5 + 1.1 * uSurge));
        float wave = exp(-pow((r - .55) * 26., 2.)) * uSurge; c += uTint * wave * .13 * (.3 + fil * 3.);
        outColor = vec4(c, 1.);
      }`,
@@ -173,7 +173,7 @@ export function build(kit, shot) {
   }
   for (let i = 0; i < 46; i++) {
     const p = V((r() * 2 - 1) * 3600, (r() * 2 - 1) * 1700, -900 - r() * 6500);
-    if (p.distanceTo(V(0, 0, -MAP.berth)) < 1300 || Math.hypot(p.x, p.y) < 420) continue;
+    if (p.distanceTo(V(0, 0, -MAP.berth)) < 1500 || Math.hypot(p.x, p.y) < 420) continue;
     const l = 160 + 620 * r() ** 2;
     wr.paint(r() < 0.6 ? PAINT.copper : PAINT.grey, 0.9 + 0.7 * r());
     const e = new THREE.Euler(0.2 * r(), r() * 3, 0.25 + 0.3 * r());
@@ -182,7 +182,7 @@ export function build(kit, shot) {
   }
   wr.addTo(far);
   K.addCapital(far, 1, V(0, 0, -MAP.berth), -Math.PI / 2);
-  K.addRocks(kit, far, rocks(r, 46, new THREE.Color(0.7, 1.25, 1.05), [[V(0, 0, -MAP.berth), 1400], [V(0, 0, 0), 900], [V(0, 0, -1900), 700]], -1), 9);
+  K.addRocks(kit, far, rocks(r, 46, new THREE.Color(0.7, 1.25, 1.05), [[V(0, 0, -MAP.berth), 1500], [V(0, 0, 0), 900], [V(0, 0, -1900), 700]], -1), 9);
 
   const ribbons = new K.Ribbons(camera.position); const air = new K.Billboards(camera);
   const ribbons2 = new K.Ribbons(camera.position); const air2 = new K.Billboards(camera);
@@ -199,7 +199,7 @@ export function build(kit, shot) {
 
   let overlay = null;
   if (wow) {
-    fly('a', 0, 'fighter', 0, at(66, -14, -5), V(-0.08, -0.06, -1), { roll: 0.25 });
+    fly('a', 0, 'fighter', 0, at(66, -25, 1), V(-0.08, -0.06, -1), { roll: 0.25 });
     fly('b', 0, 'interceptor', 0, at(125, 42, 20), V(-0.08, -0.07, -1), { roll: 0.1, boost: true });
     fly('c', 0, 'bomber', 0, at(160, 74, -20), V(-0.1, -0.06, -1), { roll: 0.15 });
     for (let i = 0; i < 4; i++) fly(`u${i}`, 1, 'fighter', 1, V(-160 + i * 120, 90 - 40 * i, -900 - 140 * i), V(0.05, 0, 1), { tail: 700 });

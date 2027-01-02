@@ -41,6 +41,7 @@ export async function createKit(canvas, width, height) {
   const windows = createWindows();
   const post = new Post(gl, QUALITY.high, { works: () => true });
   post.setSize(width, height);
+  for (const s of post.shocks) s.set(0, 0, 0, 0);
   return { gl, post, plating, windows, rocks: rockMaterial(noise.texture), width, height };
 }
 
@@ -173,7 +174,10 @@ export class Works {
   }
 
   meshes() {
-    const steel = hullMaterial(this.kit.plating, { metalness: 0.6, roughness: 0.78, bump: 2.6, ...this.opts });
+    // Plates of kilometre-wide works are larger than those of a ship.
+    const { plates = 0.35, ...opts } = this.opts;
+    const big = Object.fromEntries(['map', 'bump', 'rough'].map((k) => { const t = this.kit.plating[k].clone(); t.repeat.set(plates, plates); return [k, t]; }));
+    const steel = hullMaterial(big, { metalness: 0.6, roughness: 0.78, bump: 2.6, ...opts });
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
     return [[this.hull, steel], [this.lamps, glow], [this.cabins, this.kit.windows.material]].filter(([b]) => !b.empty).map(([b, m]) => {
       const mesh = new THREE.Mesh(b.build(), m);
@@ -314,14 +318,19 @@ export class Ribbons {
 
   /** width and gain may be functions of 0..1 along the line. */
   add(points, width, color, { gain = () => 1, core = 1, flow = 0 } = {}) {
-    const w = typeof width === 'function' ? width : () => width;
+    const wide = typeof width === 'function' ? width : () => width;
+    // Never thinner than a pixel, or it breaks into dashes: it gets fainter instead.
+    const least = (p) => p.distanceTo(this.eye) * 0.0009;
     const n = points.length;
     let run = 0;
     const rows = points.map((p, i) => {
       const t = points[Math.min(n - 1, i + 1)].clone().sub(points[Math.max(0, i - 1)]);
-      const s = V(0, 0, 0).crossVectors(t, this.eye.clone().sub(p)).normalize().multiplyScalar(w(i / (n - 1)));
+      const s = V(0, 0, 0).crossVectors(t, this.eye.clone().sub(p)).normalize();
+      const want = wide(i / (n - 1));
+      const w = Math.max(want, least(p));
+      s.multiplyScalar(w);
       if (i) run += p.distanceTo(points[i - 1]);
-      const g = gain(i / (n - 1));
+      const g = (gain(i / (n - 1)) * want) / w;
       return { l: p.clone().sub(s), r: p.clone().add(s), run, col: [color.r * g, color.g * g, color.b * g] };
     });
     const put = (v, side, row) => { this.p.push(v.x, v.y, v.z); this.a.push(side, row.run, core, flow); this.c.push(...row.col); };

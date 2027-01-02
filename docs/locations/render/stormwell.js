@@ -27,7 +27,7 @@ vec3 place(vec2 u){
   float a = u.x * 6.2831853;
   if (uKind < .5) {
     float y = mix(-5200., 15000., u.y);
-    vec3 q = vec3(cos(a) * 3.1, y / 2600. - a * .55, sin(a) * 3.1);
+    float tw = a + y / 5200.; vec3 q = vec3(cos(tw) * 3.1, y / 2600., sin(tw) * 3.1);
     float r = 8600. + 1200. * smoothstep(500., 4500., y) - 5600. * smoothstep(5000., 15000., y) - 900. * smoothstep(-1500., -5000., y);
     r -= 2300. * (fbm(q, 4) + .25 * ridged(q * 1.7, 3));
     return vec3(cos(a) * r, y, sin(a) * r);
@@ -131,7 +131,7 @@ export function build(kit, shot) {
   const scene = new THREE.Scene();
   const wow = shot === 'wow';
   const camera = new THREE.PerspectiveCamera(wow ? 58 : 66, kit.width / kit.height, 2, 100000);
-  if (wow) { camera.position.set(-1750, -820, 5150); camera.lookAt(60, 330, 0); } else { camera.position.set(2380, -760, 1420); camera.lookAt(-60, 900, 30); camera.rotateZ(-0.16); }
+  if (wow) { camera.position.set(-1750, -820, 5150); camera.lookAt(150, 330, 0); } else { camera.position.set(2380, -760, 1420); camera.lookAt(-330, 860, 520); camera.rotateZ(-0.16); }
   camera.updateMatrixWorld(true);
 
   const hit = wow ? V(MAP.masts[1].x, MAP.masts[1].top, MAP.masts[1].z) : V(0, MAP.riser.top, 0);
@@ -214,7 +214,7 @@ function playUpdraft(scene, camera, fly, ribbons, air, r, hit, dark) {
   const f = V(0, 0, 0); camera.getWorldDirection(f);
   const s = V(1, 0, 0).applyQuaternion(camera.quaternion); const u = V(0, 1, 0).applyQuaternion(camera.quaternion);
   const at = (a, b, c) => camera.position.clone().addScaledVector(f, a).addScaledVector(s, b).addScaledVector(u, c);
-  fly('fighter', 0, at(26, 0, -6), f.clone().add(V(0.02, 0.24, 0)), { roll: 0.5, boost: true, tail: 50 });
+  fly('fighter', 0, at(26, 0, -6), f.clone().add(V(0.02, 0.24, 0)), { roll: 0.3, boost: true, tail: 50 });
   fly('fighter', 1, at(260, -44, 34), f.clone().add(V(0.2, 0.5, 0)), { roll: -0.9, tail: 180 });
   fly('interceptor', 0, at(330, 78, -22), f.clone().add(V(0, 0.3, 0)), { roll: 0.9, tail: 160 });
   ribbons.lightning(V(-2200, 6200, -1900), hit, BOLT, 17, r, { depth: 3 });

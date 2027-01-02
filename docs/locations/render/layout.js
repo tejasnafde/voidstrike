@@ -3,7 +3,7 @@
 
 export const SUNFORGE = {
   berth: 3700,
-  berthHeight: 560,
+  berthHeight: 900,
   plates: [
     { id: 'helios', x: 0, z: 3700, r: 1400 },
     { id: 'umbra', x: 0, z: -3700, r: 1400 },
@@ -25,7 +25,7 @@ export const SUNFORGE = {
 
 export const STORMWELL = {
   berth: 3600,
-  wall: 7200, // radius of the eye at deck height; turbulence pushes back from here
+  wall: 6000, // radius of the eye at deck height; turbulence pushes back from here
   floor: -4200,
   decks: [{ y: 0, r: 560 }, { y: 900, r: 380 }, { y: -1150, r: 420 }],
   riser: { top: 2700, bottom: -7000, r: 120 },

@@ -47,6 +47,9 @@ class Panel {
   }
   /** stages: { to: index of the last point, kind: 'FLYING' | 'COMBAT', label, dx, dy, anchor } */
   long(pts, stages) {
+    const far = (a) => a.slice(1).reduce((n, q, i) => n + Math.hypot(q[0] - a[i][0], q[1] - a[i][1]), 0) / 1000;
+    this.km = far(pts);
+    console.info(`STATS long route ${this.km.toFixed(1)} km, stages ${stages.map((s, i) => far(pts.slice(i ? stages[i - 1].to : 0, s.to + 1)).toFixed(1)).join(' ')}`);
     let from = 0;
     stages.forEach((st, i) => {
       const part = pts.slice(from, st.to + 1);
@@ -81,7 +84,7 @@ const PLACES = {
       p.flagship(-SUNFORGE.berth, 0, 0, 'Helios'); p.flagship(SUNFORGE.berth, 0, 1, 'Umbra');
       p.scale(2000, '2 km');
     },
-    longTitle: 'Long route from the side: the Slagway, 24 km', long(p) {
+    longTitle: 'Long route from the side: the Slagway', long(p) {
       p.view(p.x + 24, p.y + 225, 0.0184);
       p.put('rect', { x: p.x, y: p.y + 365, width: p.w, height: 36, fill: '#8a2a0c' }); p.text(p.x + p.w / 2, p.y + 389, 'the star, 4 km below', 16, '#ffd9b0', 'middle');
       for (let i = 0; i < 15; i++) p.box(1000 + i * 1180, 900 + 500 * Math.sin(i * 0.9), 760 - (i % 3) * 160, 110, 0, { fill: C.cover, stroke: C.hazard, 'stroke-width': 1.4 });
@@ -94,12 +97,12 @@ const PLACES = {
     },
   },
   stormwell: {
-    title: 'STORMWELL', battle: 'Battle zone from above, 14 km across', routes: ['Under the arms: along the riser deck, fast', 'Mast ring: round the lightning masts and lift cells', 'Below decks: between hanging plant, tight and dark'],
-    hazard: 'Lightning on one mast: instruments out within 900 m. Updrafts: +250 m/s.',
+    title: 'STORMWELL', battle: 'Battle zone from above, 12 km across', routes: ['Under the arms: along the riser deck, fast', 'Mast ring: round the lightning masts and lift cells', 'Below decks: between hanging plant, tight and dark'],
+    hazard: 'Lightning on one mast: instruments out within 900 m. Updrafts: up to +250 m/s.',
     draw(p) {
-      p.view(p.x + 490, p.y + 420, 0.0495);
+      p.view(p.x + 490, p.y + 405, 0.0575);
       p.line(Array.from({ length: 121 }, (_, k) => { const a = (k / 120) * 6.2832; const r = STORMWELL.wall + 190 * Math.sin(a * 9) + 130 * Math.sin(a * 17); return [Math.cos(a) * r, Math.sin(a) * r]; }), { stroke: C.edge, 'stroke-width': 9, opacity: 0.65 });
-      p.label(0, -6150, 'cloud wall: pushes you back, no hard edge', { dy: 8 });
+      p.label(0, -5350, 'cloud wall: pushes you back, no hard edge', { dy: 8 });
       const m0 = STORMWELL.masts[2];
       p.circle(-m0.z, m0.x, 900, { fill: C.hazard, opacity: 0.22 }); p.circle(-m0.z, m0.x, 900, { fill: 'none', stroke: C.hazard, 'stroke-width': 2 });
       p.label(-m0.z, m0.x, 'struck mast, 900 m', { fill: C.hazard, dy: -56 });
@@ -114,16 +117,16 @@ const PLACES = {
       p.flagship(-STORMWELL.berth, 0, 0, 'Helios'); p.flagship(STORMWELL.berth, 0, 1, 'Umbra');
       p.scale(2000, '2 km');
     },
-    longTitle: 'Long route from the side: the Intake, 22 km', long(p) {
+    longTitle: 'Long route from the side: the Intake', long(p) {
       p.view(p.x + 24, p.y + 205, 0.0186);
       p.put('path', { d: `M${p.p(17500, -5800).join(' ')} C${p.p(18800, -2000).join(' ')} ${p.p(18800, 2500).join(' ')} ${p.p(17800, 6300).join(' ')} M${p.p(28600, -5800).join(' ')} C${p.p(27400, -2000).join(' ')} ${p.p(27400, 2500).join(' ')} ${p.p(28200, 6300).join(' ')}`, fill: 'none', stroke: C.edge, 'stroke-width': 8, opacity: 0.65 });
       p.line([[700, -900], [5200, -1500], [10800, 300], [17600, 200], [22700, 0]], { stroke: C.cover, 'stroke-width': 13 });
       p.line([[22900, -3200], [22900, 6000]], { stroke: C.edge, 'stroke-width': 11 }); p.box(22900, 0, 1600, 260, 0, { fill: C.edge });
       p.put('rect', { x: p.x, y: p.y + 345, width: p.w, height: 36, fill: '#6b1d0d' }); p.text(p.x + 200, p.y + 369, 'hot layer', 16, '#ffd9b0', 'middle');
-      p.label(25600, -4700, 'the eye', { fill: C.text });
+      p.label(20400, 3700, 'the eye', { fill: C.text });
       p.long([[700, -1500], [5200, -2200], [10800, -500], [13200, -500], [16200, -600], [19200, 1200], [21300, 4800], [22200, 5000], [24700, 3600], [25200, 400], [24400, -1600], [23900, -2700]], [
         { to: 2, kind: 'FLYING', label: 'in the pipe or over it', dx: -60, dy: -58 }, { to: 4, kind: 'COMBAT', label: 'pump station, blind', dx: -70, dy: 48 },
-        { to: 9, kind: 'FLYING', label: 'dive, then\nride the updraft', dx: -150, dy: -4, anchor: 'middle' }, { to: 11, kind: 'COMBAT', label: 'cut lift\ncells', dx: 20, dy: -12 }]);
+        { to: 9, kind: 'FLYING', label: 'dive, then\nride the updraft', dx: -150, dy: -4, anchor: 'middle' }, { to: 11, kind: 'COMBAT', label: 'cut the lift cells', dx: -52, dy: -98 }]);
       p.scale(5000, '5 km');
     },
   },
@@ -147,15 +150,15 @@ const PLACES = {
       p.scale(2000, '2 km');
       const [x, y] = p.p(-5900, 2600); p.put('path', { d: `M${x} ${y} v78 m-9 -14 l9 14 l9 -14`, fill: 'none', stroke: C.text, 'stroke-width': 2.4 }); p.text(x + 18, y + 46, 'everything falls;\nthe planet rises', 15, C.soft);
     },
-    longTitle: 'Long route, side view turned flat: 26 km down', long(p) {
+    longTitle: 'Long route, side view turned flat', long(p) {
       p.view(p.x + 24, p.y + 215, 0.0184);
       for (const o of [-260, 260]) p.line(Array.from({ length: 70 }, (_, i) => [i * 410, o + 500 * Math.sin(i / 9) * (i / 70)]), { stroke: C.edge, 'stroke-width': 3.4 });
       for (let i = 1; i < 28; i++) p.box(i * 1010, 500 * Math.sin((i * 1010) / 410 / 9) * ((i * 1010) / 28700), 110, 1000, 0, { fill: C.edge });
       p.box(2400, 0, 260, 3700, 0, { fill: C.cover, stroke: C.edge, 'stroke-width': 2 }); p.label(2400, -2300, 'Highgate', { fill: C.text, dx: 10 });
       p.put('rect', { x: p.x + p.w - 44, y: p.y + 48, width: 44, height: 330, fill: '#7a260e' }); const q = p.put('text', { x: 0, y: 0, 'font-size': 16, fill: '#ffd9b0', 'text-anchor': 'middle', 'font-family': FONT, transform: `translate(${p.x + p.w - 17} ${p.y + 210}) rotate(90)` }, 'air: the tether burns'); void q;
       p.long([[2700, 1200], [5200, 1500], [9200, 1100], [11200, 1300], [13200, 1100], [17200, 1500], [21300, 1100], [23400, 1200], [25500, 1000], [26200, -2400], [23800, -4700]], [
-        { to: 2, kind: 'FLYING', label: 'down the outside,\nor inside the shaft', dx: -40, dy: 34 }, { to: 4, kind: 'COMBAT', label: 'guard the last car', dx: -66, dy: -92 },
-        { to: 6, kind: 'FLYING', label: 'whip after whip', dx: -40, dy: 34 }, { to: 8, kind: 'COMBAT', label: 'cut six\ncouplings', dx: -40, dy: 34 }, { to: 10, kind: 'FLYING', label: 'pull out through the wreckage', dx: -24, dy: -32, anchor: 'end' }]);
+        { to: 2, kind: 'FLYING', label: 'down the outside,\nor inside the shaft', dx: -40, dy: 34 }, { to: 4, kind: 'COMBAT', label: 'guard the\nlast car', dx: -50, dy: -104 },
+        { to: 6, kind: 'FLYING', label: 'whip after whip', dx: -78, dy: 34 }, { to: 8, kind: 'COMBAT', label: 'cut six\ncouplings', dx: -40, dy: 34 }, { to: 10, kind: 'FLYING', label: 'pull out through\nthe wreckage', dx: -16, dy: -52, anchor: 'end' }]);
       p.scale(5000, '5 km');
     },
   },
@@ -184,7 +187,7 @@ const PLACES = {
       p.flagship(-HINGE.berth, 0, 0, 'Helios'); p.flagship(HINGE.berth, 0, 1, 'Umbra');
       p.scale(2000, '2 km');
     },
-    longTitle: 'Long route from above: five jumps, 22 km', long(p) {
+    longTitle: 'Long route from above: the Through-line', long(p) {
       p.view(p.x + 24, p.y + 215, 0.0184);
       p.put('rect', { x: p.x, y: p.y + 52, width: p.w, height: 158, fill: '#2a0f0a' }); p.put('rect', { x: p.x, y: p.y + 210, width: p.w, height: 180, fill: '#0b211d' });
       p.text(p.x + 20, p.y + 76, 'Cinder', 16, '#ff8d5c', 'start', 700); p.text(p.x + 20, p.y + 376, 'Verdigris', 16, '#6fe0bd', 'start', 700);
@@ -193,7 +196,7 @@ const PLACES = {
       p.line([[23500 - 800, -200], [23500 + 800, -200]], { stroke: '#8ff5d4', 'stroke-width': 9 });
       p.long([[900, -2600], [4200, -2400], [6000, -200], [7700, 2300], [9700, -200], [12300, -2500], [14700, -200], [16600, 2400], [18800, -200], [20900, -3000], [23500, -3300], [25600, -2400], [23500, -200], [21900, 2900], [23500, 3600], [25600, 2600], [27600, 1300]], [
         { to: 8, kind: 'FLYING', label: 'a wall here is open there', dx: -180, dy: -98 }, { to: 11, kind: 'COMBAT', label: 'clear Cinder', dx: -36, dy: -42 },
-        { to: 15, kind: 'COMBAT', label: 'clear Verdigris', dx: -40, dy: 36 }, { to: 16, kind: 'FLYING', label: 'out', dx: 2, dy: -30 }]);
+        { to: 15, kind: 'COMBAT', label: 'clear Verdigris', dx: -40, dy: 36 }, { to: 16, kind: 'FLYING', label: 'out', dx: -14, dy: 50 }]);
       p.scale(5000, '5 km');
     },
   },
@@ -208,9 +211,9 @@ export function plan(name, w, h) {
   a.text(18, 48, d.title, 36, C.text, 'start', 700);
   d.draw(a);
   const b = new Panel(svg, 1010, 70, 574, 406, '');
-  b.text(1030, 102, d.longTitle, 20, C.text, 'start', 700);
   // The long route has its own scale, shown in the same way.
-  b.s = 1; d.long(b);
+  d.long(b);
+  b.text(1030, 102, `${d.longTitle}, ${Math.round(b.km)} km`, 20, C.text, 'start', 700);
   const c = new Panel(svg, 1010, 490, 574, 394, 'Ways through the middle');
   d.routes.forEach((t, i) => { const y = 556 + i * 44; c.put('circle', { cx: 1042, cy: y - 6, r: 12, fill: [C.r1, C.r2, C.r3][i] }); c.text(1042, y, i + 1, 16, '#14100e', 'middle', 700); c.text(1064, y, t, 17, C.text); });
   c.text(1030, 694, 'Dots on a route are the points that bots steer by.', 15);

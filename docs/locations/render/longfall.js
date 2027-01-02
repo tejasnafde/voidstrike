@@ -42,7 +42,7 @@ vec3 sky(vec3 d){
     float seat = smoothstep(.10, .48, fbm(n * 95. + 4., 4)) * coast * smoothstep(.30, .02, l);
     vec3 cellp = n * 2100.; float spark = pow(hash13(floor(cellp)), 5.) * smoothstep(.62, .1, length(fract(cellp) - .5));
     col += vec3(1., .44, .12) * seat * (spark * 3.4 + .07) * (1. - cl * .8) * smoothstep(.06, -.04, day);
-    vec3 cloud = vec3(.011, .010, .016) + glow * sunlit * (.13 + 1.5 * clamp(.35 + (fbm(n * vec3(46., 46., 30.) + w * 1.4, 6) - cb) * 5., 0., 1.));
+    vec3 cloud = vec3(.014, .012, .019) + glow * sunlit * (.13 + 2.3 * clamp(.35 + (fbm(n * vec3(46., 46., 30.) + w * 1.4, 6) - cb) * 5., 0., 1.));
     col = mix(col, cloud, cl * .86);
     float haze = exp(-mu * 7.5);
     return mix(col, air(normalize(vec3(d.x, 0., d.z)), 0., 1.) * .8, clamp(haze, 0., 1.)) ;
@@ -137,7 +137,7 @@ export function build(kit, shot) {
   const scene = new THREE.Scene();
   const wow = shot === 'wow';
   const camera = new THREE.PerspectiveCamera(wow ? 56 : 68, kit.width / kit.height, 2, 600000);
-  const sun = (wow ? V(-0.03, -0.262, -0.96) : V(-0.97, -0.085, -0.30)).normalize();
+  const sun = (wow ? V(-0.03, -0.262, -0.96) : V(-0.97, -0.02, -0.30)).normalize();
   if (wow) { camera.position.set(-1480, 560, 5150); camera.lookAt(-120, -120, 0); camera.rotateZ(0.14); } else { camera.position.set(350, -2330, 340); camera.up.set(0.3, 0, -1); camera.lookAt(205, -3500, 400); }
   camera.updateMatrixWorld(true);
   K.createSky(kit, scene, camera, SKY, { uSun: { value: sun } }, wow ? 0.55 : 0.5);
@@ -206,7 +206,7 @@ export function build(kit, shot) {
     const f = V(0, 0, 0); camera.getWorldDirection(f);
     const at = (a, b, c) => camera.localToWorld(V(b, c, -a));
     fly('fighter', 0, at(26, 0, -6.4), f.clone().add(V(-0.05, 0, 0)), { roll: 0.5, boost: true, tail: 50 });
-    fly('fighter', 1, at(330, 26, 52), f.clone().add(V(-0.12, 0, -0.05)), { roll: -0.7, tail: 260 });
+    fly('fighter', 1, at(330, 118, 92), f.clone().add(V(-0.12, 0, -0.05)), { roll: -0.7, tail: 260 });
     fly('fighter', 0, at(210, 74, -40), f.clone().add(V(-0.16, 0, 0)), { roll: 0.9, tail: 160 });
     const hit = line(-3500).add(V(150, 30, 120));
     air.blast(hit, 105, r);
@@ -216,7 +216,7 @@ export function build(kit, shot) {
     for (const s of [-2.1, 2.1]) for (const d of [60, 150]) { const from = at(d, s, -3.4); ribbons.bolt(from, hit.clone().sub(from).normalize(), 30, 0, 0.5); }
     for (let i = 0; i < 190; i++) { const p = at(30 + r() * 600, (r() - 0.5) * 420, (r() - 0.5) * 300); ribbons.add([p, p.clone().addScaledVector(f, -8 - r() * 22)], 0.14 + r() * 0.34, hdr(0.9, 0.6, 0.5, 0.9)); }
     const t = hit.clone().project(camera);
-    overlay = { warn: 'WHIP IN 2.1 s', speed: 356, shield: 85, marks: [{ x: t.x * 0.5 + 0.5, y: 0.5 - t.y * 0.5, team: 1, label: 'Coupling 7  destroyed', size: 40 }, mark(camera, fighters[1], 1, 'Vesper  330 m'), mark(camera, fighters[2], 0, 'Quill')] };
+    overlay = { warn: 'WHIP IN 2.1 s', speed: 356, shield: 85, marks: [{ x: t.x * 0.5 + 0.5, y: 0.5 - t.y * 0.5, team: 1, label: '', size: 44 }, mark(camera, fighters[1], 1, 'Vesper  330 m'), mark(camera, fighters[2], 0, 'Quill')] };
   }
   ribbons.addTo(scene);
   air.addTo(scene, key);
