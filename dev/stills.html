@@ -38,7 +38,7 @@
       const from = (x, y, z) => place.clone().addScaledVector(right, x).addScaledVector(up, y).addScaledVector(ahead, z);
       const DUELS = {
         // Each ship: where it is, where its nose points, and how far it leans. Right, up, away from the camera.
-        side: { eye: [0, -3, -58], at: [0, 1, 0], fov: 40, ships: [{ cls: 'fighter', at: [-17, -2.5, 0], nose: [1, 0.16, -0.28], roll: 0.5 }, { cls: 'interceptor', at: [17, 4.5, 6], nose: [-1, -0.14, -0.3], roll: -0.55 }] },
+        side: { eye: [0, 6, -44], at: [0, 0.8, 0], fov: 34, ships: [{ cls: 'fighter', at: [-12.5, -2, 0], nose: [1, 0.16, -0.25], roll: -0.35 }, { cls: 'interceptor', at: [12.5, 3.6, 4], nose: [-1, -0.14, -0.25], roll: 0.4 }] },
         behind: { eye: [-7, 7, -34], at: [2, 1, 20], fov: 46, ships: [{ cls: 'fighter', at: [-6, -2, 0], nose: [0.3, 0.05, 1], roll: 0.35 }, { cls: 'fighter', at: [12, 6, 42], nose: [-0.45, -0.12, -1], roll: -0.5 }] },
       };
       const duel = DUELS[q.get('duel')];

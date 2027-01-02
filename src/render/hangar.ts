@@ -20,12 +20,12 @@ const DEPTH = 62;
 const LOUVRES = 5;
 /** The lens, and the widest it opens for a long ship between two panels. */
 const FOV = 36;
-const FOV_MAX = 64;
+const FOV_MAX = 72;
 /** Seconds between two drawings of the shadows in a bay at rest. */
 const SHADOW_EVERY = 0.25;
 
 /** Umbra's dark hulls need far more of it than white ones in front of the same walls. */
-const RIM = [{ near: 60, far: 0.6 }, { near: 900, far: 9 }] as const;
+const RIM = [{ near: 90, far: 0.5 }, { near: 1100, far: 3.5 }] as const;
 
 const SHAFT_FRAG = /* glsl */ `
 precision highp float;
@@ -208,7 +208,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   }
   scene.add(key, key.target);
   // Two lights stand behind the ship, seen from the camera, and draw its outline in the side's colour: this one
-  // far off and low, so that it reaches edges and not the deck, and `rim` close by. A match has as many lights
+  // far off, and `rim` close by and high, so that its mirror image on the deck does not burn under the ship. A match has as many lights
   // and a fog too, so the bay asks for the same shaders. See POINT_LIGHTS.
   const back = new THREE.DirectionalLight(0xffffff, 0);
   scene.add(back, back.target);
@@ -332,26 +332,22 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       camera.up.copy(up);
       camera.lookAt(target);
       camera.updateMatrixWorld(true);
-      // The walls may have kept the camera too near for a long ship: then the lens opens until all of it is in the free part.
-      const half = SHIP_SIZE[showcase.cls].shell.x * 0.9;
-      let [wide, high] = [0, 0];
-      toView.copy(camera.matrixWorldInverse).multiply(bay.matrixWorld);
-      for (let i = 0; i < 8; i++) {
-        corner.set(i & 1 ? half : -half, 4.4 + (i & 2 ? 2.2 : -1.6), i & 4 ? len / 2 : -len / 2).applyMatrix4(toView);
-        wide = Math.max(wide, Math.abs(corner.x / corner.z));
-        high = Math.max(high, Math.abs(corner.y / corner.z));
-      }
-      const open = 1.08 * Math.max(wide / (camera.aspect * Math.max(0.15, 1 - left - right)), high / (1 - top));
+      // The walls may have kept the camera too near for a long ship: then the lens opens until all of it is in the
+      // free part. It is measured as a ball, so the lens does not breathe while the camera goes round.
+      const ball = Math.max(SHIP_SIZE[showcase.cls].shell.x * 0.9, len / 2);
+      const away2 = camera.position.lengthSq();
+      const wide = ball / Math.sqrt(away2 - ball * ball);
+      const open = 1.06 * Math.max(wide / (camera.aspect * Math.max(0.15, 1 - left - right)), 4 / Math.sqrt(away2) / (1 - top));
       camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan(open)) * 2, FOV, FOV_MAX);
       lookBeside(camera, left, right, top);
       const c = TEAM_HDR[showcase.team];
       const away = corner.copy(camera.position).applyQuaternion(toBay).setY(0).normalize().negate();
       const strength = RIM[showcase.team];
       rim.color.setRGB(c.r, c.g, c.b);
-      rim.position.copy(away).multiplyScalar(len * 0.55 + 2).setY(6.5);
+      rim.position.copy(away).multiplyScalar(len * 0.5 + 4).setY(13);
       rim.intensity = strength.near;
       back.color.setRGB(c.r, c.g, c.b);
-      back.position.copy(away).setY(0.16).applyQuaternion(bay.quaternion).multiplyScalar(60);
+      back.position.copy(away).setY(0.3).applyQuaternion(bay.quaternion).multiplyScalar(60);
       back.intensity = strength.far;
       camera.updateMatrixWorld(true);
     },
@@ -366,4 +362,3 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
 }
 const tmp = new THREE.Vector3();
 const corner = new THREE.Vector3();
-const toView = new THREE.Matrix4();

@@ -4,6 +4,7 @@
 // screenshots: ?view=lobby&side=1&ship=bomber&pad=playstation&freeze=1&bare=1
 
 import { TICK_DT } from '../../shared/constants';
+import { forgetMatch, saveMatch } from '../../shared/saved-match';
 import { Watcher } from '../../shared/watch';
 import type { FrameResult, GameMode, GameSession, LoadingState, MatchConfig, PadFamily, ShipClassId, ShipState, Team, WorldState } from '../../shared/types';
 import { createSim } from '../../sim';
@@ -22,6 +23,11 @@ const input = createFakeInput();
 let session: GameSession | null = null;
 let last: FrameResult | null = null;
 const watcher = new Watcher();
+
+// ?rejoin: a match to go back to. ?news=reload, install or page: the desktop app has an update.
+if (query.has('rejoin')) saveMatch({ code: 'KX7M2Q', id: 'dev', token: 'dev', until: Date.now() + 60_000 });
+else forgetMatch('dev');
+if (query.has('news')) Object.assign(window, { shell: { update: () => query.get('news'), onUpdate() {}, restart() {}, playing() {} } });
 
 const ui = createUI(document.getElementById('ui')!, {
   net: fakeNet,

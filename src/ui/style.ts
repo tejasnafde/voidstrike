@@ -187,7 +187,7 @@ html { font-size: max(6px, min(calc(100vh / 72), calc(100vw / 128))); }
   .seat.you .who { background: var(--you); }
   .seat.you .who * { color: var(--youink); }
 
-  .heads, .line { display: grid; grid-template-columns: 8.4rem 17rem 1fr 6.4rem 6.4rem 9rem; align-items: center; white-space: nowrap; }
+  .heads, .line { display: grid; grid-template-columns: 8.4rem 18.6rem 1fr 6.4rem 6.4rem 9rem; align-items: center; white-space: nowrap; }
   .heads { position: absolute; top: 0; right: 2.4rem; left: 0; height: 3rem; font-size: 1.6rem; color: var(--dim); text-align: right; }
   .line { --p: calc(var(--body) / 5); --lh: calc(var(--p) - .48rem); position: absolute; left: calc((4 - var(--i)) * var(--p) * var(--k)); right: calc(var(--i) * var(--p) * var(--k)); top: calc(var(--i) * var(--p)); height: var(--lh); padding: 0 3.2rem 0 1.6rem; background: #0f0b0ceb; clip-path: polygon(calc(var(--lh) * var(--k)) 0, 100% 0, calc(100% - var(--lh) * var(--k)) 100%, 0 100%); }
   .line img { width: 7.6rem; height: 4.6rem; object-fit: contain; }
