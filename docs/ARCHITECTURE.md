@@ -65,6 +65,13 @@ when the renderer fails, or 15 seconds after the page opened.
   now answers with the whole match (`match`): config, order and seats. Snapshots
   bring the rest. A host that was only cut off is told by the new one (`moved`)
   and joins it, if it plays with bots alone.
+- **Rematch:** the room stays open after a match, and so do its links. Whoever
+  leaves the end screen with "Back to lobby" gives the transport from the session
+  to a new lobby (`GameSession.backToLobby`). The first player of the last order
+  who is still in the room hosts it; the others say `hello` once a second until
+  that one is back too. Players on the end screen are not part of the next match.
+  The client does not use the Worker's `lock`: the host of a running match turns
+  newcomers away itself, and a peer that does not host names the one who does.
 - **Limits:** the host shuts out a peer that sends more than 300 packets a
   second, and shares the lobby with everyone at most 4 times a second. The Worker
   has its own limits, listed in `signal/README.md`.

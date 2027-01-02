@@ -279,6 +279,11 @@ export interface GameSession {
   readonly loading?: LoadingState | null;
   /** This machine has the match loaded and has drawn its first frame. */
   markReady?(): void;
+  /**
+   * After an online match: leave it for the lobby of the same room, with the same side and ship.
+   * The session is over then. Null when the connection is gone.
+   */
+  backToLobby?(): Lobby | null;
   /** Call once per rendered frame with real elapsed seconds and the latest local input. */
   update(dtSec: number, input: InputCmd): FrameResult;
   dispose(): void;
@@ -390,6 +395,8 @@ export interface Lobby {
   readonly selfId: string;
   readonly isHost: boolean;
   readonly players: readonly LobbyPlayer[];
+  /** After a match: the player who will host, as long as that one is not back in the lobby. players then only holds this player. */
+  readonly waitingFor?: string | null;
   /** Fires when players join, leave, or change team, ship or ready state. */
   onChange(cb: () => void): void;
   setSelf(patch: Partial<Pick<LobbyPlayer, 'name' | 'team' | 'cls' | 'ready'>>): void;

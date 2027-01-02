@@ -588,7 +588,7 @@ export class Menus {
         const o = l.options;
         const m = o && MODES.find((x) => x.value === o.mode);
         briefing.style.display = guest() ? '' : 'none';
-        setText(briefing, m ? `${m.label}${o.mode === 'lastwing' ? '' : `, ${Math.round(o.durationSec / 60)} minutes`}. ${m.help}` : 'The host picks the mode and the length.');
+        setText(briefing, l.waitingFor ? `Waiting for ${l.waitingFor} to come back to the lobby.` : m ? `${m.label}${o.mode === 'lastwing' ? '' : `, ${Math.round(o.durationSec / 60)} minutes`}. ${m.help}` : 'The host picks the mode and the length.');
         board.showLobby(l.players, l.selfId);
       },
     });
@@ -894,8 +894,11 @@ export class Menus {
 
   private readonly endBoard = createBoard();
   private result = { word: '', why: '' };
+  /** The match on the end screen. */
+  private ended: GameSession | null = null;
 
   showEnd(state: WorldState, session: GameSession): void {
+    this.ended = session;
     const me = state.ships.find((s) => s.id === session.localShipId);
     const team = me?.team ?? this.setup.team;
     const { winner } = state;
@@ -921,19 +924,24 @@ export class Menus {
       this.host.quitMatch(true);
       this.startOffline({ ...c, seed: (Math.random() * 0xffffffff) >>> 0 });
     }, undefined, () => !!this.lobby || !this.lastSetup);
-    // No way back to the lobby after an online match: its connection ends with the match.
+    const lobby = action('Back to lobby', () => {
+      const room = this.ended?.backToLobby?.();
+      if (!room) return this.host.quitMatch();
+      this.host.quitMatch(true);
+      this.enterLobby(room);
+    }, () => 'Same room, same side and ship.', () => !this.ended?.backToLobby);
     const leave = action('Leave', () => this.host.quitMatch());
     const el = h(
       'main.screen', null,
       word, why,
-      h('div.list', { style: 'top:45rem' }, again.el, leave.el), this.endBoard.el,
+      h('div.list', { style: 'top:45rem' }, again.el, lobby.el, leave.el), this.endBoard.el,
     );
-    return this.screen(75, el, [again, leave], {
+    return this.screen(75, el, [again, lobby, leave], {
       hints: [HINT_PICK],
       refresh: () => {
         setText(word, this.result.word);
         setText(why, this.result.why);
-        again.el.style.display = again.off!() ? 'none' : '';
+        for (const it of [again, lobby]) it.el.style.display = it.off!() ? 'none' : '';
       },
     });
   }

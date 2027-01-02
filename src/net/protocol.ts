@@ -18,7 +18,8 @@ export type LobbyOptions = { mode: GameMode; durationSec: number; botSkill: numb
 export type Control =
   // Lobby, client to host
   /** build: commit the game was built from, for the log only. */
-  | { t: 'hello'; protocol: number; name: string; build?: string }
+  /** patch: the seat to keep, from a player who comes back from a match. */
+  | { t: 'hello'; protocol: number; name: string; build?: string; patch?: PlayerPatch }
   | { t: 'set'; patch: PlayerPatch }
   // Lobby, host to client
   | { t: 'reject'; reason: string }
@@ -45,7 +46,7 @@ export type Control =
   | { t: 'rejoin' }
   // Match, from a peer whose game was restarted to anyone in the room
   | { t: 'back'; protocol: number }
-  /** Answer to 'back' from a client: who hosts now. */
+  /** Answer to 'back' or 'hello' from a peer that does not host: who does. */
   | { t: 'host'; id: string };
 
 const SCRATCH_WRITER = new Writer();
@@ -88,8 +89,8 @@ const matchConfig = shape({ seed: finite, mode: optional(mode), killLimit: optio
 
 /** What each message must look like: they come from other machines. A new kind of message does not compile without its line. */
 const CONTROL: { readonly [T in Control['t']]: Check } = {
-  hello: shape({ protocol: finite, name: text, build: optional(text) }),
-  // Roster.patch() looks at each field by itself.
+  // Roster.patch() looks at each field of a patch by itself.
+  hello: shape({ protocol: finite, name: text, build: optional(text), patch: optional(shape({})) }),
   set: shape({ patch: shape({}) }),
   reject: shape({ reason: text }),
   lobby: shape({

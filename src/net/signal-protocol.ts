@@ -21,7 +21,7 @@ export type SignalErrorCode = 'bad-code' | 'taken' | 'not-found' | 'locked' | 'f
 /** Opens a socket at /room/<code>?create=1, /room/<code>, or /room/<code>?id=<id>&token=<token> to come back. */
 export type ToServer =
   | { t: 'signal'; to: string; data: unknown }
-  /** Host only: from now on only peers that were here before may come back. */
+  /** Not sent any more: a room stays open for the lobby after the match. Host only: from now on only peers that were here before may come back. */
   | { t: 'lock' }
   /** Host only, before the lock: this peer loses its seat and its network may not join again. */
   | { t: 'kick'; id: string };

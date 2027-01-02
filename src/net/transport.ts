@@ -39,9 +39,7 @@ export interface Transport {
   send(to: string | null, data: Uint8Array<ArrayBuffer>, reliable: boolean): void;
   /** One listener at a time: the lobby hands over to the session. */
   listen(listener: TransportListener): void;
-  /** Host only: let nobody new into the room. */
-  lock(): void;
-  /** Host only, before lock(): this peer loses its place in the room and may not come back. */
+  /** Only who opened the room: this peer loses its place in the room and may not come back. */
   kick(peerId: string): void;
   close(): void;
 }

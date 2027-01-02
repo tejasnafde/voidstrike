@@ -1,4 +1,4 @@
-import type { FrameResult, GameMode, GameSession, InputCmd, LoadingState, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
+import type { FrameResult, GameMode, GameSession, InputCmd, LoadingState, Lobby, MatchConfig, PlayerSlot, Sim, WorldState } from '../shared/types';
 import { checkedBrains } from './brains';
 import { ClientCore } from './client';
 import { HostCore } from './host';
@@ -6,6 +6,7 @@ import { FloodGuard } from './limits';
 import { LOADING_MS, crewOf, shouldStart } from './loading';
 import { type Log, seconds, silent as noLog } from './log';
 import { type Control, KIND, PROTOCOL, control, packet, readControl, readInputs } from './protocol';
+import { MATCH_OVER } from './rejoin';
 import { type Seat, seatsOf } from './snapshot';
 import type { Transport, TransportListener } from './transport';
 import { Reader } from './wire';
@@ -17,7 +18,11 @@ export interface SessionDeps {
   log?: Log;
   /** This peer has no more business in the match: it ended, or the player left. A lost connection is not that. */
   onOver?(): void;
+  /** Opens the lobby of this room again. order: who may host it, the likeliest first. */
+  reopen?(order: readonly string[], self: PlayerSlot, players: readonly PlayerSlot[]): Lobby;
 }
+
+export const ALREADY_STARTED = 'That match has already started.';
 
 /** A host that stays silent this long is lost, even if its link looks open. */
 const HOST_SILENCE_MS = 3000;
@@ -45,6 +50,10 @@ const HIDDEN_AFTER_MS = 100;
 const RESUMING = { text: 'Host left, resuming', fatal: false } as const;
 const RECONNECTING = { text: 'Connection interrupted, reconnecting', fatal: false } as const;
 const LOST = { text: 'Connection lost', fatal: true } as const;
+
+/** After a match the lobby belongs to the first of these who is still in the room. All of them have the same list. */
+export const lobbyHost = (order: readonly string[], room: Pick<Transport, 'selfId' | 'inRoom' | 'linked'>): string =>
+  order.find((id) => id === room.selfId || room.inRoom(id) || room.linked(id)) ?? room.selfId;
 
 const noNetwork = (): void => {};
 
@@ -138,6 +147,8 @@ export class MatchSession implements GameSession, TransportListener {
   private readonly barred = new Set<string>();
   private over = false;
   private disposed = false;
+  /** Everyone who was still in the match when it ended, the host first, once the host has left the end screen. */
+  private crew: string[] | null = null;
   /** The host's bot brains as last heard. */
   private bots: unknown;
   private readonly log: Log;
@@ -256,6 +267,17 @@ export class MatchSession implements GameSession, TransportListener {
     this.transport.close();
   }
 
+  backToLobby(): Lobby | null {
+    const { selfId } = this.transport;
+    const home = this.homes.get(selfId);
+    if (this.disposed || this.stage.name === 'lost' || !home || !this.deps.reopen) return null;
+    this.disposed = true;
+    this.finish();
+    this.log('back to the lobby');
+    // The transport goes on to the lobby.
+    return this.deps.reopen(this.crew ?? this.order, home.slot, this.config.players);
+  }
+
   private finish(): void {
     if (this.over) return;
     this.over = true;
@@ -329,6 +351,7 @@ export class MatchSession implements GameSession, TransportListener {
     const { stage } = this;
     if (msg.t === 'rejoin') return this.onRejoin(peerId);
     if (msg.t === 'back') return this.onBack(peerId, msg.protocol);
+    if (msg.t === 'hello') return this.onHello(peerId);
     if (msg.t === 'moved') return this.onMoved(peerId);
     if (msg.t === 'ready') return this.onReady(peerId);
     if (msg.t === 'roster' && stage.name === 'client' && peerId === stage.hostId) {
@@ -501,11 +524,13 @@ export class MatchSession implements GameSession, TransportListener {
     if (stage.name !== 'client') return;
     const { core, hostId } = stage;
     const { online } = this.transport;
+    const ended = core.latest.phase === 'ended';
+    if (ended) this.crew = this.order;
     this.log(`host lost rule="${rule}" silent=${Math.round(this.deps.now() - this.heardHost)}ms host=${hostId} inRoom=${this.transport.inRoom(hostId)} signal=${online ? 'online' : 'offline'}`);
     this.order = this.order.filter((id) => id !== hostId);
-    // A restarted host waits on this link for whoever takes over.
-    if (!this.blank.has(hostId)) this.transport.disconnect(hostId);
-    if (core.latest.phase === 'ended') {
+    // A restarted host waits on this link for whoever takes over, and after the match the lobby needs it.
+    if (!this.blank.has(hostId) && !ended) this.transport.disconnect(hostId);
+    if (ended) {
       // On the end screen there is nothing left to share: let it run out locally.
       this.order = [this.transport.selfId];
       this.takeOver(core, []);
@@ -575,9 +600,21 @@ export class MatchSession implements GameSession, TransportListener {
     this.watch();
   }
 
+  /** A player looks for the lobby of this room. */
+  private onHello(peerId: string): void {
+    if (this.lastFrame.state.phase === 'ended') {
+      // Back from this match already: it asks again until the host is there too.
+      if (this.homes.has(peerId)) return;
+      const host = lobbyHost(this.crew ?? this.order, this.transport);
+      if (host !== this.transport.selfId) return this.transport.send(peerId, control({ t: 'host', id: host }), true);
+    }
+    this.transport.send(peerId, control({ t: 'reject', reason: ALREADY_STARTED }), true);
+  }
+
   /** A restarted peer looks for the match. */
   private onBack(peerId: string, protocol: number): void {
     const { stage } = this;
+    if (!this.homes.has(peerId) && stage.name === 'host') this.transport.send(peerId, control({ t: 'reject', reason: MATCH_OVER }), true);
     if (!this.homes.has(peerId) || stage.name === 'lost') return;
     if (protocol !== PROTOCOL) {
       this.log(`player ${peerId} refused: protocol ${protocol}, ours ${PROTOCOL}`);
