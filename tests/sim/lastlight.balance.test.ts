@@ -1,17 +1,19 @@
 import { test } from 'vitest';
 import { LAST_LIGHT, isBossWave } from '../../src/shared/constants';
-import type { InputCmd } from '../../src/shared/types';
+import type { InputCmd, PlayerSlot } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
 
 // Not a test: plays Last Light with bots in all five defender seats and prints how far they get.
 //   BALANCE=1 npx vitest run tests/sim/lastlight.balance.test.ts
-// Options: SKILLS=0.15,0.4  SEEDS=60  TUNE='{"perWave":1.2}' (any key of LAST_LIGHT but boss), BOSS='{"armour":0.5}'
+// Options: SKILLS=0.15,0.4  SEEDS=60  PILOTS=5 (size of the waves and the lives for that many, still flown by bots)
+//  TUNE='{"perWave":1.2}' (any key of LAST_LIGHT but boss), BOSS='{"armour":0.5}'
 
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
 Object.assign(LAST_LIGHT, JSON.parse(env.TUNE ?? '{}'));
 Object.assign(LAST_LIGHT.boss, JSON.parse(env.BOSS ?? '{}'));
 const NONE = new Map<number, InputCmd>();
 const MAX_SEC = 2400;
+const seats = Array.from({ length: Number(env.PILOTS ?? 1) }, (_, i): PlayerSlot => ({ pilotId: `p${i}`, name: `p${i}`, team: 0, cls: 'fighter' }));
 
 interface Game {
   won: boolean;
@@ -34,7 +36,7 @@ test.skipIf(!env.BALANCE)('balance of Last Light', { timeout: 7_000_000 }, () =>
     const mid = (list: number[], at = 0.5): number => Math.round([...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * at)] ?? -1);
     const count = (ok: (g: Game) => boolean): number => games.filter(ok).length;
     console.log('LASTLIGHT ' + JSON.stringify({
-      tune: env.TUNE, boss: env.BOSS, skill, matches: games.length, won: count((g) => g.won),
+      tune: env.TUNE, boss: env.BOSS, pilots: seats.length, skill, matches: games.length, won: count((g) => g.won),
       lostIn: Array.from({ length: LAST_LIGHT.waves }, (_, i) => count((g) => !g.won && g.wave === i + 1)),
       flagship: count((g) => g.by === 'flagship'), wing: count((g) => g.by === 'wing'), time: count((g) => g.by === 'time'),
       sec: [0.1, 0.5, 0.9].map((at) => mid(games.map((g) => g.sec), at)),
@@ -49,7 +51,8 @@ test.skipIf(!env.BALANCE)('balance of Last Light', { timeout: 7_000_000 }, () =>
 });
 
 function play(botSkill: number, seed: number): Game {
-  const sim = createSim({ seed, mode: 'lastlight', players: [], durationSec: 1800, botSkill });
+  const sim = createSim({ seed, mode: 'lastlight', players: seats, durationSec: 1800, botSkill });
+  for (const s of sim.state.ships) sim.setPilot(s.id, null);
   const g: Game = { won: false, by: 'time', wave: 1, sec: 0, waves: [], quiet: [], boss: [], hull: 0, lives: 0, lost: 0 };
   let start = 0;
   let quiet = false;

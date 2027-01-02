@@ -88,6 +88,7 @@ const KEYS: [key: string, label: string, run: () => void][] = [
   ['7', 'Destroy the flagship', () => battle.capital(nearCapital())],
   ['8', 'Flagship shield hit', () => battle.capitalHit(nearCapital())],
   ['T', 'Open the reactor', () => battle.openReactor(nearCapital())],
+  ['B', 'Target is a boss, other side', () => battle.boss()],
   ['9', 'Shot hits rock', () => battle.impact()],
   ['0', 'You die', () => battle.dieNow()],
   ['Q', 'Evade left', () => battle.evade(-1)],

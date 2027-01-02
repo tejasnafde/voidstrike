@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { PROTOCOL, control } from '../../src/net/protocol';
 import { newCode, parseCode, showCode } from '../../src/net/signaling';
 import { CODE_PATTERN } from '../../src/net/signal-protocol';
+import type { GameMode } from '../../src/shared/types';
 import { World } from './harness';
 
 describe('lobby', () => {
@@ -59,6 +60,64 @@ describe('lobby', () => {
     expect(host.players[1]!.team).toBe(team);
     await expect(w.join(host.code, 'One too many')).rejects.toThrow('full');
     expect(host.players).toHaveLength(10);
+  });
+
+  test('Last Light puts everybody on the side of the host, and other modes give the sides back', async () => {
+    const w = new World({ latency: 30 });
+    const host = await w.host('Ada');
+    const a = await w.join(host.code, 'Bo');
+    const b = await w.join(host.code, 'Cy');
+    const pick = (mode: GameMode): void => host.setOptions!({ mode, durationSec: 1800, botSkill: 0.5 });
+    const teams = (): number[] => b.players.map((p) => p.team);
+    await w.net.advance(300);
+    expect(teams()).toEqual([0, 1, 0]);
+    pick('lastlight');
+    await w.net.advance(300);
+    expect(teams()).toEqual([0, 0, 0]);
+    // A guest has no say in it; the host takes everybody along.
+    a.setSelf({ team: 1 });
+    await w.net.advance(300);
+    expect(teams()).toEqual([0, 0, 0]);
+    host.setSelf({ team: 1 });
+    await w.net.advance(300);
+    expect(teams()).toEqual([1, 1, 1]);
+    await w.join(host.code, 'Di');
+    await w.net.advance(300);
+    expect(teams()).toEqual([1, 1, 1, 1]);
+    pick('fleet');
+    await w.net.advance(300);
+    expect(teams()).toEqual([0, 1, 0, 1]);
+  });
+
+  test('Last Light has five seats: a sixth is turned away with the reason', async () => {
+    const w = new World();
+    const host = await w.host();
+    host.setOptions!({ mode: 'lastlight', durationSec: 1800, botSkill: 0.5 });
+    for (let n = 0; n < 4; n++) await w.join(host.code, `P${n}`);
+    await expect(w.join(host.code, 'One too many')).rejects.toThrow('Last Light');
+    expect(host.players).toHaveLength(5);
+  });
+
+  test('with six in the room nobody is moved or dropped, and the match waits until one leaves', async () => {
+    const w = new World();
+    const host = await w.host();
+    const guests = [];
+    for (let n = 0; n < 5; n++) guests.push(await w.join(host.code, `P${n}`));
+    await w.net.advance(300);
+    const before = host.players.map((p) => p.team);
+    const rules = { mode: 'lastlight' as const, durationSec: 1800, botSkill: 0.5 };
+    for (const l of [host, ...guests]) w.seat(l);
+    host.setOptions!(rules);
+    host.start(rules);
+    await w.net.advance(500);
+    expect(host.players.map((p) => p.team)).toEqual(before);
+    expect(w.players).toHaveLength(0);
+    guests[4]!.leave();
+    await w.net.advance(500);
+    expect(host.players.map((p) => p.team)).toEqual([0, 0, 0, 0, 0]);
+    host.start(rules);
+    await w.net.advance(500);
+    expect(w.players).toHaveLength(5);
   });
 
   test('nonsense from another machine changes nothing', async () => {

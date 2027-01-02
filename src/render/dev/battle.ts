@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAST_LIGHT } from '../../shared/constants';
 import type { CapitalState, FrameResult, ProjectileState, ShipClassId, ShipState, SimEvent, Team, WorldState } from '../../shared/types';
 import { EVADE } from '../../shared/ships';
 import { moonHeight, rng, vec, WORLD } from '../worldMap';
@@ -269,6 +270,12 @@ export class FakeBattle {
   }
   explodeTarget(): void {
     this.kill(this.mark, 0);
+  }
+  /** The ship ahead becomes a boss of Last Light; again, and it is one of the other side. */
+  boss(): void {
+    const s = this.mark;
+    if (s.scale) s.team = s.team === 0 ? 1 : 0;
+    Object.assign(s, { cls: 'bomber', scale: LAST_LIGHT.boss.scale });
   }
   dieNow(): void {
     this.kill(this.ship(0), 1);
