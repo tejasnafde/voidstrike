@@ -473,6 +473,9 @@ export interface Showcase {
   team: Team;
   /** Where the free part of the picture starts, 0..1 of its width: the menu covers what is left of it. */
   clearLeft?: number;
+  /** The same for what covers it at the right and at the top, 0..1 of its width and height. */
+  clearRight?: number;
+  clearTop?: number;
 }
 
 export interface GameUI {

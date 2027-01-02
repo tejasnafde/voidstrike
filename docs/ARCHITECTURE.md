@@ -27,8 +27,10 @@ the sim runs.
 
 The opening screen is plain HTML, CSS and one picture in `index.html`, so it
 paints before any script. `main.ts` moves its lamps from
-`GameRenderer.menuProgress` and removes it once the menu picture has been drawn,
-when the renderer fails, or 15 seconds after the page opened.
+`GameRenderer.menuProgress` and turns it into the title once the menu picture has
+been drawn, when the renderer fails, or 15 seconds after the page opened: its
+sunrise and its slash move to their places on the title (`.go` in `index.html`,
+`.title` in `src/ui/style.ts`).
 
 ## Multiplayer: peer-to-peer, no server we pay for
 - **Topology:** star. One player hosts; the host's machine runs the only

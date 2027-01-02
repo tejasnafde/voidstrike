@@ -69,7 +69,7 @@ export function createPlainMenu(gl: THREE.WebGLRenderer, build: ModelBuilders): 
       camera.position.set(Math.sin(a) * far, length * 0.13 + 2, Math.cos(a) * far);
       camera.lookAt(0, 0, 0);
       camera.aspect = width / height;
-      lookBeside(camera, showcase.clearLeft ?? 0);
+      lookBeside(camera, showcase.clearLeft ?? 0, showcase.clearRight, showcase.clearTop);
       target.setSize(width, height);
       gl.setRenderTarget(target);
       // See-through where no ship is, so the ground shows.

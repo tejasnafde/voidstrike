@@ -11,6 +11,7 @@ import { h } from '../dom';
 import { loadFonts } from '../font';
 import { toLocal } from '../hud/math';
 import { createUI } from '../index';
+import type { ScreenId } from '../menus';
 import { createFakeInput } from './input';
 import { type DevSession, fakeNet, watchMatch } from './net';
 import { createBackdrop } from './scene';
@@ -42,6 +43,7 @@ resize();
 function frame(dt: number): void {
   if (session) {
     const f = ui.paused && last ? { state: last.state, events: [] } : session.update(dt, input.poll(dt));
+    if (query.has('wide')) for (const x of f.state.ships) x.name = 'WWWWWWWWWWWWWW';
     last = f;
     const watchId = watcher.update(f.state, session.localShipId, false, dt);
     scene.match(f, f.state.ships.find((s) => s.id === (watchId ?? session!.localShipId)), dt);
@@ -85,6 +87,7 @@ const MOMENTS: Record<string, { text: string; mode?: GameMode; when: Moment }> =
   roundover: { text: 'Last Wing, round decided', mode: 'lastwing', when: (s) => s.phase === 'roundover' && s.timeLeft < 2 },
   lastwingend: { text: 'Last Wing, end screen', mode: 'lastwing', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
   verdict: { text: 'Final seconds', when: (s) => s.phase === 'ended' && s.timeLeft < 11 },
+  victory: { text: 'End screen, won', when: (s, me) => s.phase === 'ended' && s.timeLeft < 8.4 && s.winner === me.team },
   end: { text: 'End screen', when: (s) => s.phase === 'ended' && s.timeLeft < 8.4 },
 };
 
@@ -130,6 +133,7 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   lobby: { text: 'Lobby, as host', go: async () => { const team = side(); const l = await fakeNet.hostLobby('Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
   guest: { text: 'Lobby, as guest', go: async () => { const team = side(); const l = await fakeNet.joinLobby('KX7-M2Q', 'Tamsin'); l.setSelf({ team }); ui.menus.enterLobby(l); } },
   settings: { text: 'Settings', go: () => ui.menus.open('settings') },
+  pad: { text: 'Controller buttons', go: () => ui.menus.open('pad') },
   name: { text: 'Call sign', go: () => ui.menus.openName() },
   pause: { text: 'Pause', go: () => { seek('fight', side() * 5); ui.menus.showPause(last!.state, session!); } },
   board: { text: 'Scoreboard (hold Tab)', go: () => { seek('fight', side() * 5); dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab' })); } },
@@ -181,6 +185,17 @@ async function boot(): Promise<void> {
   await SCREENS[query.get('view') ?? 'title']?.go();
   if (query.has('lag') && session) (session as DevSession).remoteDelaySec = Number(query.get('lag'));
   if (query.has('freeze') && session) (session as DevSession).frozen = true;
+  // ?then=solo&t=120: on to another screen, held that many ms into the move.
+  if (query.has('then')) {
+    const later = window.setTimeout;
+    window.setTimeout = (() => 0) as unknown as typeof window.setTimeout;
+    ui.menus.open(query.get('then') as ScreenId);
+    window.setTimeout = later;
+    for (const a of document.getAnimations()) {
+      a.pause();
+      a.currentTime = Number(query.get('t') ?? 0);
+    }
+  }
   let was = performance.now();
   const loop = (now: number): void => {
     const dt = Math.min((now - was) / 1000, 0.1);

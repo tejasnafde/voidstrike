@@ -70,6 +70,9 @@ const renderer = createRenderer(canvas, {
     return true;
   },
 });
+/** What a menu would cover, for the hangar: ?covered=left,right,top, each 0 to 1. */
+const [clearLeft = 0, clearRight = 0, clearTop = 0] = (params.get('covered') ?? '').split(',').map(Number);
+const covered = { clearLeft, clearRight, clearTop };
 let battle = new FakeBattle();
 /** A real bots-only match, when it is the one on screen. The effect keys only drive the scripted battle. */
 let match: SimMatch | null = params.has('sim') ? new SimMatch() : null;
@@ -133,7 +136,7 @@ addEventListener('resize', resize);
 resize();
 
 function step(dt: number): void {
-  if (view === 'hangar') { renderer.renderMenu({ cls, team }, dt); return; }
+  if (view === 'hangar') { renderer.renderMenu({ cls, team, ...covered }, dt); return; }
   const source = match ?? battle;
   source.step(dt);
   renderer.renderMatch(source.frame(), view === 'spectate' ? null : follow, dt);

@@ -1,9 +1,10 @@
 // Takes the pictures listed in dev/shots.json: node dev/shots.mjs <outdir> [list.json]
 // Meant for GitHub Actions (.github/workflows/shots.yml), where a software GPU draws the 3D.
 //
-// Each entry: { name, path, width, height, wait?, keys? }
+// Each entry: { name, path, width, height, wait?, keys?, run? }
 //   path  a page of the dev server, for example "dev/ui.html?view=lobby&bare=1"
 //   wait  before the keys: milliseconds, or a selector that must be on the page, or a list of both
+//   run   a line of JavaScript for the page, after the keys: for a moment that no key can hold
 //   keys  pressed in turn, as Playwright names them ("ArrowDown"); a number in the list waits that many ms
 //
 // PLAYWRIGHT: path to playwright's index.mjs, which is not a dependency of this repo.
@@ -28,10 +29,10 @@ const browser = await chromium.launch({
 });
 
 let failed = 0;
-for (const { name, path, width, height, wait = [], keys = [] } of list) {
+for (const { name, path, width, height, wait = [], keys = [], run } of list) {
   const started = Date.now();
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-  page.setDefaultTimeout(150_000);
+  page.setDefaultTimeout(300_000);
   const wrong = [];
   page.on('pageerror', (e) => wrong.push(`error: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && wrong.push(`console: ${m.text().slice(0, 300)}`));
@@ -41,6 +42,7 @@ for (const { name, path, width, height, wait = [], keys = [] } of list) {
     for (const w of [wait].flat()) await (typeof w === 'number' ? page.waitForTimeout(w) : page.waitForSelector(w, { state: 'attached' }));
     // Held for a moment: the game reads its keys once a frame, and frames are slow here.
     for (const k of keys) await (typeof k === 'number' ? page.waitForTimeout(k) : page.keyboard.press(k, { delay: 60 }));
+    if (run) await page.evaluate(run);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await page.screenshot({ path: join(out, `${name}.png`) });
   } catch (e) {

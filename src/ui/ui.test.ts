@@ -7,6 +7,7 @@ import { FONT_STYLES, STRONG, TEXT } from './font';
 import { captionSide, clock, HIT_RING, hitWidth, leadPoint, metres, MISSILE_RING, missileRefusal, overlaps, radarPoint, RING, rotate, screenAngle, toLocal } from './hud/math';
 import { isOccluded } from './hud/occlusion';
 import { Pen } from './hud/pen';
+import { fitSize, nameWidth } from './fit';
 import { cleanCode, CODE_CHARS, nameCase, plateEdge, showCode } from './menus';
 import { createFramePacer } from './pacer';
 import { inspectShaderErrors, type ShaderCheckGL } from './shader-errors';
@@ -176,11 +177,24 @@ describe('loading screen', () => {
   });
 });
 
-describe('menu plate', () => {
+describe('menu slab', () => {
   it('ends where the style sheet draws it, at half height', () => {
-    // 1440x900: a rem is 10 px, and half the height leans the edge back by 112 px.
-    expect(plateEdge(62, 1440, 900)).toBeCloseTo((641 - 112.05) / 1440, 4);
-    expect(plateEdge(62, 2560, 1080)).toBeLessThan(plateEdge(62, 1920, 1080));
+    // 1280x720: a rem is 10 px, and half the height leans the edge back by 90 px.
+    expect(plateEdge(47.6, 1280, 720)).toBeCloseTo((487 - 360 * 0.249) / 1280, 4);
+    // Under the mode cards it starts further down, so it leans less.
+    expect(plateEdge(59, 1280, 720, 28.6)).toBeCloseTo((601 - 217 * 0.249) / 1280, 4);
+    expect(plateEdge(47.6, 2560, 1080)).toBeLessThan(plateEdge(47.6, 1920, 1080));
+  });
+});
+
+describe('names', () => {
+  it('get smaller only when they would not fit', () => {
+    expect(fitSize('Tamsin', 1.8, 13.5)).toBe(1.8);
+    const wide = 'WWWWWWWWWWWWWW';
+    const size = fitSize(wide, 1.8, 13.5);
+    expect(size * nameWidth(wide)).toBeCloseTo(13.5, 5);
+    // 11 px at 1280x720.
+    expect(size).toBeGreaterThan(1.1);
   });
 });
 

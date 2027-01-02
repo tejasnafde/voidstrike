@@ -122,7 +122,7 @@ const shoot = async (name) => {
   console.log(`${name}: the line's opacity and box: ${seen}`);
   writeFileSync(path.join(shots, `${name}.png`), Buffer.from(await run.electron.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64')), 'base64'));
 };
-const RESTART = 'A new version is ready. Restart to play it.';
+const RESTART = 'New version: restart';
 
 try {
   if (win) pack('--win', 'dir', '--x64');

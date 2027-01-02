@@ -1,6 +1,7 @@
 import type { FrameResult, GameSession, GameUI, MenuNav, UIDeps } from '../shared/types';
 import { getSettings } from '../shared/settings';
-import { createBoard } from './board';
+import { preloadMenuArt } from './art';
+import { createScoreboard } from './board';
 import { h } from './dom';
 import { loadFonts } from './font';
 import { Hud, type MatchRules } from './hud';
@@ -24,7 +25,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
   const hud = new Hud(deps.project, deps.input);
   void loadFonts().then(() => hud.onFontsReady());
   const held = h('div.held');
-  const heldBoard = createBoard();
+  const heldBoard = createScoreboard();
   held.append(heldBoard.el);
   el.append(hud.el, held);
   root.replaceChildren(el);
@@ -115,7 +116,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
     }
     boardAge += dt;
     if (board && boardAge > 0.25) {
-      heldBoard.showScore(state, session.localShipId);
+      heldBoard.show(state, session.localShipId);
       boardAge = 0;
     }
     if (menus.current === null) hud.draw(frame, session, dt, rules, watchId);
@@ -126,7 +127,7 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
   return {
     menus,
     get showcase() {
-      return { cls: menus.setup.cls, team: menus.setup.team, clearLeft: menus.clearLeft };
+      return { cls: menus.setup.cls, team: menus.setup.team, ...menus.covered };
     },
     get paused() {
       return playing?.role === 'offline' && last?.state.phase !== 'ended' && menus.current !== null && menus.current !== 'loading';
@@ -150,6 +151,8 @@ export function createUI(root: HTMLElement, deps: UIDeps): UIHandle {
         }
         return inMatch(frame, session, dt, nav, watchId);
       }
+      // main.ts calls this only after the opening screen is gone.
+      preloadMenuArt();
       const nav = deps.input.pollMenu();
       if (boardShown) {
         boardShown = false;

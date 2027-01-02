@@ -106,13 +106,6 @@ export function shipPlan(cls: ShipClassId, team: Team): ShipPlan {
   return plan;
 }
 
-const pathOf = (poly: Poly): string => `M${poly.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L')}Z`;
-
-/** SVG body for a ship, to sit in a viewBox centred on (0, 0). */
-export function shipPlanSvg(cls: ShipClassId, team: Team): string {
-  return shipPlan(cls, team).plates.map((p) => `<path d="${pathOf(p)}"/>`).join('');
-}
-
 // ------------------------------------------------------------ the flagship
 
 /** Hull outline as boxes seen from above: x, y, width, height in metres, bow up. */

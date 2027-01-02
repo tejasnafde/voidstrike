@@ -18,8 +18,14 @@ const HALF_W = 34;
 const HEIGHT = 27;
 const DEPTH = 62;
 const LOUVRES = 5;
+/** The lens, and the widest it opens for a long ship between two panels. */
+const FOV = 36;
+const FOV_MAX = 64;
 /** Seconds between two drawings of the shadows in a bay at rest. */
 const SHADOW_EVERY = 0.25;
+
+/** Umbra's dark hulls need far more of it than white ones in front of the same walls. */
+const RIM = [{ near: 60, far: 0.6 }, { near: 900, far: 9 }] as const;
 
 const SHAFT_FRAG = /* glsl */ `
 precision highp float;
@@ -48,7 +54,7 @@ export interface Hangar {
 
 export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, noise: THREE.Texture, environment: THREE.Texture, build: ModelBuilders, q: Quality): Hangar {
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, 1.6, 0.3, 130000);
+  const camera = new THREE.PerspectiveCamera(FOV, 1.6, 0.3, 130000);
   // Bay space: -Z out of the mouth, towards the giant; +Y as close to the sun as that allows.
   const out = new THREE.Vector3(...WORLD.giant.dir).normalize();
   const up = SUN_DIR.clone().addScaledVector(out, -SUN_DIR.dot(out)).normalize();
@@ -201,8 +207,11 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 2.2;
   }
   scene.add(key, key.target);
-  // A dark light and an empty fog, so the bay asks for the same shaders as a match. See POINT_LIGHTS.
-  scene.add(new THREE.DirectionalLight(0xffffff, 0));
+  // Two lights stand behind the ship, seen from the camera, and draw its outline in the side's colour: this one
+  // far off and low, so that it reaches edges and not the deck, and `rim` close by. A match has as many lights
+  // and a fog too, so the bay asks for the same shaders. See POINT_LIGHTS.
+  const back = new THREE.DirectionalLight(0xffffff, 0);
+  scene.add(back, back.target);
   scene.fog = new THREE.FogExp2(0, 0);
   const lampLight = (x: number, y: number, z: number, i: number, c: number): void => {
     const p = new THREE.PointLight(c, i, 90, 2);
@@ -214,7 +223,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   lampLight(0, 13, -46, 900, 0xe9d2b0);
 
   // Dark until a ship stands here, but counted from the start: the number of lights is part of every shader.
-  const rim = new THREE.PointLight(0xffffff, 0, 40, 2);
+  const rim = new THREE.PointLight(0xffffff, 0, 60, 2);
   bay.add(rim);
 
   // Visible shafts under each louvre.
@@ -251,6 +260,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
     scene.add(sky);
   };
 
+  const toBay = bay.quaternion.clone().invert();
   const models = new Map<string, ShipModel>();
   let shown: ShipModel | null = null;
   let shownKey = '';
@@ -261,7 +271,7 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   let shadowAge = 0;
   let swap = 1;
   let opened = false;
-  let clearLeft: number | null = null;
+  let clear: [left: number, right: number, top: number] | null = null;
   const stage = (s: Showcase): ShipModel => {
     const name = `${s.cls}/${s.team}`;
     let m = models.get(name);
@@ -305,18 +315,15 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
         shadowAge = 0;
       }
       const len = SHIP_SIZE[showcase.cls].length;
-      const c = TEAM_HDR[showcase.team];
-      rim.color.setRGB(c.r, c.g, c.b);
-      rim.position.set(0, 3.4, len * 0.62);
-      rim.intensity = 26;
-
       shaftMat.uniforms.uTime!.value = time;
       const a = 0.62 + time * 0.055;
       // Moves over with the plate when a wider or narrower screen opens.
-      const goal = showcase.clearLeft ?? 0;
-      clearLeft = clearLeft === null ? goal : clearLeft + (goal - clearLeft) * (1 - Math.exp(-7 * dt));
-      // Metres of picture right of the plate per metre of distance. Step back when the wings would not fit.
-      const free = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * (1 - clearLeft);
+      const goal = [showcase.clearLeft ?? 0, showcase.clearRight ?? 0, showcase.clearTop ?? 0] as const;
+      if (!clear) clear = [...goal];
+      else for (let i = 0; i < 3; i++) clear[i]! += (goal[i]! - clear[i]!) * (1 - Math.exp(-7 * dt));
+      const [left, right, top] = clear;
+      // Metres of free picture per metre of distance. Step back when the wings would not fit.
+      const free = 2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * camera.aspect * (1 - left - right);
       const dist = Math.max(len * 1.55 + 7, (len * 1.3) / free) + (1 - e) * 2;
       // A bomber's circle is wider than the bay: slide along the wall, not into it.
       const side = THREE.MathUtils.clamp(Math.sin(a) * dist, 7 - HALF_W, HALF_W - 7);
@@ -324,7 +331,28 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
       const target = tmp.set(0, 4.5, 0).applyQuaternion(bay.quaternion);
       camera.up.copy(up);
       camera.lookAt(target);
-      lookBeside(camera, clearLeft);
+      camera.updateMatrixWorld(true);
+      // The walls may have kept the camera too near for a long ship: then the lens opens until all of it is in the free part.
+      const half = SHIP_SIZE[showcase.cls].shell.x * 0.9;
+      let [wide, high] = [0, 0];
+      toView.copy(camera.matrixWorldInverse).multiply(bay.matrixWorld);
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? half : -half, 4.4 + (i & 2 ? 2.2 : -1.6), i & 4 ? len / 2 : -len / 2).applyMatrix4(toView);
+        wide = Math.max(wide, Math.abs(corner.x / corner.z));
+        high = Math.max(high, Math.abs(corner.y / corner.z));
+      }
+      const open = 1.08 * Math.max(wide / (camera.aspect * Math.max(0.15, 1 - left - right)), high / (1 - top));
+      camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan(open)) * 2, FOV, FOV_MAX);
+      lookBeside(camera, left, right, top);
+      const c = TEAM_HDR[showcase.team];
+      const away = corner.copy(camera.position).applyQuaternion(toBay).setY(0).normalize().negate();
+      const strength = RIM[showcase.team];
+      rim.color.setRGB(c.r, c.g, c.b);
+      rim.position.copy(away).multiplyScalar(len * 0.55 + 2).setY(6.5);
+      rim.intensity = strength.near;
+      back.color.setRGB(c.r, c.g, c.b);
+      back.position.copy(away).setY(0.16).applyQuaternion(bay.quaternion).multiplyScalar(60);
+      back.intensity = strength.far;
       camera.updateMatrixWorld(true);
     },
     dispose() {
@@ -337,3 +365,5 @@ export function createHangar(pmrem: THREE.PMREMGenerator, plating: Plating, nois
   };
 }
 const tmp = new THREE.Vector3();
+const corner = new THREE.Vector3();
+const toView = new THREE.Matrix4();

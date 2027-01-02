@@ -13,10 +13,10 @@ function wobble(t: number, seed: number): number {
 }
 const ease = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 
-/** Slides the picture sideways, so what the camera looks at stands in the middle of the part right of clearLeft (0..1 of the width). */
-export function lookBeside(camera: THREE.PerspectiveCamera, clearLeft: number): void {
+/** Slides the picture, so what the camera looks at stands in the middle of the part the menu leaves free (0..1 of the width, and of the height for top). */
+export function lookBeside(camera: THREE.PerspectiveCamera, clearLeft: number, clearRight = 0, clearTop = 0): void {
   const { aspect } = camera;
-  camera.setViewOffset(aspect, 1, (-aspect * clearLeft) / 2, 0, aspect, 1);
+  camera.setViewOffset(aspect, 1, (-aspect * (clearLeft - clearRight)) / 2, -clearTop / 2, aspect, 1);
 }
 
 /**

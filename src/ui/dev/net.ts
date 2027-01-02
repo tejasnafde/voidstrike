@@ -39,8 +39,11 @@ export function watchMatch(config: MatchConfig, shipId: number, role: GameSessio
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** ?wide puts the widest names there can be in the room. */
+const WIDE = new URLSearchParams(location.search).has('wide') ? 'WWWWWWWWWWWWWW' : null;
+
 function fakeLobby(name: string, isHost: boolean): Lobby {
-  const guest = (pilotId: string, n: string, team: 0 | 1, cls: LobbyPlayer['cls'], ready: boolean, host = false): LobbyPlayer => ({ pilotId, name: n, team, cls, ready, isHost: host });
+  const guest = (pilotId: string, n: string, team: 0 | 1, cls: LobbyPlayer['cls'], ready: boolean, host = false): LobbyPlayer => ({ pilotId, name: WIDE ?? n, team, cls, ready, isHost: host });
   let players: LobbyPlayer[] = [
     guest('me', name, 0, 'fighter', false, isHost),
     guest('p2', 'Marlow', 0, 'bomber', true, !isHost),
@@ -75,6 +78,10 @@ function fakeLobby(name: string, isHost: boolean): Lobby {
     },
     start: (o) => started(watchMatch({ seed: 7, players: [], ...o }, players[0]!.team * 5, 'host')),
     onStart: (cb) => void (started = cb),
+    kick(id) {
+      players = players.filter((p) => p.pilotId !== id);
+      changed();
+    },
     onError() {},
     leave() {},
   };

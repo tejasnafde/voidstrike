@@ -70,9 +70,9 @@ test are the same files, so carry a fix across. Two layers: the **application** 
 
 | Line on the title page | A press does this |
 |---|---|
-| A new version is ready. Restart to play it. | Loads the new game in the same window. Without a press it is there at the next start |
-| A new version is ready. Restart to install it. | Windows, installed: runs the new installer unseen and opens the game again |
-| A new version is out. Open the page to download it. | macOS, Linux or an unpacked zip, when the application itself has to be newer: opens the releases page |
+| New version: restart | Loads the new game in the same window. Without a press it is there at the next start |
+| New version: restart to install | Windows, installed: runs the new installer unseen and opens the game again |
+| New version: open the page | macOS, Linux or an unpacked zip, when the application itself has to be newer: opens the releases page |
 
 - **When:** at the title page after the start, then every four hours, never in a match. A download
   under way waits while a match is played, and nothing is put in place outside the title page.

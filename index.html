@@ -18,10 +18,14 @@
         --progress: 0;
         --w: calc(100vw / 128); --h: calc(100vh / 72);
         --u: min(max(var(--w), var(--h)), 1.12 * var(--w), 1.12 * var(--h));
-        position: fixed; inset: 0; overflow: hidden; background: #060609; color: #fff5e9; user-select: none; -webkit-user-select: none;
+        /* The cut of the title screen: this screen ends in the same slash, which starts outside the window. */
+        --lean: calc(24.9 * 1vh); --rem: min(var(--w), var(--h)); --bright: #ff5a52; --sig: #cc1f2b;
+        position: fixed; left: 0; top: 0; width: calc(100vw + var(--lean)); height: 100%; overflow: hidden; background: #060609; color: #fff5e9; user-select: none; -webkit-user-select: none;
+        clip-path: polygon(0 0, 100% 0, calc(100% - var(--lean)) 100%, 0 100%);
       }
+      #opening[data-side="0"] { --bright: #f5b52e; --sig: #f5b52e; }
       #opening main {
-        position: absolute; left: 50%; top: 50%; width: calc(128 * var(--u)); height: calc(72 * var(--u)); transform: translate(-50%, -50%);
+        position: absolute; left: 50vw; top: 50%; width: calc(128 * var(--u)); height: calc(72 * var(--u)); transform: translate(-50%, -50%);
         background: radial-gradient(ellipse calc(36 * var(--u)) calc(9 * var(--u)) at top left, #09060d, transparent), #090709 url(./src/ui/art/launch.webp) center/cover;
       }
       #opening h1 {
@@ -37,6 +41,16 @@
       #opening p { position: absolute; left: 0; right: 0; bottom: calc(5.3 * var(--u)); margin: 0; display: flex; align-items: center; justify-content: center; gap: calc(1.8 * var(--u)); color: #e2d3cc; letter-spacing: calc(.36 * var(--u)); font: calc(1.7 * var(--u))/1 "Opening Strong", sans-serif; }
       #opening b { font: calc(3.4 * var(--u))/1 "Opening Hull", sans-serif; color: #fff7ee; letter-spacing: calc(.1 * var(--u)); counter-reset: percent var(--progress); }
       #opening b::after { content: counter(percent) "%"; }
+      /* src/main.ts adds .go when the title is ready: the slash runs to its place there, and the sunrise goes along
+         to where the title shows it (src/ui/style.ts, .title). Two layers that only move and fade. */
+      #opening::after { content: ""; position: absolute; inset: 0; opacity: 0; background: linear-gradient(var(--bright), var(--sig)); clip-path: polygon(calc(100% - .5 * var(--rem)) 0, 100% 0, calc(100% - var(--lean)) 100%, calc(100% - var(--lean) - .5 * var(--rem)) 100%); }
+      #opening.go { --x: calc(48.7 * var(--rem) - 100vw - var(--lean)); animation: opening-go .3s cubic-bezier(.4, 0, .2, 1) forwards; }
+      #opening.go::after { opacity: 1; }
+      #opening.go main { animation: opening-pan .3s cubic-bezier(.4, 0, .2, 1) forwards; }
+      #opening.go :is(h1, .lights, p) { animation: opening-out .1s linear forwards; }
+      @keyframes opening-go { 70% { opacity: 1; } to { opacity: 0; transform: translateX(var(--x)); } }
+      @keyframes opening-pan { to { transform: translate(calc(-50% - 41 * var(--rem) - var(--x)), calc(-50% - 3.6 * var(--rem))); } }
+      @keyframes opening-out { to { opacity: 0; } }
     </style>
   </head>
   <body>

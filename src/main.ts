@@ -651,11 +651,22 @@ function drawLoading(s: GameSession, result: FrameResult, now: number, dt: numbe
 let opening = document.getElementById('opening');
 /** However slow the rest is, the menu can be used from here on. */
 const OPENING_MAX_MS = 15_000;
+/** How long it takes to turn into the title, as in index.html. */
+const OPENING_GO_MS = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300;
+let openingGoneAt = 0;
 function drawOpening(el: HTMLElement, now: number): void {
-  const done = rendererFailed || now > OPENING_MAX_MS ? 1 : renderer ? renderer.menuProgress ?? 1 : 0;
-  if (done === 1) {
+  if (openingGoneAt) {
+    if (now < openingGoneAt) return;
     el.remove();
     opening = null;
+    return;
+  }
+  const done = rendererFailed || now > OPENING_MAX_MS ? 1 : renderer ? renderer.menuProgress ?? 1 : 0;
+  if (done === 1) {
+    el.dataset.side = String(ui.showcase.team);
+    el.style.setProperty('--progress', '100');
+    if (OPENING_GO_MS) el.classList.add('go');
+    openingGoneAt = now + OPENING_GO_MS;
   } else {
     // 10: this script runs and the menu is built. 25: three.js and the renderer are loaded.
     el.style.setProperty('--progress', String(renderer ? Math.round(25 + 75 * done) : 10));

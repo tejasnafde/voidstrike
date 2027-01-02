@@ -2,18 +2,13 @@
 // lights up when it is ready. The pictures in art/ are renders of our own ship models.
 
 import { TEAM_NAMES, TEAM_SIZE } from '../shared/constants';
-import type { LoadingState } from '../shared/types';
+import type { LoadingState, Team } from '../shared/types';
+import { backdrop, emblem, seatArt, SIDE_IDS } from './art';
 import { CLASS_NAMES } from './board';
 import { h, setText, svg } from './dom';
+import { setName } from './fit';
 import { MODES } from './setup';
 
-const ART = import.meta.glob<string>('./art/seats/*.webp', { eager: true, query: '?url', import: 'default' });
-const SIDES = ['helios', 'umbra'] as const;
-const art = (team: number, what: string): string => ART[`./art/seats/${SIDES[team]}-${what}.webp`]!;
-const EMBLEMS = [
-  'M0 7L22 14L28 0L34 14L56 7L48 17L34 21L28 39L22 21L8 17Z M10 21L20 24L23 32L15 28ZM46 21L36 24L33 32L41 28Z',
-  'M0 0L18 8L28 25L38 8L56 0L43 26L28 39L13 26Z M20 3L28 7L36 3L28 18Z',
-];
 /** Left edge of the first seat of each side, and the way to the next. */
 const FIRST = [170, 0];
 const STEP = 210;
@@ -29,9 +24,9 @@ const CSS = /* css */ `
   h1 span + span { margin-left: 22px; font: 20px/20px var(--text); color: var(--dim); text-transform: none; }
   .count { position: absolute; right: 32px; top: 46px; font: 34px/26px var(--hull); text-transform: uppercase; }
 
-  .deck { position: absolute; left: 0; right: 0; top: 90px; height: 262px; overflow: hidden; background: #0a0808; --sig: #f5b52e; --sigink: #140d0a; --lamp: #fff0d8; }
-  .deck.umbra { top: 360px; --sig: #ff4a48; --lamp: #ffe9dc; }
-  .name { position: absolute; top: 24px; left: 32px; width: 190px; color: var(--sig); }
+  .deck { position: absolute; left: 0; right: 0; top: 90px; height: 262px; overflow: hidden; background: #0a0808; --name: #f5b52e; --lamp: #fff0d8; }
+  .deck.umbra { top: 360px; --name: #ff4a48; --lamp: #ffe9dc; }
+  .name { position: absolute; top: 24px; left: 32px; width: 190px; color: var(--name); }
   .name svg { width: 50px; display: block; fill: currentColor; margin-bottom: 14px; }
   .name h2 { font: 28px/30px var(--hull); text-transform: uppercase; }
   .tally { position: absolute; bottom: 19px; left: 32px; color: var(--dim); }
@@ -63,16 +58,17 @@ const CSS = /* css */ `
   .ready .state span { display: none; }
   .bot b { color: var(--dim); }
   .bot .state svg { stroke: #94857d; }
-  .you .who { background: var(--sig); }
-  .you .who *, .you .state { color: var(--sigink); }
-  .you .state svg { stroke: var(--sigink); }
+  .you .who { background: var(--you); }
+  .you .who *, .you .state { color: var(--youink); }
+  .you .state svg { stroke: var(--youink); }
 
   .hints { left: 32px; bottom: 34px; gap: 26px; font-size: 18px; line-height: 30px; color: var(--ink); }
   .cap { height: 30px; min-width: 30px; font-size: 15px; }
   .cap svg { width: 30px; height: 30px; }
   .launch { position: absolute; right: 32px; top: 638px; font-size: 19px; }
   .leave { position: absolute; right: 32px; bottom: 12px; }
-  .leave .act { padding: 0 26px 0 18px; }
+  .leave .act { width: max-content; height: 46px; padding: 0 26px 0 18px; font-size: 24px; line-height: 48px; }
+  .leave .act.sel span { transform: none; }
 }
 @media (prefers-reduced-motion: reduce) { #vs .load * { transition: none; } }
 `.replace(/([\d.]+)px/g, 'calc($1 * var(--u))');
@@ -90,7 +86,7 @@ export function createLoadingView(): { el: HTMLElement; draw(state: LoadingState
   const kind = h('span');
   const count = h('p.count', { role: 'status' });
   const launch = h('p.launch');
-  const decks = SIDES.map((cls, team) => {
+  const decks = SIDE_IDS.map((cls, team) => {
     const seats = Array.from({ length: TEAM_SIZE }, (_, i) => {
       const craft = h('img.craft', { alt: '' });
       const name = h('b');
@@ -98,7 +94,7 @@ export function createLoadingView(): { el: HTMLElement; draw(state: LoadingState
       const ship = h('small');
       const el = h(
         'li', { style: `--x:calc(${FIRST[team]! + i * STEP} * var(--u))` },
-        h('div.sky', { style: `background-image:url(${art(team, 'night')})` }), h('div.sky.up', { style: `background-image:url(${art(team, 'dawn')})` }),
+        h('div.sky', { style: `background-image:${backdrop(seatArt(team as Team, 'night'))}` }), h('div.sky.up', { style: `background-image:${backdrop(seatArt(team as Team, 'dawn'))}` }),
         craft, h('div.lamp'), h('div.who', null, h('div', null, name, you), ship),
         h('div.state', null, h('span', null, 'Loading'), svg('0 0 24 24', '<path d="M3.5 12.5 9.5 18.5 20.5 6"/>')),
       );
@@ -107,7 +103,7 @@ export function createLoadingView(): { el: HTMLElement; draw(state: LoadingState
     const tally = h('p.tally');
     const el = h(
       `section.deck.${cls}`, { 'aria-label': TEAM_NAMES[team] },
-      h('ol', null, ...seats.map((s) => s.el)), h('div.name', null, svg('0 0 56 40', `<path d="${EMBLEMS[team]}"/>`), h('h2', null, TEAM_NAMES[team]!)), tally,
+      h('ol', null, ...seats.map((s) => s.el)), h('div.name', null, emblem(team), h('h2', null, TEAM_NAMES[team]!)), tally,
     );
     return { el, seats, tally };
   });
@@ -128,9 +124,10 @@ export function createLoadingView(): { el: HTMLElement; draw(state: LoadingState
           seat.el.hidden = !c;
           if (!c) return;
           seat.el.className = `${c.ready ? 'ready' : ''} ${c.name === null ? 'bot' : ''} ${c.self ? 'you' : ''}`;
-          const src = art(team, c.cls);
+          const src = seatArt(team as Team, c.cls);
           if (seat.craft.getAttribute('src') !== src) seat.craft.src = src;
-          setText(seat.name, c.name ?? 'BOT');
+          // Room for the word "you" beside the own name.
+          setName(seat.name, c.name ?? 'BOT', 22, c.self ? 136 : 174, (n) => `calc(${n.toFixed(2)} * var(--u))`);
           setText(seat.you, c.self ? 'you' : '');
           setText(seat.ship, CLASS_NAMES[c.cls]);
         });

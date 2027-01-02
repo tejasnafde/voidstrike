@@ -2,9 +2,10 @@
 // row, left and right change it, accept presses it. Mouse does the same things.
 
 import { SHIP_STATS } from '../shared/ships';
-import type { ShipClassId, Team } from '../shared/types';
-import { h, setText, svg } from './dom';
-import { shipPlanSvg } from './plans';
+import type { ShipClassId } from '../shared/types';
+import { backdrop } from './art';
+import { h, setText } from './dom';
+import { setName } from './fit';
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -18,8 +19,10 @@ export interface Item {
   /** Rows with an inside of their own (the key grid) take a direction first; false lets it go on. */
   move?: (d: Dir) => boolean;
   refresh?: () => void;
-  /** Skipped by up and down. */
+  /** Skipped by up and down, and not shown. */
   off?: () => boolean;
+  /** Shown while it is off: a button that needs something first. */
+  keep?: boolean;
 }
 
 export function action(label: string, accept: () => void, help?: () => string, off?: () => boolean): Item {
@@ -40,22 +43,67 @@ export function choice<T>(label: string, options: readonly Option<T>[], get: () 
   const cells = options.map((o) => h('button.opt', { type: 'button', tabIndex: -1, onclick: () => set(o.value) }, o.label));
   const el = h('div.row', { role: 'group', 'aria-label': label }, h('span.lab', null, label), h('div.opts', null, ...cells));
   const at = (): number => options.findIndex((o) => o.value === get());
-  const step = (d: number, wrap: boolean): void => {
-    const next = at() + d;
-    if (wrap) set(options[(next + options.length) % options.length]!.value);
-    else if (options[next]) set(options[next].value);
-  };
   return {
     el,
     help: help ?? (() => options[at()]?.help ?? ''),
-    accept: () => step(1, true),
-    turn: (d) => step(d, false),
+    accept: () => step(options, get, set, 1, true),
+    turn: (d) => step(options, get, set, d, false),
     refresh: () => {
       const i = at();
       cells.forEach((c, j) => {
         c.classList.toggle('on', i === j);
         c.setAttribute('aria-pressed', String(i === j));
       });
+    },
+  };
+}
+
+/** One step along the options. At an end it stays where it is, or goes round. */
+function step<T>(options: readonly Option<T>[], get: () => T, set: (v: T) => void, d: number, wrap: boolean): void {
+  const next = options.findIndex((o) => o.value === get()) + d;
+  const o = options[wrap ? (next + options.length) % options.length : next];
+  if (o) set(o.value);
+}
+
+/** The value alone, with an arrow on each side while the row is selected: for a narrow column. */
+export function turner(label: string, text: () => string, turn: (d: -1 | 1, wrap: boolean) => void, press = (): void => turn(1, true)): Item {
+  const value = h('b');
+  const arrow = (d: -1 | 1): HTMLElement => h(`button.arrow${d > 0 ? '.next' : ''}` as 'button', {
+    type: 'button', tabIndex: -1, 'aria-label': d > 0 ? 'Next' : 'Previous', onclick: (e: Event) => {
+      e.stopPropagation();
+      turn(d, true);
+    },
+  });
+  return {
+    el: h('div.row', { role: 'group', 'aria-label': label, onclick: press }, h('span.lab', null, label), arrow(-1), value, arrow(1)),
+    accept: press,
+    turn: (d) => turn(d, false),
+    refresh: () => setName(value, text(), 1.9, 15.5),
+  };
+}
+
+export const turnChoice = <T>(label: string, options: readonly Option<T>[], get: () => T, set: (v: T) => void): Item =>
+  turner(label, () => options.find((o) => o.value === get())?.label ?? '', (d, wrap) => step(options, get, set, d, wrap));
+
+/** The modes as big pictures, side by side. */
+export function modeCards<T>(options: readonly (Option<T> & { fact: () => string; art?: string })[], get: () => T, set: (v: T) => void): Item {
+  const cards = options.map((o, i) => {
+    const fact = h('span');
+    const pic = h('div.pic');
+    return { o, fact, pic, el: h('li.card', { style: `--i:${i}`, onclick: () => set(o.value) }, pic, h('div.lampbar'), h('div.cap-bar', null, h('b', null, o.label), fact)) };
+  });
+  return {
+    el: h('ol.cards', { role: 'group', 'aria-label': 'Mode', style: `--n:${options.length}` }, ...cards.map((c) => c.el)),
+    accept: () => step(options, get, set, 1, true),
+    turn: (d) => step(options, get, set, d, false),
+    refresh: () => {
+      for (const c of cards) {
+        // Asked for only when the screen is first drawn.
+        if (!c.pic.style.backgroundImage) c.pic.style.backgroundImage = backdrop(c.o.art);
+        setText(c.fact, c.o.fact());
+        c.el.classList.toggle('on', c.o.value === get());
+        c.el.setAttribute('aria-current', String(c.o.value === get()));
+      }
     },
   };
 }
@@ -91,39 +139,7 @@ export function slider(
   };
 }
 
-export const SHIP_ORDER: readonly ShipClassId[] = ['interceptor', 'fighter', 'bomber'];
-export const SHIP_HELP: Readonly<Record<ShipClassId, string>> = {
-  interceptor: 'Fastest and tightest in a turn. Two missiles and a thin hull.',
-  fighter: 'No weak side. Four missiles, and enough hull to survive a mistake.',
-  bomber: 'Slow and heavy. Eight missiles, and guns that open up flagships.',
-};
-
-/** Three plan drawings at one scale. */
-export function shipRow(getCls: () => ShipClassId, getTeam: () => Team, set: (c: ShipClassId) => void): Item {
-  const cells = SHIP_ORDER.map((cls) => {
-    const art = h('div.art');
-    return { cls, art, el: h('button.ship', { type: 'button', tabIndex: -1, onclick: () => set(cls) }, art, h('span', null, SHIP_STATS[cls].label)) };
-  });
-  const el = h('div.row.ships', { role: 'group', 'aria-label': 'Ship' }, h('span.lab', null, 'Ship'), h('div.hangar', null, ...cells.map((c) => c.el)));
-  let drawn: Team | null = null;
-  const step = (d: number, wrap: boolean): void => {
-    const next = SHIP_ORDER.indexOf(getCls()) + d;
-    const cls = SHIP_ORDER[wrap ? (next + 3) % 3 : next];
-    if (cls) set(cls);
-  };
-  return {
-    el,
-    help: () => SHIP_HELP[getCls()],
-    accept: () => step(1, true),
-    turn: (d) => step(d, false),
-    refresh: () => {
-      const team = getTeam();
-      if (drawn !== team) for (const c of cells) c.art.replaceChildren(svg('-15.6 -12.2 31.2 24.4', shipPlanSvg(c.cls, team)));
-      drawn = team;
-      for (const c of cells) c.el.classList.toggle('on', c.cls === getCls());
-    },
-  };
-}
+const SHIP_ORDER: readonly ShipClassId[] = ['interceptor', 'fighter', 'bomber'];
 
 const STATS: readonly { label: string; of(c: ShipClassId): number; show(v: number): string }[] = [
   { label: 'Boost speed', of: (c) => SHIP_STATS[c].boostSpeed, show: (v) => `${v} m/s` },
@@ -131,25 +147,24 @@ const STATS: readonly { label: string; of(c: ShipClassId): number; show(v: numbe
   { label: 'Hull and shield', of: (c) => SHIP_STATS[c].hull + SHIP_STATS[c].shield, show: (v) => String(v) },
   { label: 'Gun damage', of: (c) => SHIP_STATS[c].laserDamage / SHIP_STATS[c].laserInterval, show: (v) => `${Math.round(v)} /s` },
   { label: 'Missiles', of: (c) => SHIP_STATS[c].missiles, show: (v) => String(v) },
-  { label: 'Against flagships', of: (c) => SHIP_STATS[c].capitalDamage, show: (v) => `×${v}` },
+  { label: 'Against flagships', of: (c) => SHIP_STATS[c].capitalDamage, show: (v) => `x${v}` },
 ];
 
-/** The numbers the sim flies by. The small ticks on each scale are the other two ships. */
+/** The numbers the sim flies by, each against the best of the three ships. */
 export function shipStats(get: () => ShipClassId): { el: HTMLElement; refresh(): void } {
-  const rows = STATS.map((s) => {
-    const max = Math.max(...SHIP_ORDER.map(s.of)) * 1.02;
+  const title = h('h2');
+  const rows = STATS.map((s, i) => {
     const num = h('b');
-    const bar = h('div.scale', null, h('i.fill'), ...SHIP_ORDER.map((c) => h('i.tick', { style: `left:${(s.of(c) / max) * 100}%` })));
-    return { s, max, num, bar, el: h('div.stat', null, h('span', null, s.label), num, bar) };
+    return { s, num, max: Math.max(...SHIP_ORDER.map(s.of)), el: h('div.stat', { style: `--i:${i}` }, h('span', null, s.label), num) };
   });
   return {
-    el: h('div.stats', null, ...rows.map((r) => r.el)),
+    el: h('section.stats', null, title, ...rows.map((r) => r.el)),
     refresh: () => {
+      setText(title, SHIP_STATS[get()].label);
       for (const r of rows) {
         const v = r.s.of(get());
         setText(r.num, r.s.show(v));
-        r.bar.style.setProperty('--v', String(v / r.max));
-        r.bar.querySelectorAll<HTMLElement>('.tick').forEach((t, i) => (t.style.visibility = SHIP_ORDER[i] === get() ? 'hidden' : ''));
+        r.el.style.setProperty('--v', String(v / r.max));
       }
     },
   };
