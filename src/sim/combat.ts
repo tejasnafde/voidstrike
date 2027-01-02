@@ -404,7 +404,8 @@ function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): v
   } else if (ship.pilotId !== null && ship.lockProgress === 0) {
     // Human whose current target is out of lock view/range: acquire a visible enemy ship or objective hardpoint under the nose.
     const curPos = targetPos(state, ship.lockTargetId)!;
-    if (offNose(ship, curPos) > MISSILE.lockCone || dist(curPos, ship.pos) > MISSILE.lockRange || !sightToTarget(ship.pos, ship.lockTargetId, curPos)) {
+    // In a fleet battle the objectives need it sooner: as soon as the target cannot be locked any more.
+    if (offNose(ship, curPos) > (state.momentum ? MISSILE.lockCone : 0.65) || dist(curPos, ship.pos) > MISSILE.lockRange || !sightToTarget(ship.pos, ship.lockTargetId, curPos)) {
       let best = 0.24;
       let pick = -1;
       for (const s of state.ships) {

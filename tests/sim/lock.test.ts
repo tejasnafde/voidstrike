@@ -155,4 +155,16 @@ describe('human missile lock on enemy shield generators', () => {
     run(sim, 90, inputs([0, input({ throttle: 0 })]));
     expect(HARDPOINTS.has(a.lockTargetId)).toBe(false);
   });
+
+  test.each([['fleet', 6], ['dogfight', 5], ['lastwing', 5]] as const)('%s: a target 0.5 rad off the nose gives way to a ship under it only in a fleet battle', (mode, id) => {
+    const { sim, a, b } = duel(1000, { mode });
+    const c = sim.state.ships[6]!;
+    c.alive = true;
+    place(a, [0, 2500, 0]);
+    place(b, [1000 * Math.sin(0.5), 2500, -1000 * Math.cos(0.5)]);
+    place(c, [0, 2500, -1000]);
+    a.lockTargetId = b.id;
+    run(sim, 2, inputs([0, input()]));
+    expect(a.lockTargetId).toBe(id);
+  });
 });
