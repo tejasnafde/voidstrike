@@ -12,7 +12,7 @@
 // neither team has better ground.
 
 import { cos, hypot, sin } from './dmath';
-import type { HardpointKind, Quat, Team, Vec3 } from './types';
+import type { CapitalState, HardpointKind, Quat, Team, Vec3 } from './types';
 
 // ---------------------------------------------------------------- colliders
 
@@ -105,6 +105,12 @@ export const HANGAR = {
   ] as Vec3[],
 } as const;
 
+/** The core that opens in the hangar at the end of a Fleet Assault. Shots hit it, ships fly through it: launches pass here. */
+export const REACTOR = { localPos: HANGAR.center, radius: 18 } as const;
+
+/** Everything a flagship has lost so far, hull and hardpoints. */
+export const damageTaken = (c: CapitalState): number => c.hardpoints.reduce((n, h) => n + h.hpMax - h.hp, c.hullMax - c.hull);
+
 export interface HullPart {
   name:
     | 'prow'
@@ -160,7 +166,7 @@ export interface HardpointSpec {
 }
 
 const turret = (localPos: Vec3, up: Vec3): HardpointSpec => ({ kind: 'turret', localPos, radius: 10, up, hp: 160 });
-const shieldgen = (localPos: Vec3, up: Vec3): HardpointSpec => ({ kind: 'shieldgen', localPos, radius: 25, up, hp: 2000 });
+const shieldgen = (localPos: Vec3, up: Vec3): HardpointSpec => ({ kind: 'shieldgen', localPos, radius: 25, up, hp: 600 });
 const engine = (x: number): HardpointSpec => ({ kind: 'engine', localPos: [x, 0, 392], radius: 30, up: [0, 0, 1], hp: 700 });
 
 /** Order is fixed: a hardpoint's id is its capital's id + 1 + its index here. */

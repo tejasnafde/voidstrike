@@ -4,7 +4,7 @@ import { SHIP_STATS } from '../../src/shared/ships';
 import type { ShipStats, Sim, WorldState } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
 import { HARDPOINTS } from '../../src/sim/world';
-import { NO_INPUT, duel, input, inputs, run } from './helpers';
+import { NO_INPUT, attack, duel, input, inputs, run } from './helpers';
 
 const hold = input();
 /** One shot that lands on this tick. */
@@ -31,6 +31,7 @@ describe('stats', () => {
 
   test('flagship parts and generators', () => {
     const { sim } = duel(3000, { mode: 'fleet' });
+    attack(sim, 0);
     const gens = sim.state.capitals[1]!.hardpoints.filter((h) => h.kind === 'shieldgen');
     const at = (id: number): readonly number[] => HARDPOINTS.get(id)!.pos;
     hit(sim, 'laser', at(gens[0]!.id), 15);

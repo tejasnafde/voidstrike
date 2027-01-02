@@ -177,6 +177,18 @@ export interface CapitalState {
   alive: boolean;
 }
 
+/** Fleet Assault: who may hurt the other flagship, and how close the next attack is. */
+export interface MomentumState {
+  /** -1..1 while nobody attacks: at 1 team 0 gets its attack, at -1 team 1. */
+  bar: number;
+  /** The side that attacks now. Only the other side's flagship can be hurt, and only now. */
+  attacker: Team | null;
+  /** 0..1: what is left of the attack. */
+  strength: number;
+  /** The reactor in the hangar of the attacked flagship is open: one hit from inside the hangar wins. */
+  finale: boolean;
+}
+
 export interface WorldState {
   tick: number;
   phase: Phase;
@@ -188,6 +200,8 @@ export interface WorldState {
   ships: ShipState[];
   projectiles: ProjectileState[];
   capitals: CapitalState[];
+  /** Fleet Assault only. */
+  momentum?: MomentumState;
   /** Set in Last Wing. */
   round?: RoundState;
   /** By ship id. Not in snapshots: a client hears them every 2 seconds and when the match ends. Missing until something happened. */
@@ -214,7 +228,9 @@ export type SimEvent =
   | { type: 'spawn'; shipId: number }
   | { type: 'evade'; shipId: number; dir: -1 | 1 }
   | { type: 'lock'; shipId: number; targetId: number }
-  | { type: 'phase'; phase: Phase };
+  | { type: 'phase'; phase: Phase }
+  /** An attack began (attacker set), its reactor opened (finale), or it ended (attacker null). */
+  | { type: 'momentum'; attacker: Team | null; finale: boolean };
 
 export interface PlayerSlot {
   /** Peer id. The offline local player uses LOCAL_PILOT_ID. */

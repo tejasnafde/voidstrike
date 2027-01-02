@@ -1,13 +1,14 @@
 import { TICK_DT } from '../shared/constants';
 import { acos, hypot, sin } from '../shared/dmath';
-import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR } from '../shared/map';
+import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR, REACTOR } from '../shared/map';
 import { FEEL, LASER, MISSILE, SHIP_STATS } from '../shared/ships';
 import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
 import { type Assist, NO_ASSIST } from './flight';
+import { momentumKill, underAttack } from './momentum';
 import { countKill, statsOf } from './stats';
 import { capitalAt, clearSight, segmentHit } from './terrain';
-import { clamp, dist, dot, forward, normalize, rotate, lookAlong } from './vec';
-import { type Ctx, HARDPOINTS, enemyOf, hardpointOpen, hardpointState, isTarget, leadPoint, rand, shipById, targetPos, targetVel } from './world';
+import { clamp, dist, dot, forward, normalize, rotate, lookAlong, unrotate } from './vec';
+import { type Ctx, HARDPOINTS, REACTOR_POS, enemyOf, hardpointOpen, hardpointState, isTarget, leadPoint, rand, shipById, targetPos, targetVel } from './world';
 
 const DT = TICK_DT;
 
@@ -17,7 +18,7 @@ export const POINTS = { kill: 10, turret: 5, shieldgen: 40, engine: 40, bridge: 
 const KILL_POINTS = { fleet: POINTS.kill, dogfight: 1, lastwing: 0 } as const;
 export const RESPAWN_TIME = 5;
 const SPAWN_PROTECT = 2.5;
-export const CAPITAL_HULL_HP = 9000;
+export const CAPITAL_HULL_HP = 4000;
 /** Share of the capital's hull that goes with an engine or the bridge. */
 const HARDPOINT_HULL_SHARE = { engine: 0.12, bridge: 0.2 } as const;
 /** A crash counts as a kill for whoever hit you this recently. */
@@ -75,11 +76,13 @@ export function damageShip(ctx: Ctx, ship: ShipState, amount: number, byId: numb
   if (earned) earned.kills++;
   countKill(ctx.state, ship, earned);
   const side = teamOf(ctx, credited);
-  if (side !== null && side !== ship.team) award(ctx, side, KILL_POINTS[ctx.mode]);
+  if (side === null || side === ship.team) return;
+  award(ctx, side, KILL_POINTS[ctx.mode]);
+  momentumKill(ctx.state, side);
 }
 
 function damageHardpoint(ctx: Ctx, cap: CapitalState, h: HardpointState, amount: number, byId: number, pos: Vec3): void {
-  const open = ctx.mode === 'fleet' && ctx.state.phase === 'battle' && hardpointOpen(cap, h);
+  const open = ctx.state.phase === 'battle' && underAttack(ctx.state, cap) && hardpointOpen(cap, h);
   ctx.events.push({ type: 'hit', targetId: h.id, byId, pos: [...pos], onShield: !open, damage: open ? amount : 0 });
   if (!open) return;
   const stats = statsOf(ctx.state, byId);
@@ -95,7 +98,7 @@ function damageHardpoint(ctx: Ctx, cap: CapitalState, h: HardpointState, amount:
 }
 
 function damageCapital(ctx: Ctx, cap: CapitalState, amount: number, byId: number, pos: Vec3): void {
-  const open = ctx.mode === 'fleet' && ctx.state.phase === 'battle' && cap.alive && !cap.shielded;
+  const open = ctx.state.phase === 'battle' && underAttack(ctx.state, cap) && !cap.shielded;
   ctx.events.push({ type: 'hit', targetId: cap.id, byId, pos: [...pos], onShield: !open, damage: open ? amount : 0 });
   if (!open) return;
   const stats = statsOf(ctx.state, byId);
@@ -108,6 +111,25 @@ function hurtHull(ctx: Ctx, cap: CapitalState, amount: number): void {
   if (cap.hull > 0 || !cap.alive) return;
   cap.alive = false;
   ctx.events.push({ type: 'explode', what: 'capital', id: cap.id, pos: [...cap.pos], team: cap.team });
+}
+
+/** How far outside its mouths a pilot already counts as in the hangar. */
+const BAY_LIP = 40;
+
+/** Is the shooter flying through the hangar of this flagship? From outside the reactor cannot be hurt. */
+function inHangar(cap: CapitalState, ship: ShipState): boolean {
+  const at = REACTOR_POS[cap.team];
+  unrotate(cap.rot, [ship.pos[0] - at[0], ship.pos[1] - at[1], ship.pos[2] - at[2]], toT);
+  return Math.abs(toT[0]) < HANGAR.half[0] + BAY_LIP && Math.abs(toT[1]) < HANGAR.half[1] && Math.abs(toT[2]) < HANGAR.half[2];
+}
+
+function damageReactor(ctx: Ctx, cap: CapitalState, byId: number, pos: Vec3): void {
+  const shooter = shipById(ctx.state, byId);
+  const open = ctx.state.phase === 'battle' && !!shooter?.alive && inHangar(cap, shooter);
+  ctx.events.push({ type: 'hit', targetId: cap.id, byId, pos: [...pos], onShield: !open, damage: open ? cap.hull : 0 });
+  if (!open) return;
+  statsOf(ctx.state, byId)!.flagshipDamage += cap.hull;
+  hurtHull(ctx, cap, cap.hull);
 }
 
 // ------------------------------------------------------------------ spawning
@@ -289,7 +311,7 @@ export function aimAssist(ctx: Ctx, ship: ShipState, cmd: InputCmd): Readonly<As
   leadPoint(ship.pos, tp, targetVel(ctx.state, ship.lockTargetId), LASER.speed, toT);
   const off = offNose(ship, toT);
   const x = clamp(1 - off / FEEL.assistCone, 0, 1);
-  if (x === 0 || !sightTo(ship.pos, tp)) return NO_ASSIST;
+  if (x === 0 || !sightToTarget(ship.pos, ship.lockTargetId, tp)) return NO_ASSIST;
   // Eased at both ends: no jolt at the edge, and a wide sticky middle.
   const near = cmd.assist * x * x * (3 - 2 * x);
   const stick = Math.sqrt(cmd.pitch * cmd.pitch + cmd.yaw * cmd.yaw);
@@ -310,11 +332,35 @@ function offNose(ship: ShipState, p: Vec3): number {
   return l < 1 ? 0 : acos(clamp((x * fwd[0] + y * fwd[1] + z * fwd[2]) / l, -1, 1));
 }
 
+/** In sight, or for a generator also when only its top shows over a wing or the hull. */
+const sightToTarget = (from: Vec3, id: number, p: Vec3): boolean => sightTo(from, p) || (GENERATOR_TOPS.has(id) && sightTo(from, GENERATOR_TOPS.get(id)!));
+const GENERATOR_TOPS: ReadonlyMap<number, Vec3> = new Map(
+  [...HARDPOINTS].filter(([, h]) => CAPITAL_HARDPOINTS[h.index]!.kind === 'shieldgen').map(([id, h]) => {
+    const r = CAPITAL_HARDPOINTS[h.index]!.radius;
+    return [id, [h.pos[0] + h.up[0] * r, h.pos[1] + h.up[1] * r, h.pos[2] + h.up[2] * r]];
+  }),
+);
+
+/** A pilot this close to dead on a generator means the generator, unless the current target is nearly as close to the nose. */
+const INTENT = { generator: 0.1, other: 0.15 } as const;
+
+/** The open generator a human points at while the lock is still on something off to the side, or -1. */
+function meantGenerator(ctx: Ctx, ship: ShipState): number {
+  if (ship.pilotId === null || ship.lockProgress >= 1 || ctx.state.momentum?.attacker !== ship.team || GENERATOR_TOPS.has(ship.lockTargetId)) return -1;
+  if (offNose(ship, targetPos(ctx.state, ship.lockTargetId)!) < INTENT.other) return -1;
+  for (const id of GENERATOR_TOPS.keys()) {
+    const p = HARDPOINTS.get(id)!.pos;
+    if (isTarget(ctx, ship.team, id) && offNose(ship, p) < INTENT.generator && dist(p, ship.pos) < MISSILE.lockRange && sightToTarget(ship.pos, id, p)) return id;
+  }
+  return -1;
+}
+
 const isTurret = (state: Ctx['state'], id: number): boolean => hardpointState(state, id)?.kind === 'turret';
 
 function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): void {
   const { state } = ctx;
   const before = ship.lockTargetId;
+  let meant = -1;
   if (before >= 0 && (!isTarget(ctx, ship.team, before) || dist(targetPos(state, before)!, ship.pos) > 4500)) ship.lockTargetId = -1;
 
   if (cmd.cycleTarget && !ship.lastInput?.cycleTarget) {
@@ -348,15 +394,18 @@ function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): v
       if (h.team === ship.team || !isTarget(ctx, ship.team, id) || dist(h.pos, ship.pos) > 2500) continue;
       const off = offNose(ship, h.pos);
       const rank = off + (isTurret(state, id) ? 0.2 : 0);
-      if (rank < best && sightTo(ship.pos, h.pos)) {
+      if (rank < best && sightToTarget(ship.pos, id, h.pos)) {
         best = rank;
         ship.lockTargetId = id;
       }
     }
+  } else if ((meant = meantGenerator(ctx, ship)) >= 0) {
+    ship.lockTargetId = meant;
   } else if (ship.pilotId !== null && ship.lockProgress === 0) {
     // Human whose current target is out of lock view/range: acquire a visible enemy ship or objective hardpoint under the nose.
     const curPos = targetPos(state, ship.lockTargetId)!;
-    if (offNose(ship, curPos) > 0.65 || dist(curPos, ship.pos) > MISSILE.lockRange || !sightTo(ship.pos, curPos)) {
+    // In a fleet battle the objectives need it sooner: as soon as the target cannot be locked any more.
+    if (offNose(ship, curPos) > (state.momentum ? MISSILE.lockCone : 0.65) || dist(curPos, ship.pos) > MISSILE.lockRange || !sightToTarget(ship.pos, ship.lockTargetId, curPos)) {
       let best = 0.24;
       let pick = -1;
       for (const s of state.ships) {
@@ -370,7 +419,7 @@ function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): v
       for (const [id, h] of HARDPOINTS) {
         if (h.team === ship.team || !isTarget(ctx, ship.team, id) || isTurret(state, id) || dist(h.pos, ship.pos) > MISSILE.lockRange) continue;
         const off = offNose(ship, h.pos);
-        if (off < best && sightTo(ship.pos, h.pos)) {
+        if (off < best && sightToTarget(ship.pos, id, h.pos)) {
           best = off;
           pick = id;
         }
@@ -384,7 +433,7 @@ function stepLock(ctx: Ctx, ship: ShipState, cmd: InputCmd, lockTime: number): v
   const p = targetPos(state, ship.lockTargetId)!;
   const was = ship.lockProgress;
   const target = shipById(state, ship.lockTargetId);
-  const seen = offNose(ship, p) < MISSILE.lockCone && dist(p, ship.pos) < MISSILE.lockRange && !((target?.evadeTime ?? 0) > 0) && sightTo(ship.pos, p);
+  const seen = offNose(ship, p) < MISSILE.lockCone && dist(p, ship.pos) < MISSILE.lockRange && !((target?.evadeTime ?? 0) > 0) && sightToTarget(ship.pos, ship.lockTargetId, p);
   if (seen) ship.lockProgress = Math.min(1, was + DT / lockTime);
   else ship.lockProgress = Math.max(0, was - DT * MISSILE.lockDecay);
   if (ship.lockProgress >= 1 && was < 1) ctx.events.push({ type: 'lock', shipId: ship.id, targetId: ship.lockTargetId });
@@ -535,6 +584,7 @@ export function stepProjectiles(ctx: Ctx): void {
     }
     let cap: CapitalState | undefined;
     let hard: HardpointState | undefined;
+    let core = false;
     if (p.kind !== 'flak') {
       const other = state.capitals[enemyOf(p.team)];
       if (other && Math.abs(p.pos[0] - other.pos[0]) < 480 && Math.abs(p.pos[1] - other.pos[1]) < 260 && Math.abs(p.pos[2] - other.pos[2]) < 280) {
@@ -547,6 +597,15 @@ export function stepProjectiles(ctx: Ctx): void {
             ship = undefined;
             cap = other;
             hard = h;
+          }
+        }
+        if (state.momentum?.finale && underAttack(state, other)) {
+          const e = sphereHit(p.pos, dx, dy, dz, REACTOR_POS[other.team], REACTOR.radius);
+          if (e < t) {
+            t = e;
+            ship = undefined;
+            cap = other;
+            core = true;
           }
         }
       }
@@ -588,6 +647,12 @@ export function stepProjectiles(ctx: Ctx): void {
       else ctx.events.push({ type: 'impact', kind: p.kind, pos: [...at] });
       if (p.kind === 'missile' && hull && hull.hull !== was) countMissile(ctx, p.ownerId);
       if (p.kind !== 'laser') burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, undefined);
+    } else if (core && cap) {
+      damageReactor(ctx, cap, p.ownerId, at);
+      if (p.kind === 'missile') {
+        if (!cap.alive) countMissile(ctx, p.ownerId);
+        burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, undefined);
+      }
     } else if (hard && cap) {
       const was = hard.hp;
       damageHardpoint(ctx, cap, hard, damage * (p.capitalDamage ?? 1), p.ownerId, at);

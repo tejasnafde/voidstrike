@@ -264,6 +264,15 @@ describe('snapshot codec', () => {
     expect(w2.ships[0]!.nextCls).toBeUndefined();
     expect(w2.ships[0]!.evadeTime).toBeUndefined();
   });
+
+  test('Smoother.world shows the momentum of the state it is given, not of the first one', () => {
+    const state = createFakeSim(config(1)).snapshot();
+    const smoother = new Smoother();
+    const show = (momentum: WorldState['momentum']): WorldState['momentum'] => smoother.world({ ...state, momentum }, 0.5).momentum;
+    show({ bar: 0.2, attacker: null, strength: 0, finale: false });
+    const attack = { bar: 1, attacker: 0, strength: 0.8, finale: true } as const;
+    expect(show(attack)).toEqual(attack);
+  });
 });
 
 test('events round trip, including kinds the codec has no table for', () => {
@@ -300,4 +309,28 @@ test('an input survives being sent twice unchanged', () => {
   const once = asSent(input({ seq: 5, pitch: 0.123, yaw: -0.987, throttle: 0.6, evade: -1, cycleTarget: true }));
   expect(asSent(once)).toEqual(once);
   expect(once).toMatchObject({ seq: 5, evade: -1, cycleTarget: true, boost: false });
+});
+
+describe('momentum of a Fleet Assault', () => {
+  const play = (momentum: unknown): WorldState => {
+    const template = createFakeSim(config(2)).state;
+    const state = { ...createFakeSim(config(2)).state, tick: 5, momentum } as WorldState;
+    return new SnapshotDecoder(template).decode(new SnapshotEncoder(template).encode(state))!;
+  };
+
+  test('reaches a client that sees only this snapshot', () => {
+    for (const m of [
+      { bar: 0.5, attacker: null, strength: 0, finale: false },
+      { bar: 1, attacker: 0, strength: 0.25, finale: false },
+      { bar: -1, attacker: 1, strength: 0.75, finale: true },
+    ]) expect(play(m).momentum).toEqual(m);
+    expect(play(undefined)).not.toHaveProperty('momentum');
+  });
+
+  test('numbers that no host sends are refused', () => {
+    const ok = { bar: 0, attacker: null, strength: 0, finale: false };
+    for (const bad of [{ bar: NaN }, { bar: 1.5 }, { strength: Infinity }, { strength: -0.1 }, { attacker: 2 }]) {
+      expect(() => play({ ...ok, ...bad })).toThrow(RangeError);
+    }
+  });
 });

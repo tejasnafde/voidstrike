@@ -6,7 +6,7 @@ import { createSim } from '../../src/sim';
 import { turnFactor } from '../../src/sim/flight';
 import { dot, forward } from '../../src/sim/vec';
 import { HARDPOINTS } from '../../src/sim/world';
-import { duel, human, input, inputs, place, run } from './helpers';
+import { attack, duel, human, input, inputs, place, run } from './helpers';
 
 const fire = input({ firePrimary: true });
 const hold = input();
@@ -363,6 +363,7 @@ describe('capital ships', () => {
 
   test('the hull is immune until the last generator falls, and its loss ends the match', () => {
     const { sim } = duel(3000, { mode: 'fleet' });
+    attack(sim, 0);
     const target = sim.state.capitals[1]!;
     const engine = target.hardpoints.find((h) => h.kind === 'engine')!;
     strike(sim, deck, 5000);

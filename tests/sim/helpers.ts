@@ -57,3 +57,8 @@ export function findBadNumber(v: unknown, path = ''): string | null {
   }
   return null;
 }
+
+/** Give a side its attack in Fleet Assault, without the kills. */
+export function attack(sim: Sim, team: 0 | 1): void {
+  Object.assign(sim.state.momentum!, { attacker: team, strength: 1, bar: team === 0 ? 1 : -1 });
+}

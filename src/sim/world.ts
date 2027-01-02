@@ -1,5 +1,6 @@
-import { CAPITALS, CAPITAL_HARDPOINTS } from '../shared/map';
+import { CAPITALS, CAPITAL_HARDPOINTS, REACTOR } from '../shared/map';
 import type { GameMode, HardpointState, CapitalState, InputCmd, ShipState, SimEvent, Team, Vec3, WorldState } from '../shared/types';
+import { underAttack } from './momentum';
 import { capitalPoint } from './terrain';
 
 /** What one tick of the sim passes between its parts. */
@@ -64,6 +65,9 @@ export const HARDPOINTS: ReadonlyMap<number, HardpointInfo> = new Map(
   ),
 );
 
+/** World position of the reactor in each team's flagship. */
+export const REACTOR_POS = CAPITALS.map((c) => capitalPoint(c.pos, c.rot, REACTOR.localPos, [0, 0, 0])) as [Vec3, Vec3];
+
 export function hardpointState(state: WorldState, id: number): HardpointState | undefined {
   const info = HARDPOINTS.get(id);
   return info && state.capitals[info.capital]?.hardpoints[info.index];
@@ -72,7 +76,7 @@ export function hardpointState(state: WorldState, id: number): HardpointState | 
 /** Ship ids are their index in state.ships. */
 export const shipById = (state: WorldState, id: number): ShipState | undefined => state.ships[id];
 
-/** Engines and the bridge sit behind the shield; generators and turrets are always exposed. */
+/** Engines and the bridge sit behind the shield; generators and turrets are exposed whenever the ship is under attack. */
 export function hardpointOpen(cap: CapitalState, h: HardpointState): boolean {
   return h.alive && cap.alive && (!cap.shielded || h.kind === 'shieldgen' || h.kind === 'turret');
 }
@@ -83,10 +87,10 @@ export function isTarget(ctx: Ctx, team: Team, id: number): boolean {
   const ship = shipById(ctx.state, id);
   if (ship) return ship.alive && ship.team !== team;
   const info = HARDPOINTS.get(id);
-  if (!info || info.team === team || ctx.mode !== 'fleet') return false;
+  if (!info || info.team === team) return false;
   const cap = ctx.state.capitals[info.capital];
   const h = cap?.hardpoints[info.index];
-  return !!cap && !!h && hardpointOpen(cap, h);
+  return !!cap && !!h && underAttack(ctx.state, cap) && hardpointOpen(cap, h);
 }
 
 const STILL: Vec3 = [0, 0, 0];

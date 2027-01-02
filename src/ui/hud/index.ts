@@ -4,8 +4,9 @@
 // above. Only the match itself (score, flagships, kills) sits at the screen edge.
 
 import { ARENA_RADIUS, LAST_WING, TEAM_NAMES, TEAM_SIZE } from '../../shared/constants';
+import { REACTOR } from '../../shared/map';
 import { LASER, SHIP_STATS } from '../../shared/ships';
-import type { BindingAction, CapitalState, FrameResult, GameMode, GameSession, HardpointKind, HardpointState, InputSource, ShipState, SimEvent, Team, UIDeps, Vec3, WorldState } from '../../shared/types';
+import type { BindingAction, CapitalState, FrameResult, GameMode, GameSession, HardpointKind, HardpointState, InputSource, MomentumState, ShipState, SimEvent, Team, UIDeps, Vec3, WorldState } from '../../shared/types';
 import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
 import { labelFor } from '../labels';
@@ -63,6 +64,14 @@ interface Target {
 }
 
 const STILL: Vec3 = [0, 0, 0];
+
+/** What to do now, for a pilot of this team (null = spectator). */
+export function orderFor(m: MomentumState, team: Team | null): string {
+  if (m.attacker === null) return team === null ? 'Dogfight' : 'Win the dogfight';
+  if (team === null) return `${TEAM_NAMES[m.attacker]} attack`;
+  if (m.attacker === team) return m.finale ? 'Hit the reactor in their hangar' : 'Attack their flagship';
+  return m.finale ? 'Defend our hangar' : 'Defend our flagship';
+}
 
 /** Write an octagon's 8 vertices into a flat 16-number buffer, clockwise from top-left. */
 function writeOctagon(buf: Float64Array, x: number, y: number, r: number): void {
@@ -141,6 +150,8 @@ export class Hud {
   private topMode = '';
   private topLimit = -1;
   private topCapSig = 0;
+  private topBar = NaN;
+  private topOrder = '';
   private readonly radarCanvas: HTMLCanvasElement;
   private readonly radarPen: Pen;
   private readonly radarFullCanvas: HTMLCanvasElement;
@@ -366,6 +377,12 @@ export class Hud {
         }
       } else if (e.type === 'hit' && me) {
         if (e.byId === me.id && e.targetId !== me.id) this.hitMark = 0;
+        // Wasted shots: say why, without talking over anything else.
+        if (e.byId === me.id && e.targetId >= 100 && e.onShield && !this.say) {
+          const m = state.momentum;
+          if (m?.attacker !== me.team) this.announce('Flagship sealed until we attack');
+          else this.announce(m.finale ? 'Reactor: shoot from inside the hangar' : 'Hull sealed: destroy the generators');
+        }
         if (e.targetId === me.id && e.byId !== me.id) {
           const from = this.posOf(state, e.byId) ?? e.pos;
           toLocalInto(me.pos, me.rot, from, this.vLocal);
@@ -395,6 +412,10 @@ export class Hud {
         }
         const whose = me ? (cap.team === me.team ? 'Our flagship' : 'Enemy flagship') : `${TEAM_NAMES[cap.team]} flagship`;
         this.announce(left ? `${whose}: ${left} generator${left > 1 ? 's' : ''} left` : `${whose}: hull open`, sideOf(cap.team));
+      } else if (e.type === 'momentum') {
+        // What happened; the order under the bar says what to do.
+        if (e.attacker === null) this.announce('Attack over');
+        else this.announce(e.finale ? 'Reactor open' : 'Attack begins', sideOf(e.attacker));
       } else if (e.type === 'phase' && e.phase === 'battle') {
         this.feed.length = 0;
       } else if (e.type === 'spawn' && e.shipId === me?.id) {
@@ -546,8 +567,14 @@ export class Hud {
     } else if (state.round) {
       capSig = state.round.n * 256 + aliveOn(state, 0) * 16 + aliveOn(state, 1);
     }
+    const m = rules.mode === 'fleet' ? state.momentum : undefined;
+    // To the pixel the bar is drawn with, so it does not redraw the picture every tick.
+    const bar = m ? Math.round((m.attacker === null ? m.bar : m.strength) * 120) : 0;
+    const order = m ? orderFor(m, me?.team ?? null) : '';
     if (
       !this.topValid ||
+      this.topBar !== bar ||
+      this.topOrder !== order ||
       this.topPhase !== state.phase ||
       this.topClock !== clockSec ||
       this.topS0 !== state.score[0] ||
@@ -566,6 +593,8 @@ export class Hud {
       this.topMode = rules.mode;
       this.topLimit = rules.killLimit;
       this.topCapSig = capSig;
+      this.topBar = bar;
+      this.topOrder = order;
       const pen = this.topPen;
       const { u } = pen;
       pen.c.clearRect(0, 0, this.topW + 1, this.topH + 1);
@@ -623,8 +652,10 @@ export class Hud {
       } else {
         for (let i = 0; i < state.capitals.length; i++) {
           const c = state.capitals[i]!;
-          this.drawFlagship(pen, c, cx + (c.team ? 1 : -1) * 250 * u, 44 * u);
+          const open = state.phase === 'battle' && !!m && m.attacker !== null && m.attacker !== c.team;
+          this.drawFlagship(pen, c, cx + (c.team ? 1 : -1) * 250 * u, 44 * u, open);
         }
+        if (m && state.phase === 'battle') this.drawMomentum(pen, m, order, cx, 78 * u);
       }
     }
     const g = this.pen.c;
@@ -634,8 +665,29 @@ export class Hud {
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
   }
 
+  /** Contest: the lead runs from the middle to one end. Attack: a full bar in the attacker's colour that runs out. */
+  private drawMomentum(pen: Pen, m: MomentumState, order: string, x: number, y: number): void {
+    const { u } = pen;
+    const half = 120 * u;
+    pen.seg(x - half, y, x + half, y);
+    pen.line(INK, 6, 0.28);
+    if (m.attacker === null) {
+      // Team 0 stands on the left of the clock, so its lead runs to the left.
+      if (m.bar !== 0) {
+        pen.seg(x, y, x - half * m.bar, y);
+        pen.line(sideOf(m.bar > 0 ? 0 : 1), 6);
+      }
+      pen.seg(x, y - 6 * u, x, y + 6 * u);
+      pen.line(INK, 2);
+    } else {
+      pen.seg(x - half * m.strength, y, x + half * m.strength, y);
+      pen.line(sideOf(m.attacker), 6);
+    }
+    pen.text(order, x, y + 24 * u, 17, m.attacker === null ? INK : sideOf(m.attacker), 'center', 'strong');
+  }
+
   /** Plan of the flagship lying on its side, bow to the clock, with a mark for every hardpoint. */
-  private drawFlagship(pen: Pen, c: CapitalState, x: number, y: number): void {
+  private drawFlagship(pen: Pen, c: CapitalState, x: number, y: number, open: boolean): void {
     const { u } = pen;
     const g = pen.c;
     const k = 0.18 * u;
@@ -699,9 +751,10 @@ export class Hud {
     pen.line(color, 1.2, 0.5);
     if (frac > 0) {
       pen.seg(from, by, from + (c.team ? 1 : -1) * half * 2 * frac, by);
-      pen.line(color, 4);
+      pen.line(color, 4, open || !c.alive ? 1 : 0.5);
     }
-    const text = !c.alive ? 'Destroyed' : c.shielded ? (gens > 1 ? `${gens} generators left` : `${gens} generator left`) : `Hull ${Math.ceil(frac * 100)}%`;
+    const left = c.shielded ? (gens > 1 ? `${gens} generators` : `${gens} generator`) : `Hull ${Math.ceil(frac * 100)}%`;
+    const text = !c.alive ? 'Destroyed' : open ? left : `${left}, sealed`;
     pen.text(text, from, by + 18 * u, 14, c.shielded || !c.alive ? INK : color, c.team ? 'left' : 'right', c.shielded ? 'text' : 'strong', c.shielded ? 0.95 : 1);
   }
 
@@ -1078,22 +1131,37 @@ export class Hud {
     if (rules.mode !== 'fleet') return;
     const { pen } = this;
     const { u } = pen;
+    const m = state.momentum;
+    // Nothing on either flagship can be hurt: no marks.
+    if (!m || m.attacker === null) return;
+    const attacking = m.attacker === me.team;
     let foe: CapitalState | undefined;
     for (let i = 0; i < state.capitals.length; i++) {
-      if (state.capitals[i]!.team !== me.team) {
+      if (state.capitals[i]!.team !== m.attacker) {
         foe = state.capitals[i];
         break;
       }
     }
     if (!foe?.alive) return;
     const away = dist(foe.pos, me.pos);
-    if (away > 1600) {
+    if (m.finale) {
+      rotateInto(foe.rot, REACTOR.localPos[0], REACTOR.localPos[1], REACTOR.localPos[2], this.vPt);
+      for (let i = 0; i < 3; i++) this.vPt[i]! += foe.pos[i]!;
+      const p = this.project(this.vPt);
+      if (!p.behind && this.inView(p.x, p.y, 20 * u)) {
+        pen.octagon(p.x, p.y, 10 * u);
+        pen.line(sideOf(foe.team), 3);
+        this.objectiveLabel(`Reactor ${metres(dist(this.vPt, me.pos))}`, p.x + 17 * u, p.y + 5 * u, 15, sideOf(foe.team), 1);
+      }
+      return;
+    }
+    if (away > 1600 || !attacking) {
       const p = this.project(foe.pos);
       if (!p.behind && this.inView(p.x, p.y, 40 * u)) {
         const a = this.occluded(foe.id, me.pos, foe.pos, foe.id) ? 0.35 : 1;
         pen.octagon(p.x, p.y, 7 * u);
         pen.line(sideOf(foe.team), 2, a);
-        this.objectiveLabel(`Flagship ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), a);
+        this.objectiveLabel(`${attacking ? 'Flagship' : 'Our flagship'} ${metres(away)}`, p.x + 14 * u, p.y + 5 * u, 14, sideOf(foe.team), a);
       }
       return;
     }

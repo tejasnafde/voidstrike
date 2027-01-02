@@ -39,7 +39,7 @@ export const matchSeconds = (s: Setup): number =>
   s.mode === 'lastwing' ? LAST_WING.maxRounds * (LAST_WING.roundSec + LAST_WING.pauseSec + LAST_WING.relaunchSec) : s.minutes * 60;
 
 export const MODES: readonly Option<GameMode>[] = [
-  { value: 'fleet', label: 'Fleet Assault', help: 'Destroy the enemy flagship. Its hull is sealed until all three shield generators are down.' },
+  { value: 'fleet', label: 'Fleet Assault', help: 'Win the dogfight to open an attack on the enemy flagship. Break its generators, then its hull or the reactor in its hangar.' },
   { value: 'dogfight', label: 'Dogfight', help: 'Flagships cannot be harmed. First side to the kill limit wins.' },
   { value: 'lastwing', label: 'Last Wing', help: `No respawns in a round. The side with the last ship flying takes it, and ${LAST_WING.wins} rounds win the match.` },
 ];

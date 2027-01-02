@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAPITAL_HARDPOINTS, CAPITALS } from '../shared/map';
+import { CAPITAL_HARDPOINTS, CAPITALS, REACTOR } from '../shared/map';
 import type { CapitalState, HardpointState, ShipClassId, ShipState, Team, WorldState } from '../shared/types';
 import type { CapitalModel, ShipModel } from './ships';
 import { castShadow } from './shadow';
@@ -57,6 +57,11 @@ export class ShipView {
   }
 }
 
+const CORE = new THREE.IcosahedronGeometry(REACTOR.radius, 2);
+// Above 1, so the bloom pass picks it up. Transparent, so it casts no shadow.
+const CORE_HOT = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.2, 1.1), transparent: true });
+const CORE_HALO = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.5, 0.12), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false });
+
 export class CapitalView {
   /** Capital ships hold their place, so their matrices are built only when the pose changes. */
   readonly root = new Still();
@@ -68,8 +73,16 @@ export class CapitalView {
   lost: THREE.Object3D[] = [];
   halves: { root: Still; plane: THREE.Plane; drift: THREE.Vector3; axis: THREE.Vector3; rate: number }[] = [];
 
+  /** The open reactor in the hangar: a hot core in a fainter halo. Shown only in the finale. */
+  readonly reactor = new THREE.Group();
+
   constructor(readonly id: number, readonly team: Team, readonly model: CapitalModel) {
     this.root.add(model.root);
+    this.reactor.position.set(...REACTOR.localPos);
+    this.reactor.add(new THREE.Mesh(CORE, CORE_HOT), new THREE.Mesh(CORE, CORE_HALO));
+    this.reactor.children[0]!.scale.setScalar(0.62);
+    this.reactor.visible = false;
+    this.root.add(this.reactor);
   }
 }
 
@@ -158,7 +171,11 @@ export class Fleet {
         this.release(v);
       }
     }
-    for (const c of state.capitals) this.syncCapital(c, dt);
+    for (const c of state.capitals) {
+      this.syncCapital(c, dt);
+      const m = state.momentum;
+      this.capitals.get(c.id)!.reactor.visible = !!m?.finale && m.attacker !== c.team && c.alive;
+    }
     for (const [id, v] of this.capitals) {
       let found = false;
       for (const c of state.capitals) if (c.id === id) { found = true; break; }

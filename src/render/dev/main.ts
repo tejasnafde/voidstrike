@@ -31,6 +31,7 @@ const SPOTS: Spot[] = [
   { name: 'Asteroid stream', pos: [-2050, 260, -900], at: [-3000, 300, 300], fov: 58, drift: [-9, 0, 6] },
   { name: 'Canyon', pos: ground(canyonU(-1150) + 20, -1150, 85), at: ground(canyonU(-350), -350, 130), fov: 68, drift: [1, 0, 5] },
   { name: 'Moon horizon', pos: [1500, -2150, 2300], at: [-1500, -2640, -900], fov: 50, drift: [-10, 0, -10] },
+  { name: 'Helios hangar mouth', pos: [95, 14, -1720], at: [40, 0, -2100], fov: 50, drift: [1, 0, 1] },
 ];
 
 type View = 'chase' | 'spectate' | 'photo' | 'hangar';
@@ -86,6 +87,7 @@ const KEYS: [key: string, label: string, run: () => void][] = [
   ['6', 'Destroy a hardpoint', () => battle.hardpoint(nearCapital())],
   ['7', 'Destroy the flagship', () => battle.capital(nearCapital())],
   ['8', 'Flagship shield hit', () => battle.capitalHit(nearCapital())],
+  ['T', 'Open the reactor', () => battle.openReactor(nearCapital())],
   ['9', 'Shot hits rock', () => battle.impact()],
   ['0', 'You die', () => battle.dieNow()],
   ['Q', 'Evade left', () => battle.evade(-1)],

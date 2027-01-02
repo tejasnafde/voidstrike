@@ -1,13 +1,14 @@
 import { TICK_DT } from '../shared/constants';
 import { acos, atan2, cos, exp, sin } from '../shared/dmath';
-import { ASTEROIDS, CAPITALS, MOON, MOON_FRAME, STATION, canyonCrossV, canyonLongU, moonHeight } from '../shared/map';
+import { ASTEROIDS, CAPITALS, HANGAR, MOON, MOON_FRAME, STATION, canyonCrossV, canyonLongU, moonHeight } from '../shared/map';
 import { LASER, SHIP_STATS } from '../shared/ships';
 import type { InputCmd, ShipState, Vec3 } from '../shared/types';
 import { sightTo } from './combat';
 import { turnFactor } from './flight';
+import { underAttack } from './momentum';
 import { capitalPoint, freePath } from './terrain';
 import { clamp, dist, dot, forward, len, normalize, rotate, unrotate } from './vec';
-import { type Ctx, HARDPOINTS, NEUTRAL, enemyOf, hardpointState, isTarget, leadPoint, rand, shipById, targetPos } from './world';
+import { type Ctx, HARDPOINTS, NEUTRAL, REACTOR_POS, enemyOf, hardpointState, isTarget, leadPoint, rand, shipById, targetPos } from './world';
 
 // Bots fly through the same InputCmd as people: no hidden speed, and less of the
 // turn rate. What makes one better is aim error, reaction time and nerve.
@@ -180,9 +181,17 @@ function shipScore(ctx: Ctx, ship: ShipState, b: BotBrain, e: ShipState, claimed
   if (e.id === ship.lastHitBy && (ship.lastHitAge ?? 9) < 4) s -= 500;
   if ((e.spawnProtect ?? 0) > 0) s += 1500;
   if (ctx.mode === 'fleet') {
-    const home = dist(e.pos, CAPITALS[ship.team].pos);
-    if (home < 1700) s -= isDefender(ship) ? 2600 : 700;
-    if (e.cls === 'bomber') s -= 400;
+    const attacker = ctx.state.momentum?.attacker ?? null;
+    if (attacker === ship.team) {
+      // Escort: whoever is on our strikers comes first.
+      for (const m of ctx.state.ships) {
+        if (m.alive && m.team === ship.team && m.id !== ship.id && isStriker(m) && dist(m.pos, e.pos) < 900) s -= 900;
+      }
+    } else if (attacker !== null) {
+      // Our flagship is open: pull back on whoever is near it, its strikers first.
+      if (dist(e.pos, CAPITALS[ship.team].pos) < 1700) s -= isDefender(ship) ? 2600 : 900;
+      if (isStriker(e)) s -= 400;
+    }
     // Chasing into the other side's flak costs more than it wins.
     if (dist(e.pos, CAPITALS[enemyOf(ship.team)].pos) < 1000) s += 700;
   } else if (dist(e.pos, CAPITALS[enemyOf(ship.team)].pos) < 1100) {
@@ -191,9 +200,9 @@ function shipScore(ctx: Ctx, ship: ShipState, b: BotBrain, e: ShipState, claimed
   return s;
 }
 
-/** Seat 1 of each team minds the home ship. Seats 2 and up (and any bomber) work on the enemy one. */
+/** Seat 1 of each team is the first to go home when its flagship is attacked. Seats 0 and 4 and any bomber work on the enemy one; the rest escort them. */
 const isDefender = (ship: ShipState): boolean => ship.id % 5 === 1;
-const isStriker = (ship: ShipState): boolean => ship.cls === 'bomber' || ship.id % 5 === 4;
+const isStriker = (ship: ShipState): boolean => ship.cls === 'bomber' || ship.id % 5 === 0 || ship.id % 5 === 4;
 
 function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
   const { state } = ctx;
@@ -216,7 +225,8 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
     for (const [id, h] of HARDPOINTS) {
       if (h.team === ship.team || !isTarget(ctx, ship.team, id)) continue;
       const hp = hardpointState(state, id)!;
-      const worth = hp.kind === 'turret' ? 800 : 1100;
+      // An attack is short: turrets only in passing.
+      const worth = hp.kind === 'turret' ? 0 : 1600;
       const s = dist(h.pos, ship.pos) - appetite - worth + (hp.hp / hp.hpMax) * 700 - (id === b.target ? 500 : 0);
       if (s < best) {
         best = s;
@@ -227,7 +237,8 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
   const hull = CAPITALS[enemyOf(ship.team)];
   if (hullOpen(ctx, ship, hull.id) && !isDefender(ship)) {
     const s = dist(hull.pos, ship.pos) - (isStriker(ship) ? 3000 : 1100) - (b.target === hull.id ? 500 : 0);
-    if (s < best) pick = hull.id;
+    // With the reactor open nothing else on the ship is worth a pass.
+    if (s < best || (isStriker(ship) && ctx.state.momentum?.finale)) pick = hull.id;
   }
   b.target = pick;
   if (pick !== before) {
@@ -241,7 +252,44 @@ function pickTarget(ctx: Ctx, ship: ShipState, b: BotBrain): void {
 function hullOpen(ctx: Ctx, ship: ShipState, id: number): boolean {
   if (ctx.mode !== 'fleet' || id !== CAPITALS[enemyOf(ship.team)].id) return false;
   const cap = ctx.state.capitals[enemyOf(ship.team)];
-  return !!cap && cap.alive && !cap.shielded;
+  return !!cap && underAttack(ctx.state, cap) && !cap.shielded;
+}
+
+const rel: Vec3 = [0, 0, 0];
+const relVel: Vec3 = [0, 0, 0];
+
+/** The bay run starts this far out from the reactor, on the line straight through the hangar. */
+const BAY_START = 600;
+
+/**
+ * Steer for a run through the enemy hangar: to a point straight out from the nearer
+ * mouth, then down the middle and out at the far side. Worked out from position and
+ * course alone, so there is no state to lose. Returns true once it is on the line.
+ */
+function bayRun(ship: ShipState): boolean {
+  const cap = CAPITALS[enemyOf(ship.team)];
+  const core = REACTOR_POS[cap.team];
+  for (let i = 0; i < 3; i++) tmp[i] = ship.pos[i]! - core[i]!;
+  unrotate(cap.rot, tmp, rel);
+  unrotate(cap.rot, ship.vel, relVel);
+  const out = Math.abs(rel[0]);
+  const wide = Math.sqrt(rel[1] * rel[1] + rel[2] * rel[2]);
+  const inside = out < HANGAR.half[0] + 50 && wide < HANGAR.half[1];
+  const lined = wide < 10 + Math.max(0, out - HANGAR.half[0]) * 0.25 && out < 1100 && (out > 450 || rel[0] * relVel[0] < 0);
+  if (inside || lined) {
+    // Inside, keep going the way it came; outside, head in.
+    const way = inside ? Math.sign(relVel[0]) || 1 : -Math.sign(rel[0]);
+    tmp[0] = way * (inside ? 130 : 200);
+    tmp[1] = -rel[1];
+    tmp[2] = -rel[2];
+  } else {
+    tmp[0] = (rel[0] >= 0 ? BAY_START : -BAY_START) - rel[0];
+    tmp[1] = -rel[1];
+    tmp[2] = -rel[2];
+  }
+  rotate(cap.rot, tmp, dir);
+  normalize(dir);
+  return inside || lined;
 }
 
 /** Points on top of each hull to shoot at. */
@@ -516,8 +564,11 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
   const foe = shipById(state, b.target);
   const range = tp ? dist(tp, ship.pos) : Infinity;
   noticeTarget(ctx, ship, b, tp, foe);
+  const running = state.momentum?.finale === true && isStriker(ship) && hullOpen(ctx, ship, b.target);
+  const onLine = running && bayRun(ship);
   dodgeMissile(ctx, ship, b, cmd);
-  react(ctx, ship, b);
+  // On the line through a hangar any swerve is a crash, and on the way there the one chance is to be quick.
+  if (!(running && b.mode === 'strike')) react(ctx, ship, b);
 
   if (b.modeLeft <= 0 && b.mode !== 'hunt' && b.mode !== 'strike') setMode(b, b.target >= 100 ? 'strike' : 'hunt', 0);
 
@@ -579,6 +630,20 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
     }
     case 'strike': {
       if (!tp) break;
+      if (running) {
+        bayRun(ship);
+        if (!onLine) {
+          throttle = 1;
+          boost = dist(ship.pos, REACTOR_POS[enemyOf(ship.team)]) > 1200 && ship.energy > 0.3 && dot(dir, nose) > 0.9;
+          break;
+        }
+        reach = 0;
+        for (let i = 0; i < 3; i++) tmp[i] = REACTOR_POS[enemyOf(ship.team)][i]! - ship.pos[i]!;
+        const left = len(tmp);
+        throttle = left > 350 ? 1 : 0.8;
+        cmd.firePrimary = left < HANGAR.half[0] + 30 && dot(tmp, nose) > left * 0.98;
+        break;
+      }
       const axis = attackAxis(b.target, tp);
       for (let i = 0; i < 3; i++) dir[i] = ship.pos[i]! - tp[i]!;
       aiming = dot(dir, axis) > range * 0.3 && range < 1700 && b.sight;
@@ -598,7 +663,7 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
         for (let i = 0; i < 3; i++) tmp[i] = axis[i]! * 0.9 + nose[i]! * 0.6 + (rand(state) - 0.5) * 1.1;
         normalize(tmp);
         for (let i = 0; i < 3; i++) b.goal[i] = ship.pos[i]! + tmp[i]! * 1400;
-        setMode(b, 'extend', lerp(3, 4.6, rand(state)));
+        setMode(b, 'extend', lerp(2, 3.2, rand(state)));
       }
       break;
     }

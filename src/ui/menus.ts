@@ -1,6 +1,7 @@
 // Every menu screen, and the one focus model they share.
 
 import { LOCAL_PILOT_ID } from '../shared/constants';
+import { damageTaken } from '../shared/map';
 import { savedMatch } from '../shared/saved-match';
 import { getSettings, saveSettings } from '../shared/settings';
 import type { BindingAction, GameSession, LoadingState, Lobby, LobbyPlayer, MatchConfig, MenuNav, PadBinder, PadControl, UIDeps, WorldState } from '../shared/types';
@@ -903,6 +904,8 @@ export class Menus {
     const team = me?.team ?? this.setup.team;
     const { winner } = state;
     const sunk = state.capitals.find((c) => !c.alive);
+    const hurt = state.capitals.map(damageTaken);
+    const byDamage = !!state.momentum && winner !== null && hurt[1 - winner]! > hurt[winner]!;
     const names = ['Helios', 'Umbra'] as const;
     this.result = {
       word: winner === null ? 'Draw' : winner === team ? 'Victory' : 'Defeat',
@@ -910,7 +913,9 @@ export class Menus {
         ? `The ${names[sunk.team]} flagship is destroyed.`
         : state.round
           ? winner === null ? 'Neither side won more rounds.' : `${names[winner]} won ${state.score[winner]} rounds to ${state.score[winner ? 0 : 1]}.`
-          : winner === null ? 'Time ran out on an even score.' : `${names[winner]} finished ahead on kills.`,
+          : winner === null ? 'Time ran out on an even score.'
+            : byDamage ? `Time ran out. ${names[winner]} did more damage to the enemy flagship.`
+              : state.momentum ? `Time ran out. Equal flagship damage, and ${names[winner]} had the higher score.` : `${names[winner]} finished ahead on kills.`,
     };
     this.endBoard.showScore(state, session.localShipId);
     this.open('end');

@@ -82,9 +82,15 @@ when the renderer fails, or 15 seconds after the page opened.
 
 ## Game modes
 - **Fleet Assault:** two fleets of 5 fighters (humans first, bots fill the
-  rest), each defending one capital ship. Kills score points. A capital ship's
-  hull is immune until its shield generators are destroyed; destroying it wins
-  at once, otherwise the higher score wins when the clock runs out.
+  rest), each defending one capital ship. Kills push one momentum bar. The side
+  that fills its end attacks for up to 90 seconds: only then can the other
+  flagship be hurt, generators first, then the hull. Time and the defenders'
+  kills drain the attack; damage stays for the next one. With the generators
+  down and the hull at 70% the reactor in the hangar opens: one hit from inside
+  the hangar wins at once, and so does wearing the hull down from outside. On
+  the clock the side that did more damage to the other flagship wins, then the
+  higher score. Rules and numbers: `src/sim/momentum.ts`. To check the balance
+  with bots: `BALANCE=1 npx vitest run tests/sim/balance.test.ts --silent=false`.
 - **Dogfight:** team deathmatch to a kill limit or the clock. Same map, capital
   ships present as terrain and spawn points but indestructible.
 - **Last Wing:** no respawns in a round, first side to 3 rounds, 7 rounds at

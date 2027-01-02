@@ -29,7 +29,9 @@ against nine bots, or open a lobby and fill the seats with friends. Empty seats 
 
 ![Attacking the Umbra flagship, one of its shield generators locked](docs/readme/flagship.jpg)
 
+- Win the dogfight to open an **attack**: only then can the enemy flagship be hurt.
 - Each flagship is kept alive by **three generators**. Destroy them and the hull is open.
+- Break the hull far enough and the **reactor** opens: fly through the hangar and hit it to win.
 - Guns are always ready. **Missiles need a lock:** hold the target near the centre until the
   lock completes, then fire.
 - Shields come back when you stay out of fire. Hull does not.
