@@ -43,9 +43,40 @@ export class ShipView {
   /** Countdown to the next damage spark burst. */
   sparkIn = 0;
 
+  /** 1, or how many times its class a boss is. */
+  size = 1;
+  /** The parts that size was given to. */
+  private sized: THREE.Object3D | undefined;
+  /** Hot lamps at the engines of a boss. */
+  private readonly lamps = new THREE.Group();
+
   constructor(readonly cls: ShipClassId, readonly team: Team, readonly model: ShipModel) {
     this.root.add(model.root);
     this.trails = model.engines.slice(0, 4).map(newTrail);
+    for (const e of model.engines) {
+      const lamp = new THREE.Mesh(CORE, CORE_HALO);
+      lamp.position.copy(e);
+      lamp.scale.setScalar(0.85 / REACTOR.radius);
+      this.lamps.add(lamp);
+    }
+    this.lamps.visible = false;
+    this.root.add(this.lamps);
+  }
+
+  /** A boss is larger than its class, much darker, and burns amber. Any other size but 1 is a boss. */
+  setSize(size: number): void {
+    // A model whose file came late swaps its parts in place, and the new ones are not dark yet.
+    const parts = this.model.root.children[0];
+    if (size === this.size && parts === this.sized) return;
+    this.size = size;
+    this.sized = parts;
+    this.root.scale.setScalar(size);
+    this.lamps.visible = size !== 1;
+    this.model.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      // Only the hull of a ship has this, and each ship its own.
+      if (m?.userData.shade) m.userData.shade.value = size === 1 ? 1 : 0.2;
+    });
   }
 
   /** Stop trails so the next frame starts fresh ones. */
@@ -156,6 +187,7 @@ export class Fleet {
         v.cut();
       }
       v.root.still = !s.alive;
+      v.setSize(s.scale ?? 1);
       v.root.position.set(s.pos[0], s.pos[1], s.pos[2]);
       v.root.quaternion.set(s.rot[0], s.rot[1], s.rot[2], s.rot[3]);
       v.velocity.set(s.vel[0], s.vel[1], s.vel[2]);

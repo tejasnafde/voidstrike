@@ -44,11 +44,13 @@ export function createRoster(): Roster {
     show(players, selfId, bots) {
       for (const team of [0, 1] as const) {
         const { count, seats } = decks[team]!;
-        const crew = players.filter((p) => p.team === team);
-        setText(count, `${crew.length} / ${TEAM_SIZE}`);
+        const side = players.filter((p) => p.team === team);
+        // More than a side holds, when the host turns a full room to Last Light: they stand on the other deck, still to be seen.
+        const crew = [...side.slice(0, TEAM_SIZE), ...players.filter((p) => p.team !== team).slice(TEAM_SIZE)];
+        setText(count, `${side.length} / ${TEAM_SIZE}`);
         seats.forEach((seat, i) => {
           const p = crew[i];
-          const lit = !!p && (p.isHost || p.ready);
+          const lit = !!p && p.team === team && (p.isHost || p.ready);
           seat.el.className = `seat ${p ? (lit ? 'lit' : 'wait') : 'bot'} ${p?.pilotId === selfId ? 'you' : ''}`;
           const sky = backdrop(seatArt(team, lit ? 'dawn' : 'night'));
           if (seat.sky.style.backgroundImage !== sky) seat.sky.style.backgroundImage = sky;
@@ -57,7 +59,7 @@ export function createRoster(): Roster {
           if (src && seat.ship.getAttribute('src') !== src) seat.ship.src = src;
           setName(seat.name, p?.name ?? 'Bot', 1.8, 13.5);
           setText(seat.cls, p ? CLASS_NAMES[p.cls] : bots);
-          setText(seat.state, !p ? '' : p.isHost ? 'Host' : p.ready ? 'Ready' : 'Waiting');
+          setText(seat.state, !p ? '' : p.team !== team ? 'No seat' : p.isHost ? 'Host' : p.ready ? 'Ready' : 'Waiting');
         });
       }
     },
@@ -101,7 +103,8 @@ export function createScoreboard(): Scoreboard {
           deck.mark.replaceChildren(emblem(team));
           setText(deck.title, TEAM_NAMES[team]);
         }
-        setText(deck.total, String(state.score[team]));
+        // Last Light is not a race between the sides.
+        setText(deck.total, state.wave ? '' : String(state.score[team]));
         const ships = state.ships.filter((s) => s.team === team).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || a.id - b.id);
         deck.lines.forEach((line, i) => {
           const s = ships[i];

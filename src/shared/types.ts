@@ -38,6 +38,20 @@ export interface RoundState {
   winner: Team | null;
 }
 
+/** Last Light only. */
+export interface WaveState {
+  /** Number of the wave being fought, or just cleared during a pause, from 1. */
+  n: number;
+  /** The side that holds its flagship. All humans fly for it. */
+  side: Team;
+  /** Enemies of this wave not destroyed yet, in the air or still to launch. */
+  left: number;
+  /** How often a destroyed pilot of that side may launch again, shared by all. */
+  lives: number;
+  /** Seconds until the next wave launches; 0 while one is fought. */
+  pause: number;
+}
+
 /** One frame of pilot intent. Produced by input (humans) or bots, eaten by the sim. */
 export interface InputCmd {
   /** Rises by one per sim tick on the sender; used for client prediction. */
@@ -128,6 +142,8 @@ export interface ShipState {
   /** Ship or hardpoint that hit it last and how many seconds ago, to credit crashes under fire. */
   lastHitBy?: number;
   lastHitAge?: number;
+  /** A boss: this many times the size of its class, in the picture and for every hit. */
+  scale?: number;
 }
 
 export type ProjectileKind = 'laser' | 'missile' | 'flak';
@@ -204,6 +220,8 @@ export interface WorldState {
   momentum?: MomentumState;
   /** Set in Last Wing. */
   round?: RoundState;
+  /** Set in Last Light. */
+  wave?: WaveState;
   /** By ship id. Not in snapshots: a client hears them every 2 seconds and when the match ends. Missing until something happened. */
   stats?: ShipStats[];
   /** Host only: random stream, id counter and bot brains. A snapshot without them still resumes; bots just think afresh. */
@@ -230,7 +248,9 @@ export type SimEvent =
   | { type: 'lock'; shipId: number; targetId: number }
   | { type: 'phase'; phase: Phase }
   /** An attack began (attacker set), its reactor opened (finale), or it ended (attacker null). */
-  | { type: 'momentum'; attacker: Team | null; finale: boolean };
+  | { type: 'momentum'; attacker: Team | null; finale: boolean }
+  /** Last Light: wave n launched, or its last enemy fell. */
+  | { type: 'wave'; n: number; cleared: boolean };
 
 export interface PlayerSlot {
   /** Peer id. The offline local player uses LOCAL_PILOT_ID. */
@@ -240,7 +260,7 @@ export interface PlayerSlot {
   cls: ShipClassId;
 }
 
-export type GameMode = 'fleet' | 'dogfight' | 'lastwing';
+export type GameMode = 'fleet' | 'dogfight' | 'lastwing' | 'lastlight';
 
 export interface MatchConfig {
   seed: number;
@@ -250,7 +270,7 @@ export interface MatchConfig {
   killLimit?: number;
   /** Humans. Every other seat up to TEAM_SIZE per team is a bot. */
   players: PlayerSlot[];
-  /** Length of the battle. Last Wing has its own round clock and ignores it. */
+  /** Length of the battle. Last Wing has its own round clock and Last Light none: they ignore it. */
   durationSec: number;
   /** 0 easy .. 1 ace. */
   botSkill: number;

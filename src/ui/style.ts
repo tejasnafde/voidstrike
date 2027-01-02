@@ -214,7 +214,7 @@ html { font-size: max(6px, min(calc(100vh / 72), calc(100vw / 128))); }
   .lobby .rows { top: 16.4rem; }
   .lobby .rule { height: 1px; margin: .9rem 0; background: var(--line); }
   .lobby .foot { position: absolute; left: 0; right: 0; bottom: 6.4rem; }
-  .note { padding: 0 0 .8rem 4.8rem; line-height: 2.4rem; color: var(--late); }
+  .note { width: 33rem; padding: 0 0 .8rem 4.8rem; line-height: 2.4rem; color: var(--late); }
   .note:empty { display: none; }
 
   /* ---- end, link, lost: one word over the sunrise, a reason, and what to do */

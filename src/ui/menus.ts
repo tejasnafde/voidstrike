@@ -1,6 +1,6 @@
 // Every menu screen, and the one focus model they share.
 
-import { LOCAL_PILOT_ID } from '../shared/constants';
+import { LAST_LIGHT, LOCAL_PILOT_ID, TEAM_SIZE } from '../shared/constants';
 import { damageTaken } from '../shared/map';
 import { savedMatch } from '../shared/saved-match';
 import { getSettings, saveSettings } from '../shared/settings';
@@ -14,7 +14,7 @@ import { setName } from './fit';
 import { hintKey, keycap, labelFor, padCap } from './labels';
 import { createLoadingView } from './loading';
 import { MOVE_MS, SLANT } from './style';
-import { LENGTHS, LIMITS, loadSetup, matchSeconds, MODES, saveSetup, type Setup, SHIPS, SIDES, SKILLS } from './setup';
+import { hasMinutes, LENGTHS, LIMITS, loadSetup, matchSeconds, MODES, saveSetup, type Setup, SHIPS, SIDES, SKILLS } from './setup';
 
 export type ScreenId = 'title' | 'solo' | 'link' | 'join' | 'lobby' | 'settings' | 'name' | 'pad' | 'loading' | 'pause' | 'end' | 'lost';
 
@@ -361,7 +361,7 @@ export class Menus {
     const bots = choice('Bots', SKILLS, () => s.botSkill, (botSkill) => this.set({ botSkill }));
     const minutes = choice('Minutes', LENGTHS, () => s.minutes, (minutes) => this.set({ minutes }));
     const limit = choice('Kill limit', LIMITS, () => s.killLimit, (killLimit) => this.set({ killLimit }));
-    minutes.off = () => s.mode === 'lastwing';
+    minutes.off = () => !hasMinutes(s.mode);
     limit.off = () => s.mode !== 'dogfight';
     const stats = shipStats(() => s.cls);
     const go = action('Launch', () => this.launch());
@@ -580,8 +580,15 @@ export class Menus {
     const minutes = turnChoice('Minutes', LENGTHS, () => s.minutes, (minutes) => this.set({ minutes }));
     const limit = turnChoice('Kill limit', LIMITS, () => s.killLimit, (killLimit) => this.set({ killLimit }));
     mode.off = bots.off = guest;
-    minutes.off = () => guest() || s.mode === 'lastwing';
+    minutes.off = () => guest() || !hasMinutes(s.mode);
     limit.off = () => guest() || s.mode !== 'dogfight';
+    // Last Light: one side for all, the host's.
+    const coop = (): boolean => (guest() ? this.lobby?.options?.mode : s.mode) === 'lastlight';
+    side.off = () => guest() && coop();
+    const crowd = (): string => {
+      const n = this.lobby?.players.length ?? 0;
+      return coop() && n > TEAM_SIZE ? `Last Light takes ${TEAM_SIZE} pilots. There are ${n} here.` : '';
+    };
     const { row: remove, picked } = this.kickRow();
     const start = action('Launch', () => {
       this.shareRules();
@@ -612,7 +619,7 @@ export class Menus {
       const late = l.players.filter((p) => !p.isHost && !p.ready).length;
       setText(note, l.waitingFor ? `Waiting for ${l.waitingFor}`
         : this.screens.lobby.items[this.at] === remove && picked() ? `${labelFor(this.deps.input, 'menuAccept')} removes this player`
-          : guest() ? (this.me()?.ready ? 'Waiting for the host' : '')
+          : crowd() ? crowd() : guest() ? (this.me()?.ready ? 'Waiting for the host' : '')
             : this.everyoneReady() ? '' : `${late || 'Some'} pilot${late === 1 ? '' : 's'} not ready`);
     };
     return this.screen(46, el, [side, ship, ...own, copy, start, ready], {
@@ -635,7 +642,7 @@ export class Menus {
         const told = [
           MODES.find((m) => m.value === o?.mode)?.label,
           bot,
-          o && o.mode !== 'lastwing' ? String(Math.round(o.durationSec / 60)) : '',
+          o && hasMinutes(o.mode) ? String(Math.round(o.durationSec / 60)) : '',
           o?.mode === 'dogfight' ? String(o.killLimit ?? 30) : '',
         ];
         facts.forEach((f, i) => {
@@ -961,10 +968,13 @@ export class Menus {
     const hurt = state.capitals.map(damageTaken);
     const byDamage = !!state.momentum && winner !== null && hurt[1 - winner]! > hurt[winner]!;
     const names = ['Helios', 'Umbra'] as const;
+    const { wave } = state;
     this.result = {
       won: winner === team,
       word: winner === null ? 'Draw' : winner === team ? 'Victory' : 'Defeat',
-      why: sunk
+      why: wave
+        ? winner === wave.side ? `Held all ${LAST_LIGHT.waves} waves.` : `Held to wave ${wave.n}. ${sunk ? 'The flagship is destroyed.' : 'No pilots left.'}`
+        : sunk
         ? `The ${names[sunk.team]} flagship is destroyed.`
         : state.round
           ? winner === null ? 'Neither side won more rounds.' : `${names[winner]} won ${state.score[winner]} rounds to ${state.score[winner ? 0 : 1]}.`

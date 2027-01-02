@@ -34,14 +34,21 @@ export function saveSetup(s: Setup): void {
   }
 }
 
-/** How long the match may take, in seconds. Last Wing has its own clock: every round it can have, with the pauses. */
+/** Modes that end when their minutes run out. */
+export const hasMinutes = (mode: GameMode): boolean => mode === 'fleet' || mode === 'dogfight';
+
+/**
+ * How long the match may take, in seconds. Last Wing has its own clock: every round it can have, with the pauses.
+ * Nothing ends a Last Light by time, so this only says how long a seat in it is kept: half an hour is twice a long one.
+ */
 export const matchSeconds = (s: Setup): number =>
-  s.mode === 'lastwing' ? LAST_WING.maxRounds * (LAST_WING.roundSec + LAST_WING.pauseSec + LAST_WING.relaunchSec) : s.minutes * 60;
+  hasMinutes(s.mode) ? s.minutes * 60 : s.mode === 'lastlight' ? 1800 : LAST_WING.maxRounds * (LAST_WING.roundSec + LAST_WING.pauseSec + LAST_WING.relaunchSec);
 
 export const MODES: readonly (Option<GameMode> & { fact: (killLimit: number) => string })[] = [
   { value: 'fleet', label: 'Fleet Assault', fact: () => 'Destroy the flagship' },
   { value: 'dogfight', label: 'Dogfight', fact: (killLimit) => `First to ${killLimit} kills` },
   { value: 'lastwing', label: 'Last Wing', fact: () => 'No respawns, best of five' },
+  { value: 'lastlight', label: 'Last Light', fact: () => 'Co-op, defend the flagship' },
 ];
 export const SIDES: readonly Option<Team>[] = [
   { value: 0, label: 'Helios Vanguard' },

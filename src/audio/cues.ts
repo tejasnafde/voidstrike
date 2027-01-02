@@ -2,6 +2,7 @@
 // show up as a change of state (shield gone, guns hot, a missile closing in).
 // No WebAudio here, so all of it is testable.
 
+import { isBossWave } from '../shared/constants';
 import type { FrameResult, ProjectileState, ShipState, SimEvent, Vec3 } from '../shared/types';
 import type { SfxId } from './sfx';
 
@@ -140,6 +141,12 @@ export class CueTracker {
           if (e.attacker === me.team) mine('lockOn', 0.8, 9, 0.75, 0.3);
           else mine('shieldDown', 0.8, 9, 0.9, 0.3);
         } else if (e.attacker === null) mine('gunsReady', 0.6, 7);
+        break;
+      case 'wave':
+        // A boss announces itself lower than the rest.
+        if (e.cleared) mine('gunsReady', 0.8, 9);
+        else if (isBossWave(e.n)) mine('shieldDown', 0.9, 9, 0.65, 0.4);
+        else mine('lockOn', 0.8, 9, 0.75, 0.3);
         break;
       case 'phase':
         break; // The score answers phase changes.

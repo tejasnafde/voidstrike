@@ -52,18 +52,46 @@ const onTeam = (players: readonly LobbyPlayer[], team: Team): number => players.
 /** The players of a room under its rules. Only the host's copy decides. */
 export class Roster {
   players: LobbyPlayer[] = [];
+  /** Last Light: everybody flies for the host's side. What they flew for before, by pilot, while that is on. */
+  private before: Map<string, Team> | null = null;
+
+  /** Back to other modes, everybody gets the old side again. */
+  setCoop(on: boolean): void {
+    if (on === (this.before !== null)) return;
+    const was = this.before;
+    this.before = on ? new Map(this.players.map((p) => [p.pilotId, p.team])) : null;
+    if (was) this.players = this.players.map((p) => ({ ...p, team: was.get(p.pilotId) ?? p.team }));
+    this.gather();
+  }
+
+  /** More pilots than one side has seats: nobody is moved, and the match cannot start. */
+  get crowded(): boolean {
+    return this.before !== null && this.players.length > TEAM_SIZE;
+  }
+
+  private gather(): void {
+    const host = this.players.find((p) => p.isHost);
+    if (this.before && host && !this.crowded) this.players = this.players.map((p) => (p.team === host.team ? p : { ...p, team: host.team }));
+  }
+
+  /** No seat for one more. */
+  get full(): boolean {
+    return this.players.length >= (this.before ? TEAM_SIZE : MAX_PLAYERS);
+  }
 
   /** Joins the smaller team. False when the room is full. */
   add(pilotId: string, name: unknown, isHost: boolean): boolean {
-    if (this.players.length >= MAX_PLAYERS || this.players.some((p) => p.pilotId === pilotId)) return false;
+    if (this.full || this.players.some((p) => p.pilotId === pilotId)) return false;
     const team: Team = onTeam(this.players, 1) < onTeam(this.players, 0) ? 1 : 0;
     this.players = [...this.players, { pilotId, name: cleanName(name), team, cls: 'fighter', isHost, ready: false }];
+    this.gather();
     return true;
   }
 
   remove(pilotId: string): boolean {
     const before = this.players.length;
     this.players = this.players.filter((p) => p.pilotId !== pilotId);
+    this.gather();
     return this.players.length < before;
   }
 
@@ -75,8 +103,10 @@ export class Roster {
     if (patch.name !== undefined) next.name = cleanName(patch.name);
     if (patch.cls !== undefined && CLASSES.includes(patch.cls)) next.cls = patch.cls;
     if (typeof patch.ready === 'boolean') next.ready = patch.ready;
-    if ((patch.team === 0 || patch.team === 1) && patch.team !== old.team && onTeam(this.players, patch.team) < TEAM_SIZE) next.team = patch.team;
+    const sideOpen = this.before ? old.isHost && !this.crowded : onTeam(this.players, patch.team as Team) < TEAM_SIZE;
+    if ((patch.team === 0 || patch.team === 1) && patch.team !== old.team && sideOpen) next.team = patch.team;
     this.players = this.players.map((p) => (p === old ? next : p));
+    this.gather();
     return true;
   }
 
@@ -157,6 +187,7 @@ class NetLobby implements Lobby {
       && this.picked.botSkill === opts.botSkill && this.picked.killLimit === opts.killLimit;
     if (same) return;
     this.picked = { ...opts };
+    this.roster.setCoop(opts.mode === 'lastlight');
     this.changed(true, true);
   }
 
@@ -203,6 +234,8 @@ class NetLobby implements Lobby {
 
   start(opts: StartOptions): void {
     if (!this.isHost || this.done) return;
+    this.roster.setCoop(opts.mode === 'lastlight');
+    if (this.roster.crowded) return;
     // A player still waiting for its first lobby must get that before the start.
     if (this.shareDue) this.share();
     for (const id of this.removed) this.transport.disconnect(id);
@@ -377,7 +410,7 @@ class NetLobby implements Lobby {
       else this.deps.log?.(`build mismatch: player ${from} has ${theirs}, this game is ${ours}`, true);
       this.changed(true);
     } else {
-      this.transport.send(from, control({ t: 'reject', reason: 'That room is full.' }), true);
+      this.transport.send(from, control({ t: 'reject', reason: this.picked?.mode === 'lastlight' ? `That room plays Last Light and has its ${TEAM_SIZE} pilots.` : 'That room is full.' }), true);
     }
   }
 }

@@ -50,6 +50,8 @@ function fakeLobby(name: string, isHost: boolean): Lobby {
     guest('p3', 'Ines', 1, 'interceptor', true),
     guest('p4', 'Okonkwo', 1, 'fighter', false),
   ];
+  // ?full: more players than Last Light has seats for.
+  if (new URLSearchParams(location.search).has('full')) players.push(guest('p5', 'Juno', 1, 'bomber', true), guest('p6', 'Abbas', 0, 'fighter', true), guest('p7', 'Wren', 1, 'interceptor', true));
   let changed = (): void => {};
   let started = (_: GameSession): void => {};
   let options = { mode: 'fleet' as GameMode, durationSec: 600, botSkill: 0.4, killLimit: 30 };
@@ -69,6 +71,7 @@ function fakeLobby(name: string, isHost: boolean): Lobby {
     },
     setOptions(o) {
       options = { killLimit: 30, ...o };
+      if (o.mode === 'lastlight') players = players.map((p) => ({ ...p, team: players[0]!.team }));
       changed();
     },
     onChange: (cb) => void (changed = cb),

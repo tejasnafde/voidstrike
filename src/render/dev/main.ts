@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { DEFAULT_SETTINGS, saveSettings, type Settings } from '../../shared/settings';
 import type { ShipClassId, Team } from '../../shared/types';
 import { createRenderer } from '..';
-import { buildCapitalModel, buildShipModel } from '../ships';
+import { buildCapitalModel, buildShipModel, preloadShipModels } from '../ships';
 import { FakeBattle, moonPoint } from './battle';
 import { placeholderModels } from './placeholders';
 import { SimMatch } from './simMatch';
@@ -73,6 +73,8 @@ const renderer = createRenderer(canvas, {
 /** What a menu would cover, for the hangar: ?covered=left,right,top, each 0 to 1. */
 const [clearLeft = 0, clearRight = 0, clearTop = 0] = (params.get('covered') ?? '').split(',').map(Number);
 const covered = { clearLeft, clearRight, clearTop };
+// ?real: the model files of the game, which take the place of the code-built ships once loaded.
+if (params.has('real')) void preloadShipModels(renderer.gl);
 let battle = new FakeBattle();
 /** A real bots-only match, when it is the one on screen. The effect keys only drive the scripted battle. */
 let match: SimMatch | null = params.has('sim') ? new SimMatch() : null;
@@ -91,6 +93,7 @@ const KEYS: [key: string, label: string, run: () => void][] = [
   ['7', 'Destroy the flagship', () => battle.capital(nearCapital())],
   ['8', 'Flagship shield hit', () => battle.capitalHit(nearCapital())],
   ['T', 'Open the reactor', () => battle.openReactor(nearCapital())],
+  ['B', 'Target is a boss, other side', () => battle.boss()],
   ['9', 'Shot hits rock', () => battle.impact()],
   ['0', 'You die', () => battle.dieNow()],
   ['Q', 'Evade left', () => battle.evade(-1)],

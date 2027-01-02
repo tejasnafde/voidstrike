@@ -179,7 +179,9 @@ export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Col
     uEngineTint: { value: tint },
     uEngines: { value: list },
   };
-  const extra = { uGrain: { value: grainTexture() }, uDetail: { value: detail }, uHits: { value: hits }, uScale: { value: 1 }, uLivery: { value: livery } };
+  const extra = { uGrain: { value: grainTexture() }, uDetail: { value: detail }, uHits: { value: hits }, uScale: { value: 1 }, uLivery: { value: livery }, uShade: { value: 1 } };
+  // A boss darkens its hull here: the colour of the material lies under the paint.
+  material.userData.shade = extra.uShade;
   material.envMapIntensity = 1;
   material.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, extra);
@@ -191,7 +193,7 @@ export function hullMaterial(source: THREE.MeshStandardMaterial, tint: THREE.Col
         '#include <common>',
         `#include <common>
 varying vec3 vHull;
-uniform float uTime, uDamage, uPower, uDetail;
+uniform float uTime, uDamage, uPower, uDetail, uShade;
 uniform vec3 uEngineTint;
 uniform vec4 uEngines[4];
 uniform sampler2D uGrain;
@@ -212,6 +214,7 @@ ${SHIP_LIVERY}`,
         '#include <metalnessmap_fragment>',
         `${METAL_READ}
 livery(diffuseColor.rgb, roughnessFactor, metalnessFactor);
+diffuseColor.rgb *= uShade;
 diffuseColor.rgb = battleDamage(diffuseColor.rgb);
 roughnessFactor = clamp(roughnessFactor + gGrain.z * 0.22 + gScorch * 0.35 - gRim * 0.4, 0.05, 1.0);
 metalnessFactor = mix(metalnessFactor * (1.0 - gScorch * 0.8), 0.9, gRim * 0.7);`,

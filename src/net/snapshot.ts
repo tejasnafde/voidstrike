@@ -1,5 +1,5 @@
-import { TICK_DT } from '../shared/constants';
-import type { CapitalState, MomentumState, Phase, ProjectileKind, ProjectileState, RoundState, ShipState, Team, Vec3, WorldState } from '../shared/types';
+import { LAST_LIGHT, TICK_DT } from '../shared/constants';
+import type { CapitalState, MomentumState, Phase, ProjectileKind, ProjectileState, RoundState, ShipState, Team, Vec3, WaveState, WorldState } from '../shared/types';
 import { along, lerp3 } from './math';
 import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader, SECONDS, SHIP_POINTS, SHOT_VEL, SPIN, UNIT, UNIT8, VEL, Writer, ufixed } from './wire';
 
@@ -24,6 +24,16 @@ interface Extra<T> {
 const num = (codec: Codec<number>, rest?: number): Extra<number> => ({ codec, atRest: (v) => v === rest });
 const FLAG: Extra<boolean> = { codec: { write() {}, read: () => true }, atRest: (v) => !v };
 
+/** In tenths. Anything else would draw and hit a ship of another size than the host's. */
+const SCALE: Codec<number> = {
+  write: (o, v) => o.u8(Math.round(v * 10)),
+  read: (i) => {
+    const v = i.u8() / 10;
+    if (!(v >= 1 && v <= 5)) throw new RangeError('bad scale');
+    return v;
+  },
+};
+
 /**
  * Optional ship fields, in wire order. A new optional field on ShipState is one
  * new line here (the compiler asks for it); at rest it costs nothing.
@@ -47,6 +57,7 @@ const SHIP_EXTRA: { [K in OptionalKey<ShipState>]-?: Extra<NonNullable<ShipState
   nextCls: { codec: CLASS, atRest: () => false },
   lastHitBy: num(ID, -1),
   lastHitAge: num(SECONDS),
+  scale: { codec: SCALE, atRest: () => false },
 };
 
 const EXTRA = Object.entries(SHIP_EXTRA) as [keyof ShipState, Extra<unknown>][];
@@ -265,7 +276,7 @@ function readCapital(i: Reader, base: CapitalState): CapitalState {
 // -------------------------------------------------------------- mode state
 
 /** Bits of the byte after the capital ships: which mode's blocks follow, in this order. */
-const MODE_BLOCK = { momentum: 1, round: 2 } as const;
+const MODE_BLOCK = { momentum: 1, round: 2, wave: 4 } as const;
 
 function writeMomentum(o: Writer, m: MomentumState): void {
   o.u8((m.attacker === null ? 0 : m.attacker + 1) | (m.finale ? 4 : 0));
@@ -292,6 +303,25 @@ function readRound(i: Reader): RoundState {
   const winner = i.u8();
   if (n < 1 || winner > 2) throw new RangeError('bad round');
   return { n, winner: winner === 0 ? null : ((winner - 1) as Team) };
+}
+
+function writeWave(o: Writer, w: WaveState): void {
+  o.u8(w.n);
+  o.u8(w.side);
+  o.u8(w.left);
+  o.u8(w.lives);
+  o.f32(w.pause);
+}
+
+function readWave(i: Reader): WaveState {
+  const n = i.u8();
+  const side = i.u8();
+  const left = i.u8();
+  const lives = i.u8();
+  const pause = i.f32();
+  // Written so that NaN fails too.
+  if (n < 1 || n > LAST_LIGHT.waves || side > 1 || !(pause >= 0 && pause <= LAST_LIGHT.pauseSec)) throw new RangeError('bad wave');
+  return { n, side: side as Team, left, lives, pause };
 }
 
 // ------------------------------------------------------------------- shots
@@ -411,9 +441,10 @@ export class SnapshotEncoder {
     for (let n = 0; n < state.capitals.length; n++) {
       writeCapital(o, state.capitals[n]!, this.template.capitals[n]!);
     }
-    o.u8((state.momentum ? MODE_BLOCK.momentum : 0) | (state.round ? MODE_BLOCK.round : 0));
+    o.u8((state.momentum ? MODE_BLOCK.momentum : 0) | (state.round ? MODE_BLOCK.round : 0) | (state.wave ? MODE_BLOCK.wave : 0));
     if (state.momentum) writeMomentum(o, state.momentum);
     if (state.round) writeRound(o, state.round);
+    if (state.wave) writeWave(o, state.wave);
 
     let freshCount = 0;
     for (const r of this.shots.values()) if (r.sent < SHOT_REPEATS) freshCount++;
@@ -514,6 +545,7 @@ export class SnapshotDecoder {
     const blocks = i.u8();
     const momentum = blocks & MODE_BLOCK.momentum ? readMomentum(i) : undefined;
     const round = blocks & MODE_BLOCK.round ? readRound(i) : undefined;
+    const wave = blocks & MODE_BLOCK.wave ? readWave(i) : undefined;
     const seenCount = i.varint();
     if (seenCount > MAX_SHOTS) throw new RangeError('too many shots');
     // Grown as they are read: a short packet must not reserve room for what it only claims.
@@ -547,6 +579,7 @@ export class SnapshotDecoder {
       rng,
       nextProjectileId,
       ...(round && { round }),
+      ...(wave && { wave }),
     };
   }
 

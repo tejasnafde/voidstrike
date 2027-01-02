@@ -1,7 +1,7 @@
 // Stats of the three fighter classes. Metres, seconds, radians. The sim flies by
 // these numbers; UI may read them for the ship picker and the lead marker.
 
-import type { ShipClassId } from './types';
+import type { ShipClassId, ShipState } from './types';
 
 export interface ShipStats {
   label: string;
@@ -194,3 +194,6 @@ export const MISSILE = {
 
 /** Barrel roll: one full turn in `time` seconds with a sideways dash. */
 export const EVADE = { time: 0.6, dash: 190 } as const;
+
+/** Collider of this very ship: a boss is larger than its class. */
+export const shipRadius = (s: Pick<ShipState, 'cls' | 'scale'>): number => SHIP_STATS[s.cls].radius * (s.scale ?? 1);
