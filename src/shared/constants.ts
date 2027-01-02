@@ -16,8 +16,8 @@ export const LAST_LIGHT = {
   /** Every fifth wave brings a boss. */
   bossEvery: 5,
   /** Enemies in wave 1, how many more each wave has, and the share more for each pilot after the first. */
-  first: 5,
-  perWave: 0.9,
+  first: 6,
+  perWave: 1.5,
   perPilot: 0.1,
   /** A boss wave has this share of the usual enemies, and the boss. */
   escorts: 0.7,
@@ -32,12 +32,15 @@ export const LAST_LIGHT = {
   repairHull: 0.1,
   /** Skill of the bots that fly with the players, at every setting. */
   wingSkill: 0.65,
-  /** Added to the skill picked in the menu: in wave 1, and in the last one. */
-  skillFrom: -0.15,
+  /** The enemy's skill: this share of the one picked in the menu, and this much more in wave 1 and in the last one. */
+  skillShare: 0.75,
+  skillFrom: -0.05,
   skillTo: 0.2,
   /** armour: share of each hit that counts. guns: damage of its own shots, times this. Hull and shield above 655 do not fit a snapshot. */
   boss: { scale: 2.5, hull: 600, shield: 300, armour: 0.4, guns: 1.6 },
 } as const;
+
+export const isBossWave = (n: number): boolean => n % LAST_LIGHT.bossEvery === 0;
 
 export const LOCAL_PILOT_ID = 'local';
 

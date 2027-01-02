@@ -1,8 +1,7 @@
 import { test } from 'vitest';
-import { LAST_LIGHT } from '../../src/shared/constants';
+import { LAST_LIGHT, isBossWave } from '../../src/shared/constants';
 import type { InputCmd } from '../../src/shared/types';
 import { createSim } from '../../src/sim';
-import { isBossWave } from '../../src/sim/lastlight';
 
 // Not a test: plays Last Light with bots in all five defender seats and prints how far they get.
 //   BALANCE=1 npx vitest run tests/sim/lastlight.balance.test.ts

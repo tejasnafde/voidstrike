@@ -3,10 +3,10 @@
 // with your ship on the left, its speed on the right, missiles below and warnings
 // above. Only the match itself (score, flagships, kills) sits at the screen edge.
 
-import { ARENA_RADIUS, LAST_WING, TEAM_NAMES, TEAM_SIZE } from '../../shared/constants';
+import { ARENA_RADIUS, isBossWave, LAST_LIGHT, LAST_WING, TEAM_NAMES, TEAM_SIZE } from '../../shared/constants';
 import { REACTOR } from '../../shared/map';
-import { LASER, SHIP_STATS } from '../../shared/ships';
-import type { BindingAction, CapitalState, FrameResult, GameMode, GameSession, HardpointKind, HardpointState, InputSource, MomentumState, ShipState, SimEvent, Team, UIDeps, Vec3, WorldState } from '../../shared/types';
+import { LASER, SHIP_STATS, shipRadius } from '../../shared/ships';
+import type { BindingAction, CapitalState, FrameResult, GameMode, GameSession, HardpointKind, HardpointState, InputSource, MomentumState, ShipState, SimEvent, Team, UIDeps, Vec3, WaveState, WorldState } from '../../shared/types';
 import { CLASS_NAMES } from '../board';
 import { h } from '../dom';
 import { labelFor } from '../labels';
@@ -20,6 +20,7 @@ const FEED_LIFE = 7;
 const FEED_MAX = 5;
 const HIT_LIFE = 0.9;
 const REFUSED_LIFE = 1;
+const BANNER_SEC = 2.4;
 const RADAR_RANGE = 3200;
 /** Full deflection of the mouse's virtual stick, in design pixels from the sight. */
 const STICK_RING = 84;
@@ -125,6 +126,8 @@ export class Hud {
   private hitMark = 9;
   private killMark = 9;
   private say: { text: string; color: string; age: number } | null = null;
+  /** A moment of Last Light in large letters: a wave begins or is cleared. */
+  private banner: { text: string; color: string; age: number } | null = null;
   private downBy = '';
   /** Why the last missile press did nothing, shown under the sight for a moment. */
   private refused: MissileRefusal | null = null;
@@ -302,7 +305,7 @@ export class Hud {
   reset(): void {
     this.feed.length = 0;
     this.hits.length = 0;
-    this.say = null;
+    this.say = this.banner = null;
     this.downBy = '';
     this.refused = null;
     this.missileHeld = false;
@@ -380,8 +383,9 @@ export class Hud {
         // Wasted shots: say why, without talking over anything else.
         if (e.byId === me.id && e.targetId >= 100 && e.onShield && !this.say) {
           const m = state.momentum;
-          if (m?.attacker !== me.team) this.announce('Flagship sealed until we attack');
-          else this.announce(m.finale ? 'Reactor: shoot from inside the hangar' : 'Hull sealed: destroy the generators');
+          if (state.wave) this.announce('Their flagship cannot be hurt');
+          else if (m?.attacker !== me.team) this.announce('Flagship sealed until we attack');
+          else this.announce(m!.finale ? 'Reactor: shoot from inside the hangar' : 'Hull sealed: destroy the generators');
         }
         if (e.targetId === me.id && e.byId !== me.id) {
           const from = this.posOf(state, e.byId) ?? e.pos;
@@ -416,6 +420,10 @@ export class Hud {
         // What happened; the order under the bar says what to do.
         if (e.attacker === null) this.announce('Attack over');
         else this.announce(e.finale ? 'Reactor open' : 'Attack begins', sideOf(e.attacker));
+      } else if (e.type === 'wave') {
+        const foe = state.wave?.side === 0 ? 1 : 0;
+        if (e.cleared) this.banner = { text: 'WAVE CLEARED', color: INK, age: 0 };
+        else this.banner = { text: `WAVE ${e.n}${isBossWave(e.n) ? ': BOSS' : ''}`, color: sideOf(foe), age: 0 };
       } else if (e.type === 'phase' && e.phase === 'battle') {
         this.feed.length = 0;
       } else if (e.type === 'spawn' && e.shipId === me?.id) {
@@ -462,6 +470,7 @@ export class Hud {
     this.hits.length = keepHits;
 
     if (this.say && (this.say.age += dt) > 2.6) this.say = null;
+    if (this.banner && (this.banner.age += dt) > BANNER_SEC) this.banner = null;
 
     this.noteMissilePress(state, me, dt);
 
@@ -513,7 +522,7 @@ export class Hud {
     } else if (me && !me.alive && state.phase === 'battle') {
       const watched = shipById(state, watchId);
       if (watched) this.drawShips(state, watched, null);
-      if (state.round) this.drawOut(watched, cx);
+      if (state.round || state.wave?.lives === 0) this.drawOut(state, watched, cx);
       else this.drawDown(me, cx);
     } else if (!me) {
       this.drawShips(state, null, null);
@@ -525,6 +534,11 @@ export class Hud {
     else if (this.say && me?.alive) {
       const { text, color, age } = this.say;
       pen.text(text, cx, this.sightY - (RING + 34) * u, 19, color, 'center', 'strong', clamp((2.6 - age) * 3, 0, 1));
+    }
+    if (this.banner && state.phase === 'battle') {
+      const { text, color, age } = this.banner;
+      // Above the ring, whose numbers still show.
+      pen.text(text, cx, this.hgt * 0.27, 72, color, 'center', 'hull', clamp((BANNER_SEC - age) * 3, 0, 1));
     }
     if (session.notice) this.drawNotice(session.notice.text, cx);
   }
@@ -550,10 +564,12 @@ export class Hud {
   // -------------------------------------------------------- score, flagships
 
   private drawMatch(state: WorldState, rules: MatchRules, me: ShipState | undefined): void {
-    const clockSec = state.phase === 'battle' ? Math.max(0, Math.ceil(state.timeLeft)) : 0;
+    const { wave } = state;
+    const boss = wave && state.ships.find((s) => s.scale && s.alive);
+    const clockSec = state.phase === 'battle' && !wave ? Math.max(0, Math.ceil(state.timeLeft)) : 0;
     const meTeam = me ? me.team : -1;
     let capSig = 0;
-    if (rules.mode === 'fleet') {
+    if (rules.mode === 'fleet' || wave) {
       for (let i = 0; i < state.capitals.length; i++) {
         const c = state.capitals[i]!;
         // Quantize to displayed precision: hull percentage (ceil(frac * 100)), alive, shielded, and shieldgen hp/alive.
@@ -567,6 +583,8 @@ export class Hud {
     } else if (state.round) {
       capSig = state.round.n * 256 + aliveOn(state, 0) * 16 + aliveOn(state, 1);
     }
+    // All that the top of Last Light shows besides the flagship.
+    if (wave) for (const v of [wave.n, wave.left, wave.lives, Math.ceil(wave.pause), boss ? 1 + Math.ceil((boss.hull / boss.hullMax) * 120) : 0, boss ? Math.ceil((boss.shield / boss.shieldMax) * 120) : 0]) capSig = (Math.imul(capSig, 131) + v) | 0;
     const m = rules.mode === 'fleet' ? state.momentum : undefined;
     // To the pixel the bar is drawn with, so it does not redraw the picture every tick.
     const bar = m ? Math.round((m.attacker === null ? m.bar : m.strength) * 120) : 0;
@@ -600,9 +618,11 @@ export class Hud {
       pen.c.clearRect(0, 0, this.topW + 1, this.topH + 1);
       const cx = this.topW / 2;
       const y = 52 * u;
-      const last = state.phase === 'battle' && state.timeLeft <= 30;
+      const last = state.phase === 'battle' && !wave && state.timeLeft <= 30;
       let label: string;
-      if (state.phase === 'warmup') {
+      if (wave && state.phase !== 'warmup') {
+        label = `WAVE ${wave.n}`;
+      } else if (state.phase === 'warmup') {
         label = 'LAUNCH';
       } else if (state.phase === 'roundover') {
         label = `ROUND ${state.round?.n ?? ''}`;
@@ -613,7 +633,7 @@ export class Hud {
         }
         label = this.lastClockStr;
       }
-      pen.text(label, cx, y, state.phase === 'warmup' || state.phase === 'roundover' ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
+      pen.text(label, cx, y, state.phase === 'warmup' || state.phase === 'roundover' || wave ? 22 : 30, last ? DANGER : INK, 'center', 'hull');
 
       if (state.score[0] !== this.lastScore0) {
         this.lastScore0 = state.score[0];
@@ -624,7 +644,8 @@ export class Hud {
         this.lastScore1Str = String(state.score[1]);
       }
 
-      for (let team = 0 as Team; team < 2; team = (team + 1) as Team) {
+      if (wave) this.drawWave(pen, state, wave, boss, me, cx, y);
+      else for (let team = 0 as Team; team < 2; team = (team + 1) as Team) {
         const side = team ? 1 : -1;
         const scoreStr = team ? this.lastScore1Str : this.lastScore0Str;
         const x = cx + side * 74 * u;
@@ -636,7 +657,9 @@ export class Hud {
           pen.line(sideOf(team), 3);
         }
       }
-      if (rules.mode === 'dogfight') {
+      if (wave) {
+        // Drawn above.
+      } else if (rules.mode === 'dogfight') {
         pen.text(`First to ${rules.killLimit}`, cx, y + 24 * u, 14, INK, 'center', 'text', 0.85);
       } else if (state.round) {
         pen.text(state.phase === 'roundover' ? `First to ${LAST_WING.wins}` : `Round ${state.round.n}, first to ${LAST_WING.wins}`, cx, y + 26 * u, 14, INK, 'center', 'text', 0.85);
@@ -663,6 +686,35 @@ export class Hud {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.topCanvas, dx, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+
+  /** Last Light: our flagship and lives on our side, the enemies left on the other, and the boss in the middle. */
+  private drawWave(pen: Pen, state: WorldState, wave: WaveState, boss: ShipState | undefined, me: ShipState | undefined, cx: number, y: number): void {
+    const { u } = pen;
+    const us = wave.side;
+    const foe: Team = us === 0 ? 1 : 0;
+    const count = (team: Team, n: number, label: string): void => {
+      const x = cx + (team ? 1 : -1) * 92 * u;
+      pen.text(String(n), x, y, 30, sideOf(team), team ? 'left' : 'right', 'hull');
+      pen.text(label, x, y + 20 * u, 14, INK, team ? 'left' : 'right', 'text', 0.9);
+    };
+    count(us, wave.lives, wave.lives === 1 ? 'life left' : 'lives left');
+    count(foe, wave.left, wave.left === 1 ? 'enemy left' : 'enemies left');
+    this.drawFlagship(pen, state.capitals[us]!, cx + (us ? 1 : -1) * 270 * u, 44 * u, state.phase === 'battle');
+    pen.text(wave.pause > 0 ? `Next in ${Math.ceil(wave.pause)}` : `of ${LAST_LIGHT.waves}`, cx, y + 20 * u, 14, INK, 'center', 'text', 0.9);
+    if (!boss) return;
+    const half = 120 * u;
+    const by = y + 36 * u;
+    const bar = (at: number, frac: number, color: string, wide: number): void => {
+      pen.seg(cx - half, at, cx + half, at);
+      pen.line(INK, wide, 0.28);
+      if (frac <= 0) return;
+      pen.seg(cx - half, at, cx - half + half * 2 * frac, at);
+      pen.line(color, wide);
+    };
+    bar(by, boss.shield / boss.shieldMax, INK, 3);
+    bar(by + 6 * u, boss.hull / boss.hullMax, sideOf(foe), 6);
+    pen.text(`Boss ${boss.name}`, cx, by + 26 * u, 17, me?.team === foe ? INK : sideOf(foe), 'center', 'strong');
   }
 
   /** Contest: the lead runs from the middle to one end. Attack: a full bar in the attacker's colour that runs out. */
@@ -1113,7 +1165,7 @@ export class Hud {
       const d = me ? dist(s.pos, me.pos) : 1500;
       const blocked = me !== null && this.occluded(s.id, me.pos, s.pos);
       const a = clamp(1.15 - d / 5000, 0.4, 1) * (blocked ? 0.28 : 1);
-      const top = p.y - Math.min(60 * u, this.spread(s.pos, SHIP_STATS[s.cls].radius, me, p.x, p.y)) - 9 * u;
+      const top = p.y - Math.min(60 * u, this.spread(s.pos, shipRadius(s), me, p.x, p.y)) - 9 * u;
       if (me && s.team === me.team) {
         // Friends: a flat dash, and a name only when they are close and in view.
         pen.seg(p.x - 6 * u, top, p.x + 6 * u, top);
@@ -1128,23 +1180,25 @@ export class Hud {
   }
 
   private drawObjectives(state: WorldState, me: ShipState, rules: MatchRules, target: Target | null): void {
-    if (rules.mode !== 'fleet') return;
+    const { wave } = state;
+    if (rules.mode !== 'fleet' && !wave) return;
     const { pen } = this;
     const { u } = pen;
     const m = state.momentum;
+    const attacker = wave ? (wave.side === 0 ? 1 : 0) : (m?.attacker ?? null);
     // Nothing on either flagship can be hurt: no marks.
-    if (!m || m.attacker === null) return;
-    const attacking = m.attacker === me.team;
+    if (attacker === null) return;
+    const attacking = attacker === me.team;
     let foe: CapitalState | undefined;
     for (let i = 0; i < state.capitals.length; i++) {
-      if (state.capitals[i]!.team !== m.attacker) {
+      if (state.capitals[i]!.team !== attacker) {
         foe = state.capitals[i];
         break;
       }
     }
     if (!foe?.alive) return;
     const away = dist(foe.pos, me.pos);
-    if (m.finale) {
+    if (m?.finale) {
       rotateInto(foe.rot, REACTOR.localPos[0], REACTOR.localPos[1], REACTOR.localPos[2], this.vPt);
       for (let i = 0; i < 3; i++) this.vPt[i]! += foe.pos[i]!;
       const p = this.project(this.vPt);
@@ -1198,11 +1252,11 @@ export class Hud {
       const t = this.targetBuf;
       t.id = id;
       t.name = s.name;
-      t.sub = CLASS_NAMES[s.cls];
+      t.sub = s.scale ? 'Boss' : CLASS_NAMES[s.cls];
       t.team = s.team;
       t.pos = s.pos;
       t.vel = s.vel;
-      t.radius = SHIP_STATS[s.cls].radius;
+      t.radius = shipRadius(s);
       t.hull = s.hull / s.hullMax;
       t.shield = s.shield / s.shieldMax;
       return t;
@@ -1471,18 +1525,20 @@ export class Hud {
     pen.text(`Next ${CLASS_NAMES[me.nextCls ?? me.cls].toLowerCase()} launches from your flagship`, x, y + 142 * u, 17, INK, 'center', 'text', 0.9);
   }
 
-  /** Out until the next round. watched: the teammate on screen. */
-  private drawOut(watched: ShipState | undefined, x: number): void {
+  /** Out until the next round or wave. watched: the teammate on screen. */
+  private drawOut(state: WorldState, watched: ShipState | undefined, x: number): void {
     const { pen } = this;
     const { u } = pen;
+    const { wave } = state;
+    const back = !wave ? 'You fly again next round' : wave.n < LAST_LIGHT.waves ? 'No lives left. You fly again next wave' : 'No lives left';
     const y = this.hgt - 92 * u;
     if (!watched) {
       pen.text(this.downBy || 'Ship lost', x, this.hgt * 0.4, 24, INK, 'center');
-      pen.text('You fly again next round', x, this.hgt * 0.4 + 30 * u, 17, INK, 'center', 'text', 0.9);
+      pen.text(back, x, this.hgt * 0.4 + 30 * u, 17, INK, 'center', 'text', 0.9);
       return;
     }
     pen.text(`Watching ${watched.name}`, x, y, 24, sideOf(watched.team), 'center');
-    pen.text(`${labelFor(this.input, 'cycleTarget')} for the next pilot. You fly again next round.`, x, y + 28 * u, 17, INK, 'center', 'text', 0.9);
+    pen.text(`${labelFor(this.input, 'cycleTarget')} for the next pilot. ${back}.`, x, y + 28 * u, 17, INK, 'center', 'text', 0.9);
   }
 
   private drawRound(state: WorldState, me: ShipState | undefined, x: number): void {

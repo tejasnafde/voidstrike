@@ -1,6 +1,6 @@
 // What the player picked last time: match rules, side and ship.
 
-import { LAST_WING } from '../shared/constants';
+import { LAST_LIGHT, LAST_WING } from '../shared/constants';
 import type { GameMode, ShipClassId, Team } from '../shared/types';
 import type { Option } from './controls';
 
@@ -34,14 +34,21 @@ export function saveSetup(s: Setup): void {
   }
 }
 
-/** How long the match may take, in seconds. Last Wing has its own clock: every round it can have, with the pauses. */
+/** Modes that end when their minutes run out. */
+export const hasMinutes = (mode: GameMode): boolean => mode === 'fleet' || mode === 'dogfight';
+
+/**
+ * How long the match may take, in seconds. Last Wing has its own clock: every round it can have, with the pauses.
+ * Nothing ends a Last Light by time, so this only says how long a seat in it is kept: half an hour is twice a long one.
+ */
 export const matchSeconds = (s: Setup): number =>
-  s.mode === 'lastwing' ? LAST_WING.maxRounds * (LAST_WING.roundSec + LAST_WING.pauseSec + LAST_WING.relaunchSec) : s.minutes * 60;
+  hasMinutes(s.mode) ? s.minutes * 60 : s.mode === 'lastlight' ? 1800 : LAST_WING.maxRounds * (LAST_WING.roundSec + LAST_WING.pauseSec + LAST_WING.relaunchSec);
 
 export const MODES: readonly Option<GameMode>[] = [
   { value: 'fleet', label: 'Fleet Assault', help: 'Win the dogfight to open an attack on the enemy flagship. Break its generators, then its hull or the reactor in its hangar.' },
   { value: 'dogfight', label: 'Dogfight', help: 'Flagships cannot be harmed. First side to the kill limit wins.' },
   { value: 'lastwing', label: 'Last Wing', help: `No respawns in a round. The side with the last ship flying takes it, and ${LAST_WING.wins} rounds win the match.` },
+  { value: 'lastlight', label: 'Last Light', help: `Hold your flagship together against ${LAST_LIGHT.waves} waves of bots. Every fifth wave brings a boss.` },
 ];
 export const SIDES: readonly Option<Team>[] = [
   { value: 0, label: 'Helios Vanguard' },

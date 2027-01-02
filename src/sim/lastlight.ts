@@ -1,4 +1,4 @@
-import { LAST_LIGHT, TEAM_SIZE, TICK_DT } from '../shared/constants';
+import { LAST_LIGHT, TEAM_SIZE, TICK_DT, isBossWave } from '../shared/constants';
 import { CAPITALS, CAPITAL_HARDPOINTS } from '../shared/map';
 import type { ShipClassId, ShipState, Team, WaveState, WorldState } from '../shared/types';
 import { launch } from './combat';
@@ -27,8 +27,6 @@ export const newWave = (side: Team, humans: number): WaveState => ({
   pause: 0,
 });
 
-export const isBossWave = (n: number): boolean => n % LAST_LIGHT.bossEvery === 0;
-
 /** Enemies to destroy in wave n, its boss included. */
 export function waveSize(n: number, humans: number): number {
   const { first, perWave, perPilot, escorts } = LAST_LIGHT;
@@ -38,10 +36,10 @@ export function waveSize(n: number, humans: number): number {
 
 /** How good the bots of this side are now. The wing is the same at every setting; the enemy gets better with each wave. */
 export function waveSkill(wave: WaveState, team: Team, base: number): number {
-  const { wingSkill, skillFrom, skillTo } = LAST_LIGHT;
+  const { wingSkill, skillShare, skillFrom, skillTo } = LAST_LIGHT;
   if (team === wave.side) return wingSkill;
   const t = (wave.n - 1) / (LAST_LIGHT.waves - 1);
-  return Math.max(0, Math.min(1, base + skillFrom + (skillTo - skillFrom) * t));
+  return Math.max(0, Math.min(1, base * skillShare + skillFrom + (skillTo - skillFrom) * t));
 }
 
 const flying = (state: WorldState, team: Team): number => state.ships.filter((s) => s.team === team && s.alive).length;

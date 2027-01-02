@@ -760,6 +760,7 @@ function noticeTarget(ctx: Ctx, ship: ShipState, b: BotBrain, tp: Vec3 | undefin
 
 /** Notice an incoming missile once, and dodge it at a distance that depends on skill. */
 function dodgeMissile(ctx: Ctx, ship: ShipState, b: BotBrain, cmd: InputCmd): void {
+  if (ship.scale) return; // too heavy to roll away
   let near = Infinity;
   let id = -1;
   let from: Vec3 | undefined;

@@ -25,7 +25,8 @@ export interface EffectHooks {
 }
 
 interface Streamer { trail: TrailState; x: number; y: number; z: number; vx: number; vy: number; vz: number; left: number; size: number }
-interface Emitter { view: CapitalView; half: number; local: THREE.Vector3; size: number; next: number; until: number }
+/** point: the hardpoint that left it. It goes out once that is whole again. */
+interface Emitter { view: CapitalView; point?: number; half: number; local: THREE.Vector3; size: number; next: number; until: number }
 interface Timed { at: number; run: () => void }
 interface Light { light: THREE.PointLight; peak: number; born: number; life: number }
 interface MissileTrail { trail: TrailState; seen: number }
@@ -55,6 +56,7 @@ export class Effects {
   private readonly v = new THREE.Vector3();
   private readonly w = new THREE.Vector3();
   private readonly dir = new THREE.Vector3();
+  private readonly shell = new THREE.Vector3();
 
   constructor(noise: THREE.Texture, private readonly fleet: Fleet, private readonly hooks: EffectHooks, private readonly q: Quality) {
     this.particles = new Particles(noise, q.particles < 0.7 ? 5000 : 9000);
@@ -214,6 +216,11 @@ export class Effects {
     return undefined;
   }
 
+  /** Shield shell half-sizes of this very ship. Good until the next call. */
+  private shellOf(v: ShipView): THREE.Vector3 {
+    return this.shell.copy(SHIP_SIZE[v.cls].shell).multiplyScalar(v.size);
+  }
+
   private onHit(e: Extract<SimEvent, { type: 'hit' }>, localId: number | null): void {
     const [x, y, z] = e.pos;
     const p = this.particles;
@@ -223,7 +230,7 @@ export class Effects {
       const local = e.targetId === localId;
       const power = Math.min(1, e.damage / 45);
       if (e.onShield) {
-        this.shields.impact(ship.root, SHIP_SIZE[ship.cls].shell, NO_OFFSET, x, y, z, TEAM_PALE[ship.team], 1.1 + power * 1.9, 1.2 + power * 1.2);
+        this.shields.impact(ship.root, this.shellOf(ship), NO_OFFSET, x, y, z, TEAM_PALE[ship.team], 1.1 + power * 1.9, 1.2 + power * 1.2);
         p.spawn(FLASH, x, y, z, v.x, v.y, v.z, 0, 0.08, 3, 5, 6, 6, 6, 1);
       } else {
         p.spawn(FLASH, x, y, z, v.x, v.y, v.z, 0, 0.09, 3.5, 6, 16, 10, 5, 1);
@@ -259,7 +266,7 @@ export class Effects {
     const [x, y, z] = e.pos;
     if (e.what === 'ship') {
       const view = this.fleet.ships.get(e.id);
-      const s = view ? { interceptor: 0.85, fighter: 1, bomber: 1.35 }[view.cls] : 1;
+      const s = view ? { interceptor: 0.85, fighter: 1, bomber: 1.35 }[view.cls] * view.size : 1;
       const v = view?.velocity ?? NO_OFFSET;
       this.blast(x, y, z, v.x * 0.55, v.y * 0.55, v.z * 0.55, e.team, s, { streamers: 5 });
       this.hooks.shake(x, y, z, 0.75, 260);
@@ -286,7 +293,7 @@ export class Effects {
     }
     if (v) {
       const local = new THREE.Vector3(x, y, z).sub(v.root.position).applyQuaternion(v.root.quaternion.clone().invert());
-      this.emitters.push({ view: v, half: -1, local, size: 1, next: this.time + 0.9, until: this.time + 1e6 });
+      this.emitters.push({ view: v, point: id, half: -1, local, size: 1, next: this.time + 0.9, until: this.time + 1e6 });
     }
   }
 
@@ -384,7 +391,7 @@ export class Effects {
     v.evadeLeft = 0.62;
     v.tips[0].active = v.tips[1].active = false;
     // Thruster kick on the side it leaves.
-    const shell = SHIP_SIZE[v.cls].shell;
+    const shell = this.shellOf(v);
     const c = TEAM_HDR[v.team];
     this.v.set(-dir * shell.x * 0.7, 0, 0).applyQuaternion(v.root.quaternion);
     for (let i = 0; i < 5; i++) {
@@ -464,7 +471,7 @@ export class Effects {
         // Boost light-up: a hard pop behind the nozzles.
         const c = TEAM_HDR[v.team];
         for (const e of v.model.engines) {
-          this.v.copy(e).applyQuaternion(v.root.quaternion).add(v.root.position);
+          this.v.copy(e).multiplyScalar(v.size).applyQuaternion(v.root.quaternion).add(v.root.position);
           this.particles.spawn(FLASH, this.v.x, this.v.y, this.v.z, v.velocity.x, v.velocity.y, v.velocity.z, 0, 0.12, 1.6, 4, c.r * 6 + 1, c.g * 6 + 1, c.b * 6 + 1, 1);
         }
       }
@@ -481,15 +488,15 @@ export class Effects {
     const cruise = 1 - v.burn;
     const gain = 0.42 * v.burn + (0.16 + 0.34 * v.throttle) * cruise;
     const life = 0.24 * v.burn + (0.14 + 0.18 * v.throttle) * cruise;
-    const width = (0.40 - 0.04 * v.burn) * (v.cls === 'bomber' ? 1.4 : 1);
+    const width = (0.40 - 0.04 * v.burn) * (v.cls === 'bomber' ? 1.4 : 1) * v.size;
     for (let i = 0; i < v.trails.length; i++) {
-      this.v.copy(v.model.engines[i]!).applyQuaternion(q).add(o);
+      this.v.copy(v.model.engines[i]!).multiplyScalar(v.size).applyQuaternion(q).add(o);
       this.ribbons.extend(v.trails[i]!, EXHAUST, this.v.x, this.v.y, this.v.z, width, c.r * gain, c.g * gain, c.b * gain, life, 1.6);
     }
     if (v.evadeLeft > 0) {
       v.evadeLeft -= dt;
       const p = TEAM_PALE[v.team];
-      const tip = SHIP_SIZE[v.cls].shell.x * 0.72;
+      const tip = this.shellOf(v).x * 0.72;
       for (let i = 0; i < 2; i++) {
         this.v.set(i ? tip : -tip, 0, 2).applyQuaternion(q).add(o);
         this.ribbons.extend(v.tips[i]!, VAPOUR, this.v.x, this.v.y, this.v.z, 0.07, p.r * 0.42, p.g * 0.42, p.b * 0.42, 0.45, 1.2);
@@ -497,7 +504,7 @@ export class Effects {
     }
     if (v.hullFrac < 0.42) {
       const bad = 1 - v.hullFrac / 0.42;
-      this.v.set(1.2, 0.8, 2).applyQuaternion(q).add(o);
+      this.v.set(1.2, 0.8, 2).multiplyScalar(v.size).applyQuaternion(q).add(o);
       this.ribbons.extend(v.smoke, SMOKE_TRAIL, this.v.x, this.v.y, this.v.z, 0.7 + bad * 0.7, 1, 1, 1, 0.9 + bad * 0.8, 2.5);
       v.sparkIn -= dt;
       if (v.sparkIn <= 0) {
@@ -532,6 +539,8 @@ export class Effects {
       const e = this.emitters[i]!;
       if (e.until < this.time || !this.fleet.capitals.has(e.view.id)) { this.emitters.splice(i, 1); continue; }
       if (this.time < e.next) continue;
+      // Repaired between two waves.
+      if (e.point !== undefined && e.view.alive.get(e.point)) { this.emitters.splice(i, 1); continue; }
       e.next = this.time + 0.09 + Math.random() * 0.09;
       const host = e.half >= 0 && e.view.broken ? e.view.halves[e.half]!.root : e.view.root;
       this.v.copy(e.local).applyQuaternion(host.quaternion).add(host.position);
