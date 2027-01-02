@@ -78,7 +78,7 @@ const MOMENTS: Record<string, { text: string; mode?: GameMode; when: Moment }> =
   contest: { text: 'Contest, bar leaning', when: (s, me) => s.phase === 'battle' && me.alive && s.momentum?.attacker === null && Math.abs(s.momentum.bar) > 0.6 },
   attack: { text: 'Our attack, generators marked', when: (s, me) => s.momentum?.attacker === me.team && me.alive && inFront(s, me, 1500) },
   defend: { text: 'Their attack', when: (s, me) => s.momentum?.attacker === 1 - me.team && s.momentum.strength < 0.7 && me.alive },
-  finale: { text: 'Reactor open', when: (s, me) => s.momentum?.finale === true && s.momentum.attacker === me.team && me.alive && inFront(s, me, 2500) },
+  finale: { text: 'Reactor open', when: (s, me) => s.momentum?.finale === true && s.momentum.attacker === me.team && me.alive && inFront(s, me, 1200) },
   down: { text: 'Shot down', when: (s, me) => s.phase === 'battle' && !me.alive && me.respawnIn < 3.4 },
   lastwing: { text: 'Last Wing, a round', mode: 'lastwing', when: (s, me) => s.phase === 'battle' && s.round!.n > 1 && me.alive && s.ships.filter((x) => !x.alive).length > 3 && ahead(me, foe(s, me), 180, 900) },
   watching: { text: 'Last Wing, out of the round', mode: 'lastwing', when: (s, me) => s.phase === 'battle' && !me.alive && me.respawnIn === 0 },

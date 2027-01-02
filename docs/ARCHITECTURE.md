@@ -86,7 +86,7 @@ when the renderer fails, or 15 seconds after the page opened.
   that fills its end attacks for up to 90 seconds: only then can the other
   flagship be hurt, generators first, then the hull. Time and the defenders'
   kills drain the attack; damage stays for the next one. With the generators
-  down and the hull at 60% the reactor in the hangar opens: one hit from inside
+  down and the hull at 70% the reactor in the hangar opens: one hit from inside
   the hangar wins at once, and so does wearing the hull down from outside. On
   the clock the side that did more damage to the other flagship wins, then the
   higher score. Rules and numbers: `src/sim/momentum.ts`. To check the balance

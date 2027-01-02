@@ -14,7 +14,7 @@ export const MOMENTUM = {
   /** Share of the attack a defender's kill takes. */
   defendKill: 0.04,
   /** The reactor opens below this share of the hull, once the generators are down. */
-  reactorHull: 0.6,
+  reactorHull: 0.7,
   /** An attack that opens the reactor has at least this much left, so there is time for the run. */
   finaleLeft: 0.8,
   /** Where the bar stands after an attack, toward the side that held out. */
