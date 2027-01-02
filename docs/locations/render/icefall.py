@@ -21,7 +21,7 @@ def ice_mat(name='ice'):
     e = m.math('MULTIPLY', thin, m.math('ADD', 0.35, m.math('ADD', m.math('MULTIPLY', veins, 1.1), m.math('MULTIPLY', band, 0.5))))
     h = m.math('ADD', m.noise(90, 7, 0.62), m.math('MULTIPLY', m.cells(75, 'F1').outputs[0], 0.35))
     return m.surface(Base_Color=col, Roughness=m.mix(w, (0.9, 0.9, 0.9), (0.22, 0.22, 0.22)), Normal=m.bump(h, 26, 0.85),
-                     Emission_Color=m.mix(m.math('MULTIPLY', thin, 0.8, clamp=True), (1.0, 0.085, 0.02), (1.0, 0.36, 0.13)), Emission_Strength=m.math('MULTIPLY', e, 1.0))
+                     Emission_Color=m.mix(m.math('MULTIPLY', thin, 0.8, clamp=True), (1.0, 0.12, 0.035), (1.0, 0.56, 0.32)), Emission_Strength=m.math('MULTIPLY', e, 0.62))
 
 
 def fragment(name, c, r, seed, mat, cell, cuts=5, tunnel=None, squash=(1, 1, 1)):
@@ -69,6 +69,7 @@ def crumbs(mat, center, ext, n, seed, lo=8, hi=170, clear=()):
 def rig(power=1.0):
     setup((0.005, 0.0055, 0.011), tuple(SUN), (0.10, 0.022, 0.008), 5.0)
     sun(SUN, LIGHT, 9.0 * power, 0.35)
+    sun((0.75, -0.45, 0.55), (0.42, 0.60, 1.0), 0.75 * power, 0.5)   # cold light from the tail and the sky behind us
 
 
 NUCLEI = [  # the comet in three pieces: two that shelter the berths and the heart of it behind
@@ -92,58 +93,83 @@ def wow():
     fragment('main', NUCLEI[2][1], 3100, 5, m, 42, 6, chasm, (0.9, 1.25, 0.9))
     crumbs(m, np.array((-1500, 0, 0)), np.array((1900, 1500, 800)), 260, 3, clear=[((900, -3600, 100), 900), ((2350, -3300, 560), 750)])
     crumbs(m, np.array((-3800, 0, -200)), np.array((1200, 3600, 1300)), 220, 4, hi=340, clear=[((900, -3600, 100), 900)])
-    ship('helios-capital', (1050, -2650, 130), (0.5, 1, 0.02), power=1.3)
+    ship('helios-capital', (1150, -2500, 190), (0.5, 1, 0.02), power=1.3)
     ship('umbra-capital', (900, 3700, 60), (-0.2, -1, 0))
     for q in ((2080, -2960, 430), (2040, -2900, 400), (2130, -2885, 445)):
         ship('helios-bomber' if q[0] == 2080 else 'helios-fighter', q, (-1, 0.62, -0.06), flame_len=14)
     return dict(cam_pos=(3050, -3350, 420), look=(-1, 0.335, 0.045), fov=60, far=90000)
 
 
+def clear_ice():
+    """Old clear ice: steel blue and wet, with frost lines; light from outside glows where it is thin."""
+    m = Mat('clear')
+    thin = m.attr('thin')
+    deep = m.noise(150, 6, 0.55)
+    layer = m.noise(26, 4, stretch=(1.0, 0.25, 1.0), distort=0.6)
+    col = m.ramp(deep, (0.34, (0.030, 0.050, 0.075)), (0.5, (0.105, 0.155, 0.20)), (0.66, (0.34, 0.41, 0.47)))
+    frost = m.ramp(m.cells(48).outputs[0], (0.0, 1.0), (0.02, 0.25), (0.06, 0.0))
+    col = m.mix(m.math('MULTIPLY', frost, 0.55), col, (0.62, 0.68, 0.72))
+    col = m.mix(m.ramp(layer, (0.55, 0.0), (0.68, 0.5)), col, (0.55, 0.60, 0.64))
+    h = m.math('ADD', m.math('MULTIPLY', m.noise(16, 6, 0.6), 0.6), m.math('MULTIPLY', frost, -0.2))
+    e = m.math('MULTIPLY', thin, m.math('ADD', 0.4, m.math('MULTIPLY', frost, 1.2)))
+    return m.surface(Base_Color=col, Roughness=m.ramp(layer, (0.4, 0.07), (0.7, 0.34)), Specular_IOR_Level=0.75, Normal=m.bump(h, 3.2, 0.7),
+                     Emission_Color=m.mix(m.math('MULTIPLY', thin, 0.7, clamp=True), (1.0, 0.16, 0.05), (1.0, 0.60, 0.34)), Emission_Strength=m.math('MULTIPLY', e, 0.9))
+
+
 def play():
     """Inside the long tunnel of the main piece, 340 m wide, as the next gate closes."""
-    rig(0.6)
-    m = ice_mat()
-    n = 900
+    setup((0.010, 0.014, 0.022))
+    m = clear_ice()
+    n = 1700
     y = np.linspace(-500, 4200, n)
     path = np.stack([150 * np.sin(y / 700.0) * smooth(0, 1500, y), y, 110 * np.sin(y / 950.0 + 0.4)], -1)
     t = unit(np.gradient(path, axis=0))
     s, u = frame(t)
-    seg = 420
+    seg = 620
     a = np.linspace(0, 2 * np.pi, seg, endpoint=False)
     rad = s[:, None] * np.cos(a)[None, :, None] + u[:, None] * np.sin(a)[None, :, None]
     P = path[:, None] + rad * 185
-    f1, f2, c = worley(P / 95.0, 4)
-    g1, _, c2 = worley(P / 33.0, 6)
-    scallop = (f2 - f1)
-    r = 185 + (c - 0.5) * 62 + (c2 - 0.5) * 15 + 14 * fbm(P / 60, 4, 3) + 40 * fbm(P / 420, 3, 2)
-    arch = (np.abs(((y / 210.0) % 1) - 0.5) < 0.09)[:, None] * 24   # ribs of hard ice round the bore
-    P = path[:, None] + rad * (r - arch)[..., None]
-    warm = smooth(0.05, 0.75, fbm(P / 260, 4, 15) + 0.55 * rad[..., 0] * -1 + 0.25 * rad[..., 2])
-    thin = (0.10 + warm * 1.25) * (0.35 + 0.9 * smooth(0.35, 0.02, scallop)) * (0.45 + 0.8 * smooth(-200, 3000, y))[:, None]
-    grid('bore', P, m, False, {'fresh': np.full(P.shape[:2], 1.0), 'thin': thin}, wrap_v=True)
-    # Gates: six blades of clear ice that slide in from the wall.
-    for gy, shut, seed in ((620, 0.34, 1), (1500, 0.52, 2), (2500, 0.30, 3)):
+    # Melt cups: smooth bowls with sharp lips, as warm gas leaves them in ice.
+    w = P + np.stack([fbm(P / 130, 3, k) for k in (51, 52, 53)], -1) * 60
+    f1, f2, c = worley(w * np.array([1, 0.62, 1]) / 105.0, 4)
+    g1, g2, _ = worley(w * np.array([1, 0.62, 1]) / 38.0, 6)
+    lip = smooth(0.45, 0.0, f2 - f1)
+    r = 176 + 34 * (1 - f1 ** 2) + 7 * (1 - g1 ** 2) + 46 * fbm(P / 330, 3, 2)
+    hoop = np.exp(-((np.mod(y / 300.0, 1) - 0.5) / 0.055) ** 2)[:, None] * 22   # hard bands that melt slower
+    P = path[:, None] + rad * (r - hoop)[..., None]
+    warm = smooth(0.25, 0.75, fbm(P / 230, 4, 15) * 1.3 + 0.45 * -rad[..., 0] + 0.2 * rad[..., 2])
+    thin = (warm * 0.85 + 0.25 * lip * smooth(600, 3000, y)[:, None]) * (0.35 + 0.9 * smooth(0, 3000, y))[:, None]
+    grid('bore', P, m, True, {'thin': thin}, wrap_v=True)
+    # Gates: blades of ice that slide in from the wall, with red warning light in their roots.
+    for gy, shut, seed in ((560, 0.40, 1), (1500, 0.55, 2), (2600, 0.25, 3)):
         k = int(np.argmin(np.abs(y - gy)))
         o, S, U, T = path[k], s[k], u[k], t[k]
         r0 = np.random.default_rng(seed)
-        for j in range(7):
-            b = 2 * np.pi * (j + r0.uniform(-0.12, 0.12)) / 7 + seed
+        for j in range(8):
+            b = 2 * np.pi * (j + r0.uniform(-0.10, 0.10)) / 8 + seed
             d = S * np.cos(b) + U * np.sin(b)
             e = np.cross(T, d)
-            tip = 215 * (1 - shut) + r0.uniform(-14, 14)
-            L = 280 - tip
-            ob = hull('blade', (0, 0, 0), 1.0, m, seed * 50 + j, 34, (1, 1, 1), Matrix.Identity(3))
-            M = Matrix((Vector(d), Vector(e), Vector(T))).transposed()
-            ob.matrix_world = Matrix.Translation(Vector(o + d * (tip + L * 0.5))) @ (M @ Matrix.Diagonal((L * 0.62, 62, 24))).to_4x4()
-            q = len(ob.data.vertices)
-            ob.data.attributes.new('fresh', 'FLOAT', 'POINT').data.foreach_set('value', np.ones(q, np.float32))
-            ob.data.attributes.new('thin', 'FLOAT', 'POINT').data.foreach_set('value', np.full(q, 0.9, np.float32))
-    for gy, w in ((560, 1.1e7), (1420, 3.2e7), (2420, 6e7), (3500, 1.5e8)):
+            tip = 190 * (1 - shut) + r0.uniform(-16, 16)
+            x = np.array([tip, tip + 46, 232, 232, tip + 46])
+            v = np.array([0, 44, 78, -78, -44])
+            ring = np.concatenate([np.stack([x, v * 0.72, np.full(5, z)], -1) for z in (-17, 17)] + [np.stack([x - np.array([7, 2, 0, 0, 2]), v, np.zeros(5)], -1)])
+            Q = o + ring[:, :1] * d + ring[:, 1:2] * e + ring[:, 2:] * T + 5 * fbm(ring / 30.0 + j, 2, seed)[:, None] * d
+            F_ = [[0, 1, 2, 3], [0, 3, 4, 4], [5, 8, 7, 6], [5, 9, 8, 8]]
+            for q in range(5):
+                q2 = (q + 1) % 5
+                F_ += [[q, q + 10, q2 + 10, q2], [q + 10, q + 5, q2 + 5, q2 + 10]]
+            tris = [[f[0], f[1], f[2]] for f in F_] + [[f[0], f[2], f[3]] for f in F_ if f[2] != f[3]]
+            heat = np.clip((ring[:, 0] - tip) / 90.0, 0, 1) * 0.9 + 0.12
+            mesh('blade', Q, np.array(tris), m, False, {'thin': heat})
+        # the gate's warning lamps
+        ga = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+        dots('gatelamps', o - T * 34 + (S * np.cos(ga)[:, None] + U * np.sin(ga)[:, None]) * 158, 3.0, (60, 6, 2), glow_attr('gl%d' % seed))
+    for gy, w_ in ((700, 0.9e7), (1650, 4.5e7), (2750, 8e7), (3500, 1.6e8)):
         k = int(np.argmin(np.abs(y - gy)))
-        lamp(path[k + 20] + np.array([-60, 0, 60]), (1.0, 0.30, 0.10), w, 40)
+        lamp(path[k] + np.array([-50, 0, 40]), (1.0, 0.36, 0.13), w_, 40)
     end = path[-1]
     area(end + np.array([0, 300, 0]), path[-200], (1.0, 0.5, 0.22), 9e8, 420)
-    crumbs(m, np.array((0, 500, -20)), np.array((55, 500, 50)), 60, 8, 1.0, 11, clear=[((0, 30, 0), 60)])
+    crumbs(m, np.array((0, 420, -10)), np.array((60, 330, 55)), 46, 8, 0.8, 7, clear=[((0, 30, 0), 70)])
     F = np.array([8., 20, 44 - 20])
     look = unit(np.array([0.035, 1, 0.05]))
     up = unit(np.array([-0.36, 0, 1]))
@@ -152,7 +178,8 @@ def play():
     E = F + look * 250 + side * 34 + np.array([0, 0, 16])
     ship('umbra-interceptor', E, unit(look + np.array([-0.12, 0, 0.05])), unit(np.array([0.8, 0, 1])), flame_len=10)
     bolts(F + look * 40, E - side * 7, 'h', 3)
-    lamp(F + np.array([-60, -40, 70]), (0.75, 0.82, 1.0), 2.2e5, 25)
+    lamp(F + np.array([-50, -40, 60]), (0.80, 0.88, 1.0), 3.5e5, 20)
+    lamp(F + np.array([30, 190, 90]), (0.55, 0.72, 1.0), 9e5, 30)
     cam, lk, cu = chase(F, look, up, 24, 6.0)
     return dict(cam_pos=cam, look=lk, up=cu, fov=74, far=20000)
 

@@ -355,6 +355,7 @@ def _plume(parent, at, radius, length, color, strength, key):
         o.location = at
         o.scale = s
         o.visible_shadow = False
+        o.visible_diffuse = False
 
 
 _lib = {}

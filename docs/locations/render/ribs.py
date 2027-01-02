@@ -17,7 +17,7 @@ def spine(y):
 def bone():
     m = Mat('bone')
     a = m.noise(420, 7, 0.6)
-    col = m.ramp(a, (0.33, (0.075, 0.058, 0.046)), (0.5, (0.23, 0.185, 0.145)), (0.66, (0.46, 0.39, 0.31)))
+    col = m.ramp(a, (0.33, (0.16, 0.125, 0.10)), (0.5, (0.40, 0.33, 0.26)), (0.66, (0.68, 0.59, 0.48)))
     pores = m.cells(26, 'F1').outputs[0]
     pit = m.ramp(pores, (0.10, 0.0), (0.34, 1.0))
     where = m.ramp(m.noise(300, 3), (0.48, 0.0), (0.6, 1.0))
@@ -257,7 +257,7 @@ def heart(power=1.0):
 def world():
     # cold dim sky against the red inside
     setup((0.0045, 0.007, 0.0085), (-0.3, 0.9, 0.5), (0.03, 0.055, 0.06), 3.0)
-    return bone(), metal('hab', (0.17, 0.135, 0.115), rough=0.6, panel=9, lit=(1.0, 0.42, 0.13), lit_strength=16, share=0.34, win=(4.5, 4.0))
+    return bone(), metal('hab', (0.17, 0.135, 0.115), rough=0.6, panel=9, lit=(1.0, 0.42, 0.13), lit_strength=9, share=0.24, win=(4.5, 4.0))
 
 
 def wow():
@@ -267,12 +267,12 @@ def wow():
     skull(b)
     town(R, h)
     heart()
-    ship('helios-capital', (-4050, -700, 60), (0.12, 1, 0.02), power=1.2)
-    ship('umbra-capital', (3900, 0, 0), (0, 1, 0))
-    for q in ((-4680, -1900, 330), (-4620, -1950, 290), (-4745, -1960, 300)):
-        ship('helios-fighter', q, (0.45, 1, -0.05), flame_len=14)
-    sun((-0.75, -0.15, 0.62), (0.55, 0.80, 0.95), 0.85, 0.03)
-    return dict(cam_pos=(-5650, -2750, -260), look=(0.86, 1, 0.155), fov=64, far=60000)
+    ship('helios-capital', (-3150, 5150, 250), (0.35, 1, 0.0), power=1.3)
+    ship('umbra-capital', (3900, 300, 0), (0, 1, 0))
+    for q in ((-3320, 8150, 520), (-3385, 8205, 490), (-3250, 8220, 540)):
+        ship('helios-fighter', q, (0.25, -1, -0.03), flame_len=14)
+    sun((-0.62, 0.50, 0.60), (0.58, 0.82, 1.0), 2.4, 0.02)
+    return dict(cam_pos=(-3500, 9150, 380), look=(0.50, -1, 0.0), fov=62, far=60000)
 
 
 def play():
@@ -292,7 +292,8 @@ def play():
     ship('umbra-interceptor', E, unit(look + side * 0.3 + u2 * 0.1), unit(up + side * 0.9), flame_len=12)
     ship('umbra-fighter', F + look * 620 - side * 120 + u2 * 70, unit(look - side * 0.5), unit(up - side), flame_len=12)
     bolts(F + look * 50, E - side * 9, 'h', 3)
-    sun((-0.75, -0.15, 0.62), (0.55, 0.80, 0.95), 0.6, 0.03)
+    sun((-0.75, -0.15, 0.62), (0.55, 0.80, 0.95), 1.3, 0.03)
+    lamp(F - look * 30 + side * 30 + u2 * 45, (0.8, 0.88, 1.0), 2.0e5, 12)
     cam, lk, cu = chase(F, look, up, 24, 6.5)
     return dict(cam_pos=cam, look=lk, up=cu, fov=74, far=40000)
 

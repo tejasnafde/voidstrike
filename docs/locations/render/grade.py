@@ -167,7 +167,7 @@ def glasswake_wow(s):
     def f(p, t):
         rho = np.sqrt(np.maximum(p[:, 1] ** 2 + (p[:, 2] + R) ** 2, 1))
         up = rho - R                                    # height over the rim
-        bend = 420 * np.sin(p[:, 1] / 2300 + 0.5) + 160 * np.sin(p[:, 1] / 870)
+        bend = 420 * np.sin(p[:, 1] / 2300) + 160 * np.sin(p[:, 1] / 870)
         x = p[:, 0] - bend * np.exp(np.minimum(up, 0) / 6000)
         q = p / 900.0
         q[:, 2] *= 0.45
@@ -188,7 +188,7 @@ def glasswake_wow(s):
 
 def glasswake_play(s):
     core = np.array((0, 0, -14000.0))
-    sky = np.array((0.5, 0.05, 0.01)) * 1.0
+    sky = np.array((0.16, 0.014, 0.004)) * 1.0
     def f(p, t):
         r = np.linalg.norm(p - core, axis=1)
         n = np.clip(0.5 + 1.2 * fbm(p / 420.0, 4, 3), 0, 2)
@@ -208,35 +208,48 @@ def ribs_sky(s):
 HEART = np.array((0., 300, -250))
 
 
-def pulse(p, radius, width):
-    r = np.linalg.norm(p - HEART, axis=1)
-    return np.exp(-((r - radius) / width) ** 2)
+def shock(s, radius, color, width=60.0):
+    """The Heartbeat as a thin shell of lit dust. A sphere drawn with a rim shader gives the same look."""
+    o = s.cam - HEART
+    b = s.dir @ o
+    disc = b * b - (o @ o - radius ** 2)
+    hit = disc > 0
+    q = np.sqrt(np.maximum(disc, 0))
+    out = 0.0
+    end = np.where(s.a[..., 0] > 0.5, s.dist, 1e9)
+    for t in (-b - q, -b + q):
+        p = s.cam + s.dir * t[..., None]
+        n = np.clip(0.35 + 1.5 * fbm(p / 260.0, 4, 3), 0.05, 2) * np.clip(0.7 + 1.2 * fbm(p / 60.0, 3, 13), 0.1, 2)
+        face = np.minimum(width / np.maximum(q / radius, 0.035) / width, 14)      # longer path near the rim
+        out = out + face * n * (hit & (t > 0) & (t < end))
+    # where it cuts through bone it leaves a bright line
+    p = s.cam + s.dir * s.dist[..., None]
+    r = np.linalg.norm(p - HEART, axis=-1)
+    line = np.exp(-((r - radius) / 16) ** 2) * (s.a[..., 0] > 0.5)
+    return (out * 0.055 + line * 1.6)[..., None] * np.array(color)
 
 
-def ribs_fog(front, dens=1.0, red=1.0):
+def ribs_fog(dens=1.0, red=1.0):
     def f(p, t):
         r = np.linalg.norm((p - HEART) * np.array((1, 0.8, 1.1)), axis=1)
         n = np.clip(0.5 + 1.3 * fbm(p / 850.0, 4, 5), 0, 2)
         inside = np.exp(-(np.linalg.norm((p - np.array((0, 200, 100))) / np.array((2400., 4200, 2100)), axis=1)) ** 4)
         d = 1.5e-4 * n * inside * dens + 1.2e-5
         c = np.array((1.0, 0.060, 0.016)) * (red * 2.4 / (1 + (r / 620) ** 2))[:, None] + np.array((0.010, 0.016, 0.018))
-        if front:
-            w = pulse(p, front, 46) * np.clip(0.35 + n, 0, 2)
-            d = d + w * 3.2e-4
-            c = c + np.array((5.0, 0.75, 0.20)) * (w * 0.9)[:, None]
         return d, c
     return f
 
 
 def ribs_wow(s):
-    L, T = s.march(ribs_fog(0), 200, 14000, 56, 1.2)
+    L, T = s.march(ribs_fog(), 200, 14000, 56, 1.2)
     img = over(s, ribs_sky(s), L, T)
     return finish(s, img, 1.5, 0.5, 0.9)
 
 
 def ribs_play(s):
-    L, T = s.march(ribs_fog(1250, 1.0, 1.1), 15, 12000, 80, 1.4)
+    L, T = s.march(ribs_fog(1.0, 1.1), 15, 12000, 80, 1.4)
     img = over(s, ribs_sky(s), L, T)
+    img += shock(s, 1250, (3.2, 0.42, 0.11))
     img += rays(s, img, HEART, 0.4, gain=0.30)
     return finish(s, img, 1.35, 0.5, 0.9)
 
@@ -288,13 +301,13 @@ def icefall_wow(s):
 def icefall_play(s):
     def f(p, t):
         n = np.clip(0.45 + 1.4 * fbm(p / np.array((70., 160, 70)), 4, 3), 0, 2)
-        k = smooth(0, 3600, p[:, 1])[:, None]
+        k = smooth(200, 3800, p[:, 1])[:, None]
         d = 2.6e-4 * n * (1 + 1.5 * k[:, 0])
         gate = 0.0
         for gy in (620, 1500, 2500):
             gate = gate + np.exp(-((p[:, 1] - gy) / 70) ** 2)
         d = d + 9e-4 * gate * n
-        return d, np.array((0.16, 0.040, 0.026)) * (1 - k) + np.array((2.3, 0.62, 0.19)) * k + gate[:, None] * np.array((0.25, 0.075, 0.03))
+        return d, np.array((0.040, 0.050, 0.070)) * (1 - k) ** 2 + np.array((2.0, 0.50, 0.15)) * k + gate[:, None] * np.array((0.22, 0.060, 0.025))
     L, T = s.march(f, 15, 4600, 60, 1.3)
     img = over(s, np.array((3.2, 1.1, 0.34)), L, T)
     img += rays(s, img, np.array((60., 4000, 20)), 0.45, gain=0.30)
@@ -304,7 +317,7 @@ def icefall_play(s):
 AXIS = unit(np.array([0.16, 0.10, 1.0]))
 
 
-def beam(p, spin, panels=5):
+def beam(p, spin, panels=6):
     """Light and shadow of the shutters at p: 1 in the beam, 0 behind a plate. The same formula would run in the sim."""
     x = unit(np.cross(AXIS, (0, 1, 0.1)))
     y = np.cross(AXIS, x)
@@ -325,7 +338,7 @@ def hollow_fog(spin, dens=1.0):
         low = np.exp(-(7000 - r) / 420)
         d = (3.4e-5 * n + 1.1e-4 * low * n) * dens
         fall = 1 / (0.10 + (r / 3000) ** 2)
-        c = np.array((1.0, 0.24, 0.060)) * (b * 0.34 * np.minimum(fall, 5))[:, None] + np.array((0.020, 0.0085, 0.0075))
+        c = np.array((1.0, 0.24, 0.060)) * (b * 0.80 * np.minimum(fall, 4))[:, None] + np.array((0.020, 0.0085, 0.0075))
         return d, c
     return f
 

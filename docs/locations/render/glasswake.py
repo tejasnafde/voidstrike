@@ -20,7 +20,7 @@ def glass():
     layer = m.noise(150, 4, stretch=(0.12, 0.12, 1.0))
     col = m.mix(m.math('MULTIPLY', m.ramp(layer, (0.5, 0.0), (0.62, 1.0)), 0.5), col, (0.11, 0.07, 0.055))
     e = m.cells(420, stretch=(1, 1, 0.55), at=m.n('VectorMath', {'operation': 'ADD'}, i0=m.pos, i1=m.n('VectorMath', {'operation': 'SCALE'}, i0=m.n('TexNoise', None, Vector=m.pos, Scale=0.004, Detail=3.0).outputs[1], Scale=260.0).outputs[0]).outputs[0]).outputs[0]
-    seam = m.ramp(e, (0.0, 1.0), (0.022, 0.35), (0.05, 0.0))
+    seam = m.ramp(e, (0.0, 1.0), (0.007, 0.35), (0.018, 0.0))
     patch = m.ramp(m.noise(1500, 3), (0.47, 0.0), (0.62, 1.0))
     heat = m.math('MULTIPLY', m.math('MULTIPLY', seam, patch), deep)
     h = m.math('ADD', m.noise(60, 6, 0.6, stretch=(1, 1, 0.5)), m.math('MULTIPLY', m.cells(70, 'F1').outputs[0], 0.5))
@@ -31,13 +31,13 @@ def glass():
 def crust():
     m = Mat('crust')
     big = m.noise(1700, 6)
-    col = m.ramp(big, (0.34, (0.030, 0.026, 0.028)), (0.5, (0.085, 0.072, 0.066)), (0.66, (0.17, 0.14, 0.12)))
+    col = m.ramp(big, (0.34, (0.05, 0.045, 0.048)), (0.5, (0.15, 0.13, 0.125)), (0.66, (0.33, 0.29, 0.27)))
     near = m.attr('near')  # 1 at the rim, 0 a few km away
     e = m.cells(900, at=m.n('VectorMath', {'operation': 'ADD'}, i0=m.pos, i1=m.n('VectorMath', {'operation': 'SCALE'}, i0=m.n('TexNoise', None, Vector=m.pos, Scale=0.002, Detail=4.0).outputs[1], Scale=700.0).outputs[0]).outputs[0]).outputs[0]
     fis = m.ramp(e, (0.0, 1.0), (0.012, 0.4), (0.03, 0.0))
     h = m.math('ADD', m.noise(260, 8, 0.62), m.math('MULTIPLY', m.ramp(e, (0.0, 0.0), (0.05, 1.0)), 0.25))
     return m.surface(Base_Color=col, Roughness=0.85, Normal=m.bump(h, 90, 0.9), Emission_Color=(1.0, 0.16, 0.02),
-                     Emission_Strength=m.math('MULTIPLY', m.math('MULTIPLY', fis, near), 9.0))
+                     Emission_Strength=m.math('MULTIPLY', m.math('MULTIPLY', fis, m.math('MULTIPLY', near, m.ramp(m.noise(1100, 3), (0.5, 0.0), (0.62, 1.0)))), 5.0))
 
 
 def half(side, lam, wall_d, cap_phi, mats, rough=1.0):
@@ -46,7 +46,7 @@ def half(side, lam, wall_d, cap_phi, mats, rough=1.0):
     rl = R * np.cos(lam)
     y = R * np.sin(lam)
     # the crack is not a ruler line: both walls follow the same slow bends
-    bend = 420 * np.sin(y / 2300 + 0.5) + 160 * np.sin(y / 870)
+    bend = 420 * np.sin(y / 2300) + 160 * np.sin(y / 870)
     D, Y = np.meshgrid(wall_d, y)
     rim = -R + rl[:, None]
     z = np.maximum(rim - D, -R * 1.0 - 3000)
@@ -76,7 +76,7 @@ def half(side, lam, wall_d, cap_phi, mats, rough=1.0):
     C[..., 0] += bend[:, None] * np.exp(-away / 3000)
     edge = np.exp(-away / 700)
     C[:, :, :] = C * (1 - edge[..., None]) + (P[:, :1] + C - C[:, :1]) * edge[..., None]
-    near = np.exp(-away / 2400)
+    near = np.exp(-away / 1100)
     grid('cap', C if side < 0 else C[:, ::-1], mats[1], True, {'near': near if side < 0 else near[:, ::-1]})
     return P, bend
 
@@ -84,7 +84,7 @@ def half(side, lam, wall_d, cap_phi, mats, rough=1.0):
 def stitch(y, mat, lights, broken=False):
     """A pair of anchor towers and the cables that were to hold the planet together."""
     zr = -R + np.sqrt(R * R - y * y)
-    b = 420 * np.sin(y / 2300 + 0.5) + 160 * np.sin(y / 870)
+    b = 420 * np.sin(y / 2300) + 160 * np.sin(y / 870)
     gx = half_gap(0) + 260
     pos, hf = [], []
     for s in (-1, 1):
@@ -169,26 +169,27 @@ def dust(mat, lo, hi, n, seed, size=(4, 30)):
 
 def wow():
     setup((0.0035, 0.004, 0.0065), (0, 0.2, -1), (0.05, 0.008, 0.002), 2.0)
-    g, c, t = glass(), crust(), metal('tower', (0.20, 0.17, 0.155), lit=(1.0, 0.45, 0.16), lit_strength=10, share=0.16, win=(14, 11))
+    g, c, t = glass(), crust(), metal('tower', (0.20, 0.17, 0.155), lit=(1.0, 0.45, 0.16), lit_strength=7, share=0.07, win=(9, 7))
     lam = np.concatenate([np.linspace(-0.85, -0.15, 420)[:-1], np.linspace(-0.15, 0.45, 620)[:-1], np.linspace(0.45, 1.3, 320)])
     d = np.concatenate([np.linspace(0, 3000, 300)[:-1], np.linspace(3000, 7600, 150)])
     phi = np.concatenate([np.linspace(0, 0.30, 330)[:-1], np.linspace(0.30, 1.7, 330)])
     for s in (-1, 1):
         half(s, lam, d, phi, (g, c))
-    glow_floor(3600, 26)
+    glow_floor(4300, 20)
     lights = []
-    for y, br in ((-2500, False), (1400, True), (4700, False), (7600, False), (9900, False)):
+    for y, br in ((-1700, True), (1700, True), (5300, False), (8300, False)):
         stitch(y, t, lights, br)
     shards(g)
     dust(g, (-1700, -2500, -300), (1700, 4000, 2400), 120, 5, (5, 60))
     p, s, k = zip(*lights)
     dots('lamps', np.array(p, float), np.array(s, float), np.array(k, float), glow_attr('lamps'))
-    ship('helios-capital', (-380, -3650, 640), (0.25, 1, 0.0), power=1.3)
+    ship('helios-capital', (-250, -3750, 420), (0.42, 1, 0.0), power=1.3)
     ship('umbra-capital', (250, 3650, 560), (-0.5, -1, 0))
-    for i, q in enumerate(((60, -4700, 1040), (140, -4760, 1010), (-30, -4790, 1085))):
-        ship('helios-fighter', q, (0.1, 1, -0.12), flame_len=14, scale=1.0)
-    sun((-0.75, 0.55, 0.42), (0.62, 0.76, 1.0), 1.5, 0.02)
-    return dict(cam_pos=(620, -5750, 1560), look=(-0.085, 1, -0.235), fov=62, far=60000)
+    for q in ((330, -5330, 1010), (385, -5385, 985), (270, -5400, 1045)):
+        ship('helios-fighter', q, (-0.12, 1, -0.16), flame_len=14)
+    sun((-0.80, 0.50, 0.30), (0.60, 0.76, 1.0), 5.5, 0.01)
+    area((-250, -3900, -1500), (-250, -3750, 420), (1.0, 0.30, 0.07), 4.5e7, 900)
+    return dict(cam_pos=(820, -5620, 1480), look=(-0.20, 1, -0.33), fov=66, far=60000)
 
 
 def play():
@@ -209,14 +210,14 @@ def play():
     F = np.array([60., -420, -5600])
     look = unit(np.array([-0.05, 0.16, -1]))
     up = unit(np.array([0.32, 1, 0.1]))
-    ship('helios-interceptor', F, look, unit(up + np.array([0.35, 0, 0])), flame_len=8)
+    ship('helios-fighter', F, look, unit(up + np.array([0.35, 0, 0])), flame_len=8)
     hot = Mat('ember')
-    w = hot.ramp(hot.noise(9, 4), (0.5, 0.0), (0.64, 1.0))
-    hotm = hot.surface(Base_Color=(0.02, 0.016, 0.016), Roughness=0.4, Normal=hot.bump(hot.noise(6, 5), 2), Emission_Color=(1, 0.20, 0.03), Emission_Strength=hot.math('MULTIPLY', w, 9.0))
+    w = hot.ramp(hot.noise(9, 4), (0.58, 0.0), (0.66, 1.0))
+    hotm = hot.surface(Base_Color=(0.02, 0.016, 0.016), Roughness=0.4, Normal=hot.bump(hot.noise(6, 5), 2), Emission_Color=(1, 0.20, 0.03), Emission_Strength=hot.math('MULTIPLY', w, 5.0))
     side = unit(np.cross(look, up))
     u2 = np.cross(side, look)
     for i, (x, y, z, s) in enumerate(((-58, 34, 150, 15), (74, -12, 210, 20), (-96, -38, 300, 30), (40, 62, 360, 24), (132, 40, 430, 42), (-30, -70, 520, 34), (-150, 70, 620, 60), (88, -96, 760, 55), (-60, 110, 980, 70), (150, -20, 1250, 80))):
-        hull('rock', F + side * x + u2 * y + look * z, s, hotm, 60 + i, 26, (0.8, 0.7, 1.1))
+        hull('rock', F + side * x * 1.25 + u2 * y * 1.25 + look * z, s, hotm, 60 + i, 17, (0.5, 0.7, 1.25))
     E = F + look * 330 + side * 26 + u2 * 20
     ship('umbra-fighter', E, unit(look + side * 0.12), unit(up - side * 0.9), flame_len=12)
     bolts(F + look * 60, E - side * 6, 'h', 3)
@@ -224,6 +225,7 @@ def play():
     for z, off in ((-7000, 60), (-8100, -80)):
         sweep('strut', np.linspace((-700, off - 300, z + 60), (700, off - 120, z - 60), 40), 34, 34, mat_cable(), 12, 3, 30)
     sun(-look, (1.0, 0.72, 0.55), 0.35, 0.3)  # light from the open sky far behind
+    lamp(F - look * 34 + side * 26 + u2 * 46, (1.0, 0.86, 0.74), 3.2e5, 12)
     cam, lk, cu = chase(F, look, up, 24, 6.5)
     return dict(cam_pos=cam, look=lk, up=cu, fov=74, far=40000)
 

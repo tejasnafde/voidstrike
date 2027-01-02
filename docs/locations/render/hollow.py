@@ -5,7 +5,7 @@ R = 7000.0
 SUNR = 400.0
 AXIS = unit(np.array([0.16, 0.10, 1.0]))      # the shutters turn about this line
 SPIN = {'wow': 0.35, 'play': 1.05}
-PANELS = 5
+PANELS = 6   # even, so that both berths always get the same light
 COLOR = (1.0, 0.27, 0.075)
 THROAT = unit(np.array([0.55, 1.0, -0.42]))   # where the hole is
 
@@ -37,8 +37,8 @@ def ground():
     col = m.mix(sea, col, (0.010, 0.009, 0.012))
     col = m.mix(m.math('MULTIPLY', can, 0.7), col, (0.05, 0.028, 0.02))
     # street lights: the net of roads seen from the other side of the world
-    road = m.ramp(m.cells(310).outputs[0], (0.0, 1.0), (0.035, 0.0))
-    road2 = m.ramp(m.cells(90).outputs[0], (0.0, 1.0), (0.07, 0.0))
+    road = m.ramp(m.cells(310).outputs[0], (0.0, 0.5), (0.022, 0.0))
+    road2 = m.ramp(m.cells(90).outputs[0], (0.0, 0.7), (0.05, 0.0))
     city = m.attr('city')
     lit = m.math('MULTIPLY', m.math('ADD', m.math('MULTIPLY', road, 2.2), m.math('MULTIPLY', road2, 0.7)), city)
     rim = m.math('MULTIPLY', can, 0.0)
@@ -137,14 +137,14 @@ def basis():
 
 
 def cage(mat, spin, lights):
-    """The sun and its shutters: five curved plates on two rings, 1.1 km out."""
+    """The sun and its shutters: six curved plates on two rings, 1.1 km out."""
     a, b = np.meshgrid(np.linspace(0, np.pi, 80), np.linspace(0, 2 * np.pi, 160, endpoint=False), indexing='ij')
     n = np.stack([np.sin(a) * np.cos(b), np.sin(a) * np.sin(b), np.cos(a)], -1)
     m = Mat('sun')
     g = m.noise(150, 6, 0.6)
     m.put(m.out.inputs[0], m.n('Emission', None, Color=m.ramp(g, (0.35, (1.0, 0.10, 0.012)), (0.5, (1.0, 0.30, 0.05)), (0.68, (1.0, 0.62, 0.26))), Strength=26.0).outputs[0])
     grid('sun', n * SUNR, m.mat, wrap_v=True).visible_shadow = False
-    L = lamp((0, 0, 0), COLOR, 5.2e9, SUNR * 0.35)
+    L = lamp((0, 0, 0), COLOR, 1.1e10, SUNR * 0.35)
     x, y, z = basis()
     half = 2 * np.pi / PANELS * 0.27
     for i in range(PANELS):
@@ -198,7 +198,7 @@ def columns(mat, lights, dirs):
 
 def mats():
     g = ground()
-    b = metal('build', (0.20, 0.15, 0.125), rough=0.6, panel=16, lit=(1.0, 0.46, 0.16), lit_strength=9, share=0.26, win=(8, 7))
+    b = metal('build', (0.20, 0.15, 0.125), rough=0.6, panel=16, lit=(1.0, 0.46, 0.16), lit_strength=7, share=0.13, win=(5, 4.5))
     p = metal('plate', (0.13, 0.105, 0.095), rough=0.45, panel=60, lit=(1.0, 0.35, 0.1), lit_strength=10, share=0.10, win=(12, 9))
     return g, b, p
 
@@ -207,25 +207,79 @@ SPIRES = [((-0.86, 0.10, -0.50), 1500), ((-0.55, 0.78, 0.28), 1700), ((0.1, 0.9,
 COLUMNS = [((-0.35, 0.86, 0.72), 1), ((0.95, 0.35, 0.55), 1), ((0.25, 0.75, -0.95), -1), ((-0.9, -0.5, -0.6), -1)]
 
 
+def night(n_try, seed, mat, size=8.0):
+    """Lamps of the far cities, as they look from the other side of the world."""
+    r = np.random.default_rng(seed)
+    n = unit(r.normal(size=(n_try, 3)))
+    h, can, sea, hole, _ = height(n)
+    core = smooth(-0.05, 0.45, fbm(n * R / 620, 4, 44))
+    ok = r.random(n_try) < city_share(n) * (1 - sea) * (can < 0.05) * (hole > 1400) * (0.10 + 0.9 * core ** 1.5)
+    n, h = n[ok], h[ok]
+    tint = np.array([(1.0, 0.50, 0.18), (1.0, 0.34, 0.09), (1.0, 0.72, 0.42), (0.75, 0.85, 0.8)])[r.choice(4, len(n), p=(.5, .25, .2, .05))]
+    dots('night', n * (R - h - 40)[:, None], size * r.uniform(0.6, 1.2, len(n)), tint * (r.pareto(2.2, len(n)) * 3 + 3).clip(0, 40)[:, None], mat)
+
+
+def throat(mat, lights, top=6750.0, depth=3600.0):
+    """The lining of the hole: staves, ring frames and docks with lamps."""
+    z = THROAT
+    x = unit(np.cross(z, (0.2, 0.1, 1)))
+    y = np.cross(z, x)
+    r = np.random.default_rng(9)
+    pos, hf, X, Y, Z = [], [], [], [], []
+    def put(a, rr, l, half):
+        d = x * np.cos(a) + y * np.sin(a)
+        pos.append(d * rr + z * l)
+        hf.append(half)
+        X.append(d)
+        Y.append(np.cross(z, d))
+        Z.append(z)
+    for k in range(26):
+        l = top + depth * k / 26
+        for a in np.linspace(0, 2 * np.pi, 48, endpoint=False):
+            put(a + 0.06 * (k % 2), 760 + r.uniform(-16, 20), l, (30, 47, depth / 54))
+            if r.random() < 0.16:
+                put(a, 715 + r.uniform(0, 15), l + r.uniform(-30, 30), (r.uniform(18, 44), r.uniform(14, 40), r.uniform(20, 60)))
+        if k % 4 == 0:
+            for a in np.linspace(0, 2 * np.pi, 72, endpoint=False):
+                put(a, 712, l, (34, 33, 16))
+            for a in np.linspace(0, 2 * np.pi, 36, endpoint=False):
+                lights.append((((x * np.cos(a) + y * np.sin(a)) * 672 + z * (l - 4)), 4.5, (44, 13, 4) if k else (58, 7, 2)))
+    for j in range(5):   # docks that reach into the hole at its lip
+        a = j * 2 * np.pi / 5 + 0.5
+        for q in range(4):
+            put(a + 0.02 * q, 690 - 42 * q, top + 90 + 26 * q, (30, 60 - 9 * q, 30 - 4 * q))
+        lights.append(((x * np.cos(a) + y * np.sin(a)) * 530 + z * (top + 170), 7, (60, 5, 2)))
+    boxes('throat', *(np.array(v, float) for v in (pos, hf, X, Y, Z)), mat)
+
+
 def wow():
-    setup((0.0042, 0.0032, 0.0034))
+    """The way in: the flagship slides out of the Throat and the world opens round it."""
+    setup((0.0048, 0.0036, 0.0036))
     g, b, p = mats()
-    look = np.array([0.80, 1.0, -0.06])
-    th = np.concatenate([np.linspace(0, 1.25, 1150)[:-1], np.linspace(1.25, np.pi, 260)])
-    shell('shell', th, 1700, look, g)
+    th = np.concatenate([np.linspace(0.085, 0.45, 380)[:-1], np.linspace(0.45, np.pi, 1250)])
+    shell('shell', th, 2100, THROAT, g)
     city(b, 260000, seed=3, size=1.25)
+    gl = glow_attr('night')
+    night(330000, 8, gl)
     lights = []
     cage(p, SPIN['wow'], lights)
     columns(p, lights, COLUMNS)
     for i, (d, L) in enumerate(SPIRES):
         spire(d, L, b, lights, i, 85)
+    throat(metal('lining', (0.17, 0.135, 0.12), rough=0.5, panel=22, lit=(1.0, 0.42, 0.14), lit_strength=8, share=0.05, win=(7, 5)), lights)
     q, s, k = zip(*lights)
     dots('lamps', np.array(q), np.array(s, float), np.array(k, float), glow_attr('lamps'))
-    ship('helios-capital', (-3380, -1750, -170), (0.55, 1, 0.03), power=1.3)
-    ship('umbra-capital', (3300, 2100, 120), (-0.55, -1, 0.0), up=(0.3, 0, 1))
-    for q in ((-3650, -3050, 120), (-3700, -3110, 90), (-3585, -3120, 105)):
-        ship('helios-fighter', q, (0.5, 1, -0.05), flame_len=14)
-    return dict(cam_pos=(-4150, -3650, 330), look=look, up=(-0.10, 0.02, 1), fov=68, far=40000)
+    z = -THROAT
+    right = unit(np.cross(z, (0, 0, 1)))
+    up = np.cross(right, z)
+    eye = THROAT * 8150 + right * 120 - up * 40
+    at = lambda f, r_, u_: eye + z * f + right * r_ + up * u_  # noqa: E731
+    ship('helios-capital', at(1950, -430, -215), unit(z + right * 0.30 + up * 0.03), up, power=1.2)
+    ship('umbra-capital', (3300, 400, 120), (-0.55, -1, 0.0))
+    for a_, r_, u_ in ((430, 105, -62), (470, 160, -48), (480, 62, -40)):
+        ship('helios-fighter', at(a_, r_, u_), unit(z + right * 0.02 + up * 0.05), unit(up + right * 0.2), flame_len=13)
+    area(at(-500, 300, 500), at(1900, -400, -200), (0.75, 0.85, 1.0), 3.0e7, 500)
+    return dict(cam_pos=eye, look=unit(z - right * 0.03 - up * 0.01), up=unit(up + right * 0.10), fov=66, far=40000)
 
 
 PLACE = unit(np.array([0.25, -0.35, -0.90]))
@@ -238,17 +292,17 @@ def play():
     th = np.concatenate([np.linspace(0.0005, 0.42, 1000)[:-1], np.linspace(0.42, 1.5, 420)[:-1], np.linspace(1.5, np.pi, 160)])
     shell('shell', th, 1700, PLACE, g)
     up = -PLACE
-    look0 = unit(np.cross(unit(np.cross((0.45, 1, 0.1), up)), up)) * -1
-    look0 = look0 if look0[1] > 0 else -look0
+    look0 = unit(np.array([0.45, 1, 0.1]) - up * (np.array([0.45, 1, 0.1]) @ up))
     side = unit(np.cross(look0, up))
     h, *_ = height(PLACE[None])
-    F = PLACE * (R - h[0]) + up * 205
+    F = PLACE * (R - h[0]) + up * 560
     def street(n):
         q = n * R - PLACE * R
         x, y = q @ side, q @ look0
         return ~((np.abs(x - 90 * np.sin(y / 800)) < 95) & (y > -400) & (y < 3500))
-    city(b, 60000, PLACE, 0.20, 5, 1.0, 1.25, street)
+    city(b, 60000, PLACE, 0.22, 5, 1.0, 1.0, street)
     city(b, 220000, None, None, 6, 1.25)
+    night(330000, 8, glow_attr('night'))
     lights = []
     cage(p, SPIN['play'], lights)
     columns(p, lights, COLUMNS)
@@ -258,8 +312,10 @@ def play():
         spire(PLACE * R + side * x + look0 * y, L, b, lights, 40 + i, 62)
     q, s, k = zip(*lights)
     dots('lamps', np.array(q), np.array(s, float), np.array(k, float), glow_attr('lamps'))
-    look = unit(look0 + up * 0.20)
-    u2 = unit(up + side * 0.30)
+    # climbing away, rolled over: the city is a wall on the left, the sun hangs on the right
+    look = unit(look0 * 0.80 + up * 0.60)
+    right = unit(up - look * (up @ look))
+    u2 = unit(np.cross(right, look) + right * 0.42)
     ship('helios-fighter', F, look, u2, flame_len=9)
     E = F + look * 290 - side * 40 + up * 20
     ship('umbra-bomber', E, unit(look - side * 0.25), unit(up - side * 0.7), flame_len=12)
