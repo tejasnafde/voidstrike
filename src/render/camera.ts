@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ShipState, WorldState } from '../shared/types';
+import type { ShipClassId, ShipState, WorldState } from '../shared/types';
 import { clampCameraSegment } from './cameraClamp';
 import { SHIP_SIZE } from './fleet';
 import { moonSurfaceRadius, WORLD } from './worldMap';
@@ -17,6 +17,20 @@ const ease = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 export function lookBeside(camera: THREE.PerspectiveCamera, clearLeft: number, clearRight = 0, clearTop = 0): void {
   const { aspect } = camera;
   camera.setViewOffset(aspect, 1, (-aspect * (clearLeft - clearRight)) / 2, -clearTop / 2, aspect, 1);
+}
+
+/**
+ * Opens the lens until a ship fits the part the menu leaves free, then looks beside. The ship is measured as a
+ * ball round its middle, so the lens does not breathe while the camera goes round.
+ */
+export function fitBeside(camera: THREE.PerspectiveCamera, cls: ShipClassId, fov: readonly [min: number, max: number], clearLeft: number, clearRight: number, clearTop: number): void {
+  const { shell, length } = SHIP_SIZE[cls];
+  const ball = Math.max(shell.x * 0.9, length / 2);
+  const away = camera.position.length();
+  const wide = ball / Math.sqrt(away * away - ball * ball);
+  const open = 1.06 * Math.max(wide / (camera.aspect * Math.max(0.15, 1 - clearLeft - clearRight)), 4 / away / (1 - clearTop));
+  camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan(open)) * 2, ...(fov as [number, number]));
+  lookBeside(camera, clearLeft, clearRight, clearTop);
 }
 
 /**

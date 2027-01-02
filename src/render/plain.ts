@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Showcase } from '../shared/types';
-import { lookBeside } from './camera';
+import { fitBeside } from './camera';
 import type { ModelBuilders } from './fleet';
 import { SHIP_SIZE } from './fleet';
 import { blit, compileFullscreen, fullscreenMaterial } from './fullscreen';
@@ -69,7 +69,7 @@ export function createPlainMenu(gl: THREE.WebGLRenderer, build: ModelBuilders): 
       camera.position.set(Math.sin(a) * far, length * 0.13 + 2, Math.cos(a) * far);
       camera.lookAt(0, 0, 0);
       camera.aspect = width / height;
-      lookBeside(camera, showcase.clearLeft ?? 0, showcase.clearRight, showcase.clearTop);
+      fitBeside(camera, showcase.cls, [36, 72], showcase.clearLeft ?? 0, showcase.clearRight ?? 0, showcase.clearTop ?? 0);
       target.setSize(width, height);
       gl.setRenderTarget(target);
       // See-through where no ship is, so the ground shows.

@@ -42,7 +42,7 @@ html { font-size: max(6px, min(calc(100vh / 72), calc(100vw / 128))); }
   /* Keeps lamps and light walls of the picture behind a screen from fighting its words. */
   .shade { position: absolute; inset: 0; background: linear-gradient(#060507c8, #06050700 28rem), linear-gradient(#06050700 52rem, #060507a0); }
   &[data-screen="lobby"] .shade { background: var(--void); }
-  &:is([data-screen="pause"], [data-screen="end"], [data-screen="lost"]) .shade { background: #060507b0; }
+  &:is([data-screen="pause"], [data-screen="end"], [data-screen="lost"]) .shade { background: #060507d0; }
   &.closed .shade { display: none; }
 
   h1 { position: absolute; font-family: var(--hull); text-transform: uppercase; white-space: nowrap; }
@@ -65,7 +65,7 @@ html { font-size: max(6px, min(calc(100vh / 72), calc(100vw / 128))); }
   .act.big { height: 7.2rem; font-size: 4.6rem; line-height: 7.4rem; }
   .act.big:not(.sel, .off) { color: var(--bright); }
   .act.small { height: 4.4rem; font-size: 2.4rem; line-height: 4.6rem; }
-  .act.news { height: 3.8rem; font: 1.7rem/3.8rem var(--strong); text-transform: none; }
+  .act.news { height: 3.8rem; font: 1.6rem/3.8rem var(--strong); text-transform: none; }
   .act.news span::before { content: ""; display: inline-block; width: 1.8rem; height: .6rem; margin-right: 1rem; vertical-align: .2rem; background: var(--lamp); box-shadow: 0 0 .5rem #ffb587, 0 0 1.4rem var(--glow); }
 
   .row { position: relative; display: flex; align-items: center; height: var(--rowh, 4.4rem); padding-left: 4.8rem; white-space: nowrap; cursor: pointer; }
@@ -188,7 +188,7 @@ html { font-size: max(6px, min(calc(100vh / 72), calc(100vw / 128))); }
   .seat.you .who * { color: var(--youink); }
 
   .heads, .line { display: grid; grid-template-columns: 8.4rem 18.6rem 1fr 6.4rem 6.4rem 9rem; align-items: center; white-space: nowrap; }
-  .heads { position: absolute; top: 0; right: 2.4rem; left: 0; height: 3rem; font-size: 1.6rem; color: var(--dim); text-align: right; }
+  .heads { position: absolute; top: 0; right: 2.4rem; left: 0; height: 3rem; font-size: 1.6rem; color: var(--ink); text-align: right; }
   .line { --p: calc(var(--body) / 5); --lh: calc(var(--p) - .48rem); position: absolute; left: calc((4 - var(--i)) * var(--p) * var(--k)); right: calc(var(--i) * var(--p) * var(--k)); top: calc(var(--i) * var(--p)); height: var(--lh); padding: 0 3.2rem 0 1.6rem; background: #0f0b0ceb; clip-path: polygon(calc(var(--lh) * var(--k)) 0, 100% 0, calc(100% - var(--lh) * var(--k)) 100%, 0 100%); }
   .line img { width: 7.6rem; height: 4.6rem; object-fit: contain; }
   .line .award { color: var(--bright); font: 1.7rem var(--strong); }

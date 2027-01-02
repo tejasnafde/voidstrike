@@ -67,7 +67,7 @@ Note on the 4 ms GC target: the 5 remaining pauses over 4 ms in 180 s (three Sca
 - **`src/ui/index.ts`, `src/ui/menus.ts`, `src/ui/style.ts`**:
   - Guarded `held.classList.toggle('show', board)` behind a `boardShown` flag so the scoreboard DOM node is never touched on steady flight or menu frames.
   - Added `contain: strict` on `#vs canvas.hud` and `contain: layout style` on `#vs .screen`.
-  - Hid `#vs.closed .plate` with `visibility: hidden` after its 0.42 s slide-out transition finishes (`transition: transform .42s var(--go), visibility 0s linear .42s`), removing the 200 rem clipped menu plate from compositor coverage over the WebGL canvas during matches without changing the transition.
+  - Hid `#vs.closed .plate` with `visibility: hidden` after its 0.42 s slide-out transition finishes (`transition: transform .42s var(--go), visibility 0s linear .42s`), removing the 200 rem clipped menu plate from compositor coverage over the WebGL canvas during matches without changing the transition. (Replaced with the dark menus: the plate is gone, a closed screen is `visibility: hidden` and the shade is `display: none`.)
   - Hoisted direction array out of `Menus.update`.
 
 ### Measurement
