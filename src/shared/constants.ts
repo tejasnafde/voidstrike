@@ -10,7 +10,7 @@ export const ARENA_RADIUS = 6000;
 /** Last Wing: best of five. maxRounds ends a match of many drawn rounds. */
 export const LAST_WING = { wins: 3, maxRounds: 7, roundSec: 150, pauseSec: 4, relaunchSec: 3 } as const;
 
-/** Last Light: hold the flagship against waves of bots. First numbers; tune them with BALANCE=1 in tests/sim/lastlight.balance.test.ts. */
+/** Last Light: hold the flagship against waves of bots. Tuned with tests/sim/lastlight.balance.test.ts. */
 export const LAST_LIGHT = {
   waves: 10,
   /** Every fifth wave brings a boss. */

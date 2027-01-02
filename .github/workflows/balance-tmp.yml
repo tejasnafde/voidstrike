@@ -15,10 +15,10 @@ jobs:
       matrix:
         skill: ['0.15', '0.4', '0.65', '0.95']
         set:
-          - { seeds: 60, pilots: 1, tune: '{}', boss: '{}' }
-          - { seeds: 30, pilots: 5, tune: '{}', boss: '{}' }
-          - { seeds: 30, pilots: 3, tune: '{}', boss: '{}' }
-          - { seeds: 30, pilots: 1, tune: '{"skillTo":0.24}', boss: '{}' }
+          - { seeds: 60, pilots: 1, tune: '{"skillShare":0.65}', boss: '{}' }
+          - { seeds: 60, pilots: 1, tune: '{"skillShare":0.6}', boss: '{}' }
+          - { seeds: 30, pilots: 5, tune: '{"skillShare":0.65}', boss: '{}' }
+          - { seeds: 30, pilots: 3, tune: '{"skillShare":0.65}', boss: '{}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -70,7 +70,7 @@ export class ShipView {
     this.model.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       // Only the hull has a material of its own for each ship.
-      if (m?.isMeshStandardMaterial && m.customProgramCacheKey() === 'voidstrike-hull') m.color.setScalar(size === 1 ? 1 : 0.3);
+      if (m?.userData.shade) m.userData.shade.value = size === 1 ? 1 : 0.3;
     });
   }
 

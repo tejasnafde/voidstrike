@@ -103,7 +103,8 @@ export function createBoard(cls = ''): Board {
           .map((s): Seat => ({
             name: s.name, cls: s.cls, cells: [String(s.kills), String(s.deaths)], self: s.id === localShipId, dim: !s.alive && state.phase === 'battle', award: awardOf(s.id),
           }));
-        fill(team, ['Kills', 'Lost'], String(state.score[team]), rows);
+        // Last Light is not a race between the sides.
+        fill(team, ['Kills', 'Lost'], state.wave ? '' : String(state.score[team]), rows);
       }
     },
   };

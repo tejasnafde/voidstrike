@@ -533,7 +533,8 @@ export class Hud {
     else if (state.phase === 'ended') this.drawVerdict(state, me, cx);
     else if (this.say && me?.alive) {
       const { text, color, age } = this.say;
-      pen.text(text, cx, this.sightY - (RING + 34) * u, 19, color, 'center', 'strong', clamp((2.6 - age) * 3, 0, 1));
+      // The ring climbs when the nose does: never over the top bar.
+      pen.text(text, cx, Math.max(this.sightY - (RING + 34) * u, 126 * u), 19, color, 'center', 'strong', clamp((2.6 - age) * 3, 0, 1));
     }
     if (this.banner && state.phase === 'battle') {
       const { text, color, age } = this.banner;

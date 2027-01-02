@@ -5,7 +5,7 @@
   {"name": "ll-wave", "path": "dev/ui.html?view=wave&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
   {"name": "ll-boss", "path": "dev/ui.html?view=boss&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
   {"name": "ll-cleared", "path": "dev/ui.html?view=cleared&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
-  {"name": "ll-nolives", "path": "dev/ui.html?view=nolives&bare=1&freeze=1&skill=0.65", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
+  {"name": "ll-nolives", "path": "dev/ui.html?view=nolives&bare=1&freeze=1&skill=0.95", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
   {"name": "ll-end", "path": "dev/ui.html?view=lastlightend&bare=1&skill=0.95", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
   {"name": "ll-endwon", "path": "dev/ui.html?view=lastlightend&bare=1&skill=0.15", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
   {"name": "ll-fleet", "path": "dev/ui.html?view=attack&bare=1&freeze=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000]},
