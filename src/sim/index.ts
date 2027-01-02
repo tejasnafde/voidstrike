@@ -4,6 +4,7 @@ import { SHIP_STATS } from '../shared/ships';
 import type { CapitalState, InputCmd, MatchConfig, PlayerSlot, ShipClassId, ShipState, Sim, SimEvent, Team, Vec3, WorldState } from '../shared/types';
 import { type BotBrain, CALL_SIGNS, newBrain, thinkBot } from './bots';
 import { CAPITAL_HULL_HP, aimAssist, breakLocks, damageShip, launch, stepProjectiles, stepTurrets, stepWeapons } from './combat';
+import { clockWinner, newMomentum, stepMomentum } from './momentum';
 import { bounce, collideHardpoints, collideTerrain, stepFlight } from './flight';
 import { clamp, dist, normalize } from './vec';
 import { type Ctx, NEUTRAL } from './world';
@@ -93,6 +94,7 @@ export function createSim(config: MatchConfig): Sim {
         })),
       }),
     ),
+    ...(mode === 'fleet' && { momentum: newMomentum() }),
     rng: Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b) >>> 0,
     nextProjectileId: 0,
   };
@@ -148,13 +150,14 @@ export function createSim(config: MatchConfig): Sim {
     if (state.phase !== 'battle') return;
     const [a, b] = state.score;
     if (mode === 'fleet') {
+      stepMomentum(ctx);
       const lost0 = !state.capitals[0]!.alive;
       const lost1 = !state.capitals[1]!.alive;
       if (lost0 || lost1) return end(lost0 && lost1 ? null : lost0 ? 1 : 0);
     } else if (Math.max(a, b) >= ctx.killLimit) {
       return end(a === b ? null : a > b ? 0 : 1);
     }
-    if (state.timeLeft === 0) end(a === b ? null : a > b ? 0 : 1);
+    if (state.timeLeft === 0) end(mode === 'fleet' ? clockWinner(state) : a === b ? null : a > b ? 0 : 1);
   }
 
   function collideShips(): void {

@@ -1,5 +1,5 @@
 import { TICK_DT } from '../shared/constants';
-import type { CapitalState, Phase, ProjectileKind, ProjectileState, ShipState, Team, Vec3, WorldState } from '../shared/types';
+import type { CapitalState, MomentumState, Phase, ProjectileKind, ProjectileState, ShipState, Team, Vec3, WorldState } from '../shared/types';
 import { along, lerp3 } from './math';
 import { CLASS, CLASSES, type Codec, COUNT, ID, INPUT, POINTS, POS, ROT, Reader, SECONDS, SHIP_POINTS, SHOT_VEL, SPIN, UNIT, UNIT8, VEL, Writer, ufixed } from './wire';
 
@@ -262,6 +262,26 @@ function readCapital(i: Reader, base: CapitalState): CapitalState {
   };
 }
 
+// ---------------------------------------------------------------- mode state
+
+/** One flags byte after the capitals says which of these blocks follow, in this order. Bit 2 is kept for the round state of Last Wing. */
+const HAS_MOMENTUM = 1;
+
+function writeMomentum(o: Writer, m: MomentumState): void {
+  o.u8((m.attacker === null ? 0 : m.attacker + 1) | (m.finale ? 4 : 0));
+  o.f32(m.bar);
+  o.f32(m.strength);
+}
+
+function readMomentum(i: Reader): MomentumState {
+  const b = i.u8();
+  const bar = i.f32();
+  const strength = i.f32();
+  // Written so that NaN fails too.
+  if (b > 7 || (b & 3) === 3 || !(Math.abs(bar) <= 1) || !(strength >= 0 && strength <= 1)) throw new RangeError('bad momentum');
+  return { bar, attacker: (b & 3) === 0 ? null : (((b & 3) - 1) as Team), strength, finale: (b & 4) !== 0 };
+}
+
 // ------------------------------------------------------------------- shots
 
 const SHOT_REPEATS = 3;
@@ -379,6 +399,8 @@ export class SnapshotEncoder {
     for (let n = 0; n < state.capitals.length; n++) {
       writeCapital(o, state.capitals[n]!, this.template.capitals[n]!);
     }
+    o.u8(state.momentum ? HAS_MOMENTUM : 0);
+    if (state.momentum) writeMomentum(o, state.momentum);
 
     let freshCount = 0;
     for (const r of this.shots.values()) if (r.sent < SHOT_REPEATS) freshCount++;
@@ -476,6 +498,8 @@ export class SnapshotDecoder {
     const baseCaps = this.template.capitals;
     const capitals: CapitalState[] = new Array(baseCaps.length);
     for (let n = 0; n < baseCaps.length; n++) capitals[n] = readCapital(i, baseCaps[n]!);
+    const blocks = i.u8();
+    const momentum = blocks & HAS_MOMENTUM ? readMomentum(i) : undefined;
     const seenCount = i.varint();
     if (seenCount > MAX_SHOTS) throw new RangeError('too many shots');
     // Grown as they are read: a short packet must not reserve room for what it only claims.
@@ -505,6 +529,7 @@ export class SnapshotDecoder {
       ships,
       projectiles: this.shotsAt(tick),
       capitals,
+      ...(momentum && { momentum }),
       rng,
       nextProjectileId,
     };
