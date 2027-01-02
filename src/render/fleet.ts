@@ -74,9 +74,8 @@ export class ShipView {
     this.lamps.visible = size !== 1;
     this.model.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      // Only the hull has a material of its own for each ship.
+      // Only the hull of a ship has this, and each ship its own.
       if (m?.userData.shade) m.userData.shade.value = size === 1 ? 1 : 0.3;
-      if (size !== 1 && m) { const tag = `${this.cls}/${this.team} ${o.type} ${o.name}`; console.error('DIAG set', tag, m.type, 'shade' in m.userData, m.userData.shade?.value); setTimeout(() => console.error('DIAG later', tag, this.size, (o as THREE.Mesh).material === m, m.userData.shade?.value, o.visible, o.parent?.visible, !!o.parent), 6000); }
     });
   }
 

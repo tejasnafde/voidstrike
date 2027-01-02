@@ -1,3 +1,6 @@
 [
-  {"name": "ll-boss-helios", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", 3000, "b", 12000]}
+  {"name": "ll-boss-helios", "path": "dev/render.html?view=chase&fixed&real", "width": 1280, "height": 720, "wait": 75000, "keys": ["h", "b", 3000, "b", 10000]},
+  {"name": "ll-boss-umbra", "path": "dev/render.html?view=chase&fixed&real", "width": 1280, "height": 720, "wait": 75000, "keys": ["h", "b", 10000]},
+  {"name": "ll-boss-helios-code", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", 3000, "b", 10000]},
+  {"name": "ll-boss-umbra-code", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "b", 10000]}
 ]
