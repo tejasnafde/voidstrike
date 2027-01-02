@@ -1,0 +1,6 @@
+[
+  { "name": "check-opening-art", "path": "src/ui/art/launch.webp", "width": 1280, "height": 720 },
+  { "name": "check-game-title", "path": "dev/ui.html?view=title&side=1&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000] },
+  { "name": "check-game-solo", "path": "dev/ui.html?view=title&side=1&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 1500], "keys": ["Enter", 2500] },
+  { "name": "check-game-loading", "path": "dev/ui.html?view=loadingroom&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500] }
+]

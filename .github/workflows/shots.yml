@@ -1,0 +1,46 @@
+name: Pictures
+
+# Takes the pictures listed in dev/shots.json, so that nobody's machine has to run a browser.
+# Ask for them with [shots] in the message of the last commit of a push to a hub/ branch, then:
+# gh run download <run id> -n shots -D <folder>
+on:
+  push:
+    branches: ['hub/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[shots]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Outside the repo: Playwright is not one of its dependencies.
+      - name: Install Playwright and its Chromium
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" playwright@1.56.1
+          "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+      - run: node dev/shots.mjs shots
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/playwright/node_modules/playwright/index.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: shots
+          path: shots/*.png
+          if-no-files-found: error
+          retention-days: 14
