@@ -1,12 +1,18 @@
 [
-  { "name": "check-game-title", "path": "dev/ui.html?view=title&side=1&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 3000] },
-  { "name": "check-game-solo", "path": "dev/ui.html?view=title&side=1&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 1500], "keys": ["Enter", 2500] },
-  { "name": "check-game-loading", "path": "dev/ui.html?view=loadingroom&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500] },
-  { "name": "hangar-0f", "path": "dev/render.html?view=hangar&fixed", "width": 1600, "height": 900, "wait": 40000, "keys": ["h", "n", 20000] },
-  { "name": "hangar-1i", "path": "dev/render.html?view=hangar&fixed", "width": 1600, "height": 900, "wait": 30000, "keys": ["h", "n", "n", 20000] },
-  { "name": "hangar-1f", "path": "dev/render.html?view=hangar&fixed", "width": 1600, "height": 900, "wait": 30000, "keys": ["h", "n", "n", "n", 20000] },
-  { "name": "spot-0", "path": "dev/render.html?view=photo&spot=0&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", 2000] },
-  { "name": "spot-1", "path": "dev/render.html?view=photo&spot=1&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", 2000] },
-  { "name": "spot-6", "path": "dev/render.html?view=photo&spot=6&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", 2000] },
-  { "name": "chase-kill", "path": "dev/render.html?view=chase&fixed", "width": 1280, "height": 720, "wait": 30000, "keys": ["h", "3", 2500] }
+  {"name": "01-title", "path": "dev/mock/menus/title.html", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "01-title-rejoin", "path": "dev/mock/menus/title.html?rejoin&news", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "02-solo-umbra", "path": "dev/mock/menus/solo.html", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "02-solo-helios", "path": "dev/mock/menus/solo.html?side=0&ship=bomber&mode=dogfight&at=2", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "02-solo-last-light", "path": "dev/mock/menus/solo.html?mode=light&at=4&ship=interceptor", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "03-lobby-host", "path": "dev/mock/menus/lobby.html?at=8", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "03-lobby-guest", "path": "dev/mock/menus/lobby.html?guest&side=0&at=3", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "04-end-victory", "path": "dev/mock/menus/end.html?side=0", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "04-end-defeat", "path": "dev/mock/menus/end.html?side=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "05-transition-1", "path": "dev/mock/menus/transitions.html?t=50", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "05-transition-2", "path": "dev/mock/menus/transitions.html?t=120", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "05-transition-3", "path": "dev/mock/menus/transitions.html?t=200", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
+  {"name": "still-hangar-umbra-fighter", "path": "dev/mock/menus/still.html?ship=fighter&side=1&time=6", "width": 1600, "height": 900, "wait": "body[data-ok]"},
+  {"name": "still-flagship-breaks", "path": "dev/mock/menus/still.html?pos=-620,190,1500&at=0,20,2130&fov=46&do=capital.1&run=24", "width": 1280, "height": 720, "wait": "body[data-ok]"},
+  {"name": "still-helios-flagship", "path": "dev/mock/menus/still.html?pos=560,-120,-2560&at=-150,90,-1950&fov=58", "width": 1280, "height": 720, "wait": "body[data-ok]"},
+  {"name": "still-chase", "path": "dev/mock/menus/still.html?follow=0&do=explodeTarget&run=10", "width": 1280, "height": 720, "wait": "body[data-ok]"}
 ]
