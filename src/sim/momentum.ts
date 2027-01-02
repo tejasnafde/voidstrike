@@ -8,15 +8,15 @@ import type { Ctx } from './world';
 
 export const MOMENTUM = {
   /** Share of the way from the middle to an end that one kill is worth. */
-  kill: 0.22,
+  kill: 0.34,
   /** Seconds a full attack lasts when no defender scores. */
-  attackSec: 80,
+  attackSec: 90,
   /** Share of the attack a defender's kill takes. */
-  defendKill: 0.1,
+  defendKill: 0.04,
   /** The reactor opens below this share of the hull, once the generators are down. */
-  reactorHull: 0.35,
+  reactorHull: 0.6,
   /** An attack that opens the reactor has at least this much left, so there is time for the run. */
-  finaleLeft: 0.5,
+  finaleLeft: 0.8,
   /** Where the bar stands after an attack, toward the side that held out. */
   rebound: 0.3,
 } as const;

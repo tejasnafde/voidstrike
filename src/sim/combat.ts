@@ -15,7 +15,7 @@ const DT = TICK_DT;
 export const POINTS = { kill: 10, turret: 5, shieldgen: 40, engine: 40, bridge: 60 } as const;
 export const RESPAWN_TIME = 5;
 const SPAWN_PROTECT = 2.5;
-export const CAPITAL_HULL_HP = 9000;
+export const CAPITAL_HULL_HP = 4000;
 /** Share of the capital's hull that goes with an engine or the bridge. */
 const HARDPOINT_HULL_SHARE = { engine: 0.12, bridge: 0.2 } as const;
 /** A crash counts as a kill for whoever hit you this recently. */

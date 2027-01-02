@@ -166,7 +166,7 @@ export interface HardpointSpec {
 }
 
 const turret = (localPos: Vec3, up: Vec3): HardpointSpec => ({ kind: 'turret', localPos, radius: 10, up, hp: 160 });
-const shieldgen = (localPos: Vec3, up: Vec3): HardpointSpec => ({ kind: 'shieldgen', localPos, radius: 25, up, hp: 2000 });
+const shieldgen = (localPos: Vec3, up: Vec3): HardpointSpec => ({ kind: 'shieldgen', localPos, radius: 25, up, hp: 600 });
 const engine = (x: number): HardpointSpec => ({ kind: 'engine', localPos: [x, 0, 392], radius: 30, up: [0, 0, 1], hp: 700 });
 
 /** Order is fixed: a hardpoint's id is its capital's id + 1 + its index here. */
