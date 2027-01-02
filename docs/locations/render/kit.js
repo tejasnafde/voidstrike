@@ -451,10 +451,11 @@ export class Billboards {
 }
 
 /** Trails from a fighter's engines back along its flight path. */
-export function trail(ribbons, ship, team, length, { bend = V(0, 0, 0), width = 0.9, gain = 1 } = {}) {
+export function trail(ribbons, ship, team, length, { bend = V(0, 0, 0), gain = 1 } = {}) {
+  const width = THREE.MathUtils.clamp(ship.object.position.distanceTo(ribbons.eye) / 260, 0.34, 7);
   ship.object.updateMatrixWorld(true);
   const back = V(0, 0, 1).applyQuaternion(ship.object.quaternion);
-  const tint = team ? hdr(1, 0.13, 0.05, 2.2 * gain) : hdr(0.16, 0.62, 1, 2.2 * gain);
+  const tint = team ? hdr(1, 0.10, 0.04, 2.4 * gain) : hdr(0.05, 0.42, 1, 1.9 * gain);
   for (const e of ship.engines) {
     const from = e.clone().applyMatrix4(ship.object.matrixWorld);
     const pts = Array.from({ length: 14 }, (_, i) => { const t = i / 13; return from.clone().addScaledVector(back, t * length).addScaledVector(bend, t * t); });

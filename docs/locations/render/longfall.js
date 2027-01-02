@@ -137,8 +137,8 @@ export function build(kit, shot) {
   const scene = new THREE.Scene();
   const wow = shot === 'wow';
   const camera = new THREE.PerspectiveCamera(wow ? 56 : 68, kit.width / kit.height, 2, 600000);
-  const sun = (wow ? V(-0.52, -0.235, -0.82) : V(-0.9, 0.10, -0.42)).normalize();
-  if (wow) { camera.position.set(-1480, 560, 5150); camera.lookAt(-120, -120, 0); camera.rotateZ(0.14); } else { camera.position.set(430, -2350, 560); camera.up.set(0.25, 0, -1); camera.lookAt(150, -3500, 240); }
+  const sun = (wow ? V(-0.03, -0.262, -0.96) : V(-0.97, -0.085, -0.30)).normalize();
+  if (wow) { camera.position.set(-1480, 560, 5150); camera.lookAt(-120, -120, 0); camera.rotateZ(0.14); } else { camera.position.set(350, -2330, 340); camera.up.set(0.3, 0, -1); camera.lookAt(205, -3500, 400); }
   camera.updateMatrixWorld(true);
   K.createSky(kit, scene, camera, SKY, { uSun: { value: sun } }, wow ? 0.55 : 0.5);
   scene.fog = new THREE.FogExp2(new THREE.Color(0.030, 0.008, 0.008), 0.000022);
@@ -195,17 +195,17 @@ export function build(kit, shot) {
     for (let i = 0; i < 26; i++) { const a = r() * 6.28; const p = top.clone().add(V(Math.cos(a) * 150, -20, Math.sin(a) * 150)); ribbons.add([p, p.clone().add(V(Math.cos(a) * 60, 160, Math.sin(a) * 60)), p.clone().add(V(Math.cos(a) * 240 * r(), 420 * r() + 160, Math.sin(a) * 240 * r()))], 7, hdr(1, 0.35, 0.08, 7), { gain: (t) => 1 - t * 0.8 }); }
     air.add(top, 900, hdr(1, 0.3, 0.06, 2.6));
     const at = (f, s, u) => camera.localToWorld(V(s, u, -f));
-    fly('fighter', 0, at(58, -19, -11), V(0.28, -0.18, -1), { roll: -0.4 });
-    fly('interceptor', 0, at(96, -52, 7), V(0.26, -0.16, -1), { roll: -0.3, boost: true });
-    fly('fighter', 0, at(170, -30, -46), V(0.28, -0.2, -1), { roll: -0.5 });
+    fly('fighter', 0, at(62, -17, -14), V(0.28, -0.18, -1), { roll: -0.4 });
+    fly('interceptor', 0, at(120, -66, 10), V(0.26, -0.16, -1), { roll: -0.3, boost: true });
+    fly('fighter', 0, at(175, -84, -52), V(0.28, -0.2, -1), { roll: -0.5 });
     const hit = line(-1250).add(V(170, 0, 190));
-    air.blast(hit, 120, r);
+    air.blast(hit, 150, r);
     K.lamp(scene, hit.clone().add(V(40, 0, 160)), new THREE.Color(1, 0.42, 0.12), 16, 260);
     for (let i = 0; i < 4; i++) fly('interceptor', 1, V(500 + i * 120, 240 - 80 * i, -900 + 150 * i), V(0.1, -0.5, 1), { tail: 600 });
   } else {
     const f = V(0, 0, 0); camera.getWorldDirection(f);
     const at = (a, b, c) => camera.localToWorld(V(b, c, -a));
-    fly('interceptor', 0, at(24, 0, -5.4), f.clone().add(V(-0.05, 0, 0)), { roll: 0.5, boost: true, tail: 50 });
+    fly('fighter', 0, at(26, 0, -6.4), f.clone().add(V(-0.05, 0, 0)), { roll: 0.5, boost: true, tail: 50 });
     fly('fighter', 1, at(330, 26, 52), f.clone().add(V(-0.12, 0, -0.05)), { roll: -0.7, tail: 260 });
     fly('fighter', 0, at(210, 74, -40), f.clone().add(V(-0.16, 0, 0)), { roll: 0.9, tail: 160 });
     const hit = line(-3500).add(V(150, 30, 120));
@@ -220,5 +220,5 @@ export function build(kit, shot) {
   }
   ribbons.addTo(scene);
   air.addTo(scene, key);
-  return { scene, camera, sun: wow ? sun : null, overlay, look: { exposure: wow ? 1.05 : 1.1, speed: wow ? 0 : 0.7, glare: 0.5 } };
+  return { scene, camera, sun: wow ? sun : null, overlay, look: { exposure: wow ? 1.05 : 1.1, speed: wow ? 0 : 0.16, glare: 0.35 } };
 }

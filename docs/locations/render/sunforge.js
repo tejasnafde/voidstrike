@@ -16,7 +16,6 @@ vec3 ramp(float t){
 vec3 sky(vec3 d){
   vec3 o = uEye * .001 + vec3(0., R + H, 0.);
   float b = dot(o, d), c = dot(o, o) - R * R, disc = b * b - c;
-  float az = atan(d.x, d.z);
   if (b < 0. && disc > 0.) {
     float t = -b - sqrt(disc);
     vec3 p = o + d * t;
@@ -26,16 +25,18 @@ vec3 sky(vec3 d){
     float fil = ridged(p * vec3(.11, .11, .19) + w * 1.6, 5);
     float fine = ridged(p * .55 + w * 4., 4) * (1. - far);
     float gran = gnoise(p * 2.2) * (1. - smoothstep(6., 22., t));
-    float heat = .16 + .62 * fil * (.62 + 1.1 * big) + .16 * fine + .07 * gran + .2 * big;
+    float heat = .02 + .62 * fil * (.55 + 1.5 * big) + .20 * fine * (.4 + fil) + .07 * gran + .30 * big;
     float rim = exp(-max(0., dot(normalize(p), -d)) * 16.);
-    return ramp(heat + uFlare * .12) + vec3(1.25, .26, .035) * rim * 1.1;
+    return ramp(heat + uFlare * .14) * .8 + vec3(1.25, .22, .03) * rim * .75;
   }
-  float h = (b < 0. ? sqrt(max(0., dot(o, o) - b * b)) : length(o)) - R;
-  float ray = .62 + .7 * fbm(vec3(az * 9., h * .018, 2.), 4);
-  vec3 col = vec3(1.25, .24, .03) * exp(-h / 2.6) * 1.1 + vec3(.55, .07, .012) * exp(-h / 11.) * ray + vec3(.11, .012, .006) * exp(-h / 42.) * ray;
+  // Height over the edge of the star, in units of a third of a degree.
+  float h = max(0., asin(clamp(d.y, -1., 1.)) + acos(R / length(o))) * 172.;
+  vec3 round = vec3(d.x, 0., d.z) / max(1e-3, length(d.xz));
+  float ray = .45 + 1.1 * max(0., fbm(round * 7. + vec3(0., h * .02, 0.), 4) + .35);
+  vec3 col = vec3(1.25, .24, .03) * exp(-h / 2.6) * 1.1 + vec3(.42, .045, .010) * exp(-h / 11.) * ray + vec3(.085, .009, .006) * exp(-h / 40.) * ray;
   // Prominences standing on the edge.
-  float arch = ridged(vec3(az * 7., h * .075 - .3 * sin(az * 6.), 4.), 4);
-  col += vec3(2.1, .36, .05) * pow(arch, 3.) * exp(-h / 9.) * smoothstep(.1, .5, gnoise(vec3(az * 3.1, 0., 7.)) + .12);
+  float arch = ridged(round * 6. + vec3(0., h * .085, 0.), 4);
+  col += vec3(2.1, .36, .05) * pow(arch, 3.) * exp(-h / 9.) * smoothstep(.05, .4, gnoise(round * 3.4 + 7.));
   float neb = fbm(d * 2.2 + 4., 5);
   col += vec3(.035, .0075, .008) * smoothstep(-.1, .5, neb) + vec3(.004, .006, .011);
   return col + vec3(.8, .78, .75) * stars(d, .012) * smoothstep(4., 30., h);
@@ -89,7 +90,7 @@ function shield(w, radius, r, crowd) {
       const p = a.clone().lerp(b, i / 8);
       w.paint(PAINT.dark, 1);
       w.hull.box(p.x, 46, p.z, 7, 92, 84, new THREE.Euler(0, yaw + Math.PI / 2, 0));
-      w.lamps.color = HOT.clone().multiplyScalar(0.10 + 0.13 * r());
+      w.lamps.color = hdr(1, 0.10, 0.015, 0.10 + 0.34 * r() ** 2);
       w.lamps.box(p.x, 46, p.z, 7.6, 62, 60, new THREE.Euler(0, yaw + Math.PI / 2, 0));
     }
   }
@@ -144,7 +145,7 @@ export function build(kit, shot) {
   scene.fog = new THREE.FogExp2(new THREE.Color(0.12, 0.016, 0.005), wow ? 0.000045 : 0.00006);
 
   // Light comes straight up from the star, so the shields throw columns of shade.
-  K.keyLight(scene, V(0.10, -1, 0.16), new THREE.Color(1, 0.42, 0.13), wow ? 9 : 26, V(0, 300, wow ? 1200 : 900), wow ? 5200 : 3200);
+  K.keyLight(scene, V(0.10, -1, 0.16), new THREE.Color(1, 0.42, 0.13), wow ? 9 : 20, V(0, 300, wow ? 1200 : 900), wow ? 5200 : 3200);
   K.fillLight(scene, V(0.5, 1, 0.8), new THREE.Color(0.30, 0.42, 0.62), wow ? 0.5 : 0.34);
 
   for (const p of MAP.plates) {
@@ -178,10 +179,11 @@ export function build(kit, shot) {
 
   const fighters = [];
   const fly = (cls, team, pos, look, o = {}) => { const s = K.addShip(scene, cls, team, pos, look, o); fighters.push(s); K.trail(ribbons, s, team, o.tail ?? 130, { gain: 0.9 }); return s; };
+  const at = (f, s, u) => camera.localToWorld(V(s, u, -f));
   if (wow) {
-    fly('fighter', 0, V(1196, 913, 5292), V(-0.24, -0.02, -1), { roll: 0.25 });
-    fly('interceptor', 0, V(1244, 922, 5262), V(-0.2, -0.03, -1), { roll: -0.1, boost: true });
-    fly('bomber', 0, V(1120, 906, 5215), V(-0.22, -0.03, -1), { roll: 0.1 });
+    fly('fighter', 0, at(66, 6, -15), V(-0.3, -0.05, -1), { roll: 0.32 });
+    fly('interceptor', 0, at(112, 50, 6), V(-0.3, -0.06, -1), { roll: 0.2, boost: true });
+    fly('bomber', 0, at(150, 58, -46), V(-0.3, -0.05, -1), { roll: 0.28 });
     for (let i = 0; i < 5; i++) fly(['fighter', 'interceptor'][i % 2], 1, V(300 + i * 90, 640 + i * 30, -1400 + i * 70), V(0.1, 0, 1), { tail: 600 });
   } else playFlare(scene, camera, fly, ribbons, air, r);
   ribbons.addTo(scene);
@@ -191,7 +193,7 @@ export function build(kit, shot) {
     warn: 'FLARE  -  next shade 410 m', speed: 318, shield: 41,
     marks: [mark(camera, fighters[2], 1, 'Gristle  390 m'), mark(camera, fighters[1], 0, 'Pascal')],
   };
-  return { scene, camera, sun: null, overlay, look: wow ? { exposure: 0.95 } : { exposure: 0.9, speed: 0.35 } };
+  return { scene, camera, sun: null, overlay, look: wow ? { exposure: 0.95 } : { exposure: 0.95, speed: 0.12 } };
 }
 
 export function mark(camera, ship, team, label) {
@@ -218,7 +220,7 @@ function playFlare(scene, camera, fly, ribbons, air, r) {
        float k = exp(-max(0., y) / 620.) * streak + .9 * tongue * exp(-max(0., y) / 260.);
        outColor = vec4(mix(vec3(1., .16, .02), vec3(1., .46, .13), exp(-y / 300.)) * k * uGain, 0.);
      }`,
-    { uGain: { value: 0.62 } },
+    { uGain: { value: 0.17 } },
     { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide },
   );
   for (const p of MAP.plates) {
@@ -237,8 +239,8 @@ function playFlare(scene, camera, fly, ribbons, air, r) {
     for (let s = 0; s < 3; s++) ribbons.add(arch.map((p) => p.clone().add(V((r() - 0.5) * 60, s * 26, (r() - 0.5) * 60))), 9 + 10 * r(), hdr(1, 0.3, 0.05, 2.6), { core: 2, flow: 0.01 });
   }
   for (let i = 0; i < 260; i++) {
-    const p = at(60 + r() * 900, (r() - 0.5) * 700, -160 + r() * 420);
-    ribbons.add([p, p.clone().add(V(4, 16 + r() * 26, 3))], 0.5 + r() * 0.9, hdr(1, 0.4, 0.1, 6));
+    const p = at(120 + r() * 900, (r() - 0.5) * 700, -160 + r() * 420);
+    ribbons.add([p, p.clone().add(V(4, 16 + r() * 26, 3))], 0.16 + r() * 0.3, hdr(1, 0.4, 0.1, 5));
   }
   const burn = at(390, 52, 26);
   air.add(burn, 46, hdr(1, 0.3, 0.06, 2.5));

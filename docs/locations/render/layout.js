@@ -50,7 +50,7 @@ export const LONGFALL = {
 
 export const HINGE = {
   berth: 3600, // from the gate, one flagship on each side
-  aperture: 740,
+  aperture: 790,
   ring: 930,
   tube: 105,
   shards: [{ x: -2700, y: 500, r: 240 }, { x: 2600, y: -600, r: 240 }],

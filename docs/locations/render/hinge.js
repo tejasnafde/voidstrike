@@ -24,7 +24,7 @@ vec3 sky(vec3 d){
     float heat = .10 + .55 * crust * (.5 + .9 * smoothstep(-.3, .4, fbm(n * 1.7 + 4., 3))) + .17 * fine;
     vec3 c = mix(vec3(.035, .003, .002), vec3(.62, .045, .008), smoothstep(.1, .42, heat));
     c = mix(c, vec3(1.9, .34, .045), smoothstep(.42, .8, heat));
-    return c * (.35 + .75 * pow(z, .5)) + vec3(.9, .10, .015) * pow(1. - z, 4.);
+    return c * .72 * (.25 + .85 * pow(z, .6)) + vec3(.9, .10, .015) * pow(1. - z, 4.);
   }
   float e = (a - R) / R;
   float ray = .5 + .9 * smoothstep(-.3, .5, fbm(vec3(cos(ang) * 3., sin(ang) * 3., e * 1.3), 4));
@@ -113,8 +113,8 @@ function opening(target, radius, seed, colour, surge) {
        vec2 push = vQ / uR * exp(-e * 15.) * .05 + .0035 * vec2(gnoise(vec3(vQ / 120., 1.)), gnoise(vec3(vQ / 120., 7.))) * exp(-e * 4.);
        vec3 c = texture(uFar, gl_FragCoord.xy / uSize - push).rgb;
        float fil = pow(ridged(vec3(vQ / uR * 3.4, uSeed + 2.), 5), 4.);
-       c += uTint * (exp(-e * 75.) * 4.5 + exp(-e * 15.) * .5 + fil * exp(-e * 8.) * (1.2 + 3. * uSurge));
-       float wave = exp(-pow((r - .55) * 26., 2.)) * uSurge; c += uTint * wave * .35 * (.4 + fil * 3.);
+       c += uTint * (exp(-e * 85.) * 4.5 + exp(-e * 17.) * .22 + fil * exp(-e * 13.) * (.5 + 1.1 * uSurge));
+       float wave = exp(-pow((r - .55) * 26., 2.)) * uSurge; c += uTint * wave * .13 * (.3 + fil * 3.);
        outColor = vec4(c, 1.);
      }`,
     { uFar: { value: target.texture }, uSize: { value: new THREE.Vector2(target.width, target.height) }, uR: { value: radius }, uSeed: { value: seed }, uTint: { value: colour }, uSurge: { value: surge } },
@@ -140,20 +140,20 @@ export function build(kit, shot) {
   const camera = new THREE.PerspectiveCamera(wow ? 50 : 64, kit.width / kit.height, 2, 200000);
   if (wow) { camera.position.set(330, 395, 4330); camera.lookAt(-30, 60, 0); } else { camera.position.set(-470, 150, 470); camera.lookAt(-330, 128, 0); camera.rotateZ(0.16); }
   camera.updateMatrixWorld(true);
-  const teal = hdr(0.22, 1, 0.78, 1.7);
+  const teal = hdr(0.16, 1, 0.74, 1.15);
 
   // ------------------------------------------------ Cinder, where the camera is
   const sun = V(wow ? -0.50 : -0.80, wow ? 0.20 : 0.16, -0.82).normalize();
   K.createSky(kit, scene, camera, CINDER, { uSun: { value: sun } }, 0.8);
   scene.fog = new THREE.FogExp2(new THREE.Color(0.030, 0.006, 0.004), 0.00005);
-  K.keyLight(scene, wow ? V(-0.9, 0.55, 0.10) : V(-0.7, 0.5, 0.35), new THREE.Color(1, 0.33, 0.12), 7.5, V(0, 0, wow ? 2000 : 0), wow ? 3600 : 1700);
+  K.keyLight(scene, wow ? V(-0.9, 0.55, 0.10) : V(-0.7, 0.5, 0.35), new THREE.Color(1, 0.38, 0.17), 7.5, V(0, 0, wow ? 2000 : 0), wow ? 3600 : 1700);
   K.fillLight(scene, V(0.3, -0.5, 1), new THREE.Color(0.42, 0.18, 0.16), 0.5);
   const near = new K.Works(kit);
   gate(near, r, teal);
   for (const s of MAP.shards) { const keep = new THREE.Matrix4(); near.frame(new THREE.Matrix4().makeScale(0.34, 0.34, 0.34).setPosition(s.x, s.y, 0)); leaf(near, 20, 210, 0.1, r, teal); leaf(near, 240, 330, 0, r, teal); near.frame(keep); }
   near.addTo(scene);
   K.addCapital(scene, 0, V(0, 0, MAP.berth), -Math.PI / 2);
-  K.addRocks(kit, scene, rocks(r, 70, new THREE.Color(1.5, 0.75, 0.6), [[V(0, 0, MAP.berth), 1500], [V(0, 0, 0), 1500], [camera.position, 900], [V(0, 0, 1900), 900]], 1));
+  K.addRocks(kit, scene, rocks(r, 70, new THREE.Color(1.5, 0.75, 0.6), [[V(0, 0, MAP.berth), 1500], [V(0, 0, 0), 1500], [camera.position, 900], [V(0, 0, 1900), 900]], 1), 12);
   K.lamp(scene, V(0, 0, 260), new THREE.Color(0.25, 1, 0.80), 2.4, 900);
 
   // ------------------------------------------------ Verdigris, behind the opening
@@ -161,8 +161,8 @@ export function build(kit, shot) {
   const moon = V(0.36, 0.20, -0.9).normalize(); const key = V(0.85, 0.5, 0.35).normalize();
   K.createSky(kit, far, camera, VERDIGRIS, { uMoon: { value: moon }, uKey: { value: key } }, 1.0);
   far.fog = new THREE.FogExp2(new THREE.Color(0.018, 0.075, 0.064), 0.000085);
-  K.keyLight(far, key, new THREE.Color(0.78, 1, 0.86), 6.5, V(0, 0, -2600), 3600);
-  K.fillLight(far, V(-0.6, -0.4, 1), new THREE.Color(1, 0.25, 0.1), 0.7);
+  K.keyLight(far, key, new THREE.Color(0.82, 1, 0.88), 9, V(0, 0, -2600), 3600);
+  K.fillLight(far, V(-0.3, 0.3, 1), new THREE.Color(0.45, 1, 0.82), 1.1);
   const wr = new K.Works(kit);
   // Dead gates in a row, and the slabs of the yard that made them.
   for (const [x, y, z, k, a, b, t] of [[-1500, 380, -5200, 1.15, 30, 250, 0.4], [1900, -700, -6400, 1.5, 100, 320, 0.9], [-2600, -900, -7800, 1.7, -40, 140, 1.4], [300, 900, -9800, 1.9, 60, 300, 0.2]]) {
@@ -182,7 +182,7 @@ export function build(kit, shot) {
   }
   wr.addTo(far);
   K.addCapital(far, 1, V(0, 0, -MAP.berth), -Math.PI / 2);
-  K.addRocks(kit, far, rocks(r, 46, new THREE.Color(0.7, 1.25, 1.05), [[V(0, 0, -MAP.berth), 1400], [V(0, 0, 0), 900], [V(0, 0, -1900), 700]], -1), 14);
+  K.addRocks(kit, far, rocks(r, 46, new THREE.Color(0.7, 1.25, 1.05), [[V(0, 0, -MAP.berth), 1400], [V(0, 0, 0), 900], [V(0, 0, -1900), 700]], -1), 9);
 
   const ribbons = new K.Ribbons(camera.position); const air = new K.Billboards(camera);
   const ribbons2 = new K.Ribbons(camera.position); const air2 = new K.Billboards(camera);
@@ -191,7 +191,7 @@ export function build(kit, shot) {
   const at = (f, s, u) => camera.localToWorld(V(s, u, -f));
   // Arcs that crawl over the inner face of the ring.
   const rim = (a, k) => V(Math.cos(a) * k, Math.sin(a) * k, (r() - 0.5) * 60);
-  for (let i = 0; i < (wow ? 7 : 12); i++) { const a = r() * 6.28; ribbons.lightning(rim(a, 830), rim(a + 0.25 + r() * 0.35, 810), hdr(0.3, 1, 0.8, 6), wow ? 5 : 2.6, r, { depth: 1, jag: 0.14, steps: 5 }); }
+  for (let i = 0; i < (wow ? 5 : 12); i++) { const a = r() * 6.28; ribbons.lightning(rim(a, 830), rim(a + 0.25 + r() * 0.35, 810), hdr(0.3, 1, 0.8, 6), wow ? 2.4 : 2.2, r, { depth: 1, jag: 0.14, steps: 5 }); }
   const target = new THREE.WebGLRenderTarget(kit.width, kit.height, { type: THREE.HalfFloatType, samples: 4 });
   const door = opening(target, MAP.aperture, 3.7, teal, wow ? 0.15 : 1);
   scene.add(door);
@@ -199,9 +199,9 @@ export function build(kit, shot) {
 
   let overlay = null;
   if (wow) {
-    fly('a', 0, 'fighter', 0, at(64, -20, -7), V(-0.08, -0.06, -1), { roll: 0.25 });
-    fly('b', 0, 'interceptor', 0, at(112, 4, 7), V(-0.08, -0.07, -1), { roll: 0.1, boost: true });
-    fly('c', 0, 'bomber', 0, at(150, 46, -14), V(-0.1, -0.06, -1), { roll: 0.15 });
+    fly('a', 0, 'fighter', 0, at(66, -14, -5), V(-0.08, -0.06, -1), { roll: 0.25 });
+    fly('b', 0, 'interceptor', 0, at(125, 42, 20), V(-0.08, -0.07, -1), { roll: 0.1, boost: true });
+    fly('c', 0, 'bomber', 0, at(160, 74, -20), V(-0.1, -0.06, -1), { roll: 0.15 });
     for (let i = 0; i < 4; i++) fly(`u${i}`, 1, 'fighter', 1, V(-160 + i * 120, 90 - 40 * i, -900 - 140 * i), V(0.05, 0, 1), { tail: 700 });
     const hit = V(260, -120, -1500); air2.blast(hit, 60, r);
   } else {
@@ -210,13 +210,13 @@ export function build(kit, shot) {
     fly('foe', 1, 'fighter', 1, V(-250, 236, -420), V(0.5, 0.05, -1), { roll: -0.8, tail: 240 });
     fly('mate', 1, 'interceptor', 0, V(-60, 40, -260), V(0.1, 0.1, -1), { roll: 0.5, tail: 200 });
     for (const s of [-3.2, 3.2]) { const from = at(70, s, -3); ribbons.bolt(from, ships.foe.object.position.clone().sub(from).normalize(), 34, 0, 0.5); const q = at(700, s + 30, 20); ribbons2.bolt(q, ships.foe.object.position.clone().sub(q).normalize(), 40, 0, 0.8); }
-    for (let i = 0; i < 150; i++) { const p = at(30 + r() * 420, (r() - 0.5) * 360, (r() - 0.5) * 240); if (p.z > 20) ribbons.add([p, p.clone().addScaledVector(p.clone().multiplyScalar(-1).setZ(-300).normalize(), 8 + r() * 18)], 0.13 + r() * 0.3, hdr(0.5, 1, 0.85, 1.1)); }
+    for (let i = 0; i < 150; i++) { const p = at(30 + r() * 420, (r() - 0.5) * 360, (r() - 0.5) * 240); if (p.z > 20) ribbons.add([p, p.clone().addScaledVector(p.clone().multiplyScalar(-1).setZ(-300).normalize(), 8 + r() * 18)], 0.07 + r() * 0.14, hdr(0.5, 1, 0.85, 1.1)); }
     overlay = { warn: 'SURGE IN 1.6 s', speed: 342, shield: 72, marks: [mark(camera, ships.foe, 1, 'Talon  910 m'), mark(camera, ships.mate, 0, 'Pascal')] };
   }
   for (const [g, a, s] of [[ribbons, air, scene], [ribbons2, air2, far]]) { g.addTo(s); if (a.list.length) a.addTo(s, V(0, 1, 0)); }
 
   return {
-    scene, camera, overlay, look: { exposure: 1.05, speed: wow ? 0 : 0.35 },
+    scene, camera, overlay, look: { exposure: 1.05, speed: wow ? 0 : 0.12 },
     before(k, cam) { k.gl.setRenderTarget(target); k.gl.clear(); k.gl.render(far, cam); k.gl.setRenderTarget(null); },
   };
 }

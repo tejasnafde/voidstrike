@@ -13,7 +13,7 @@ export const ENEMY = '#ff4f43';
 export function hud({ marks = [], warn = '', dead = false, shield = 65, hull = 110, speed = 320 }, w, h) {
   const svg = el('svg', { width: w, height: h, viewBox: '0 0 1600 900', 'font-family': FONT });
   const put = (...a) => svg.append(el(...a));
-  const ink = dead ? '#e8ecee55' : '#e8ecee';
+  const ink = dead ? '#ff8f86aa' : '#e8ecee';
   const jag = dead ? '34 9 5 22 60 14' : 'none';
   for (const s of [-1, 1]) for (const [d, sw] of [[170, 4], [180, 1.6]]) {
     put('path', { d: `M${800 + s * (d - 50)} 285 L${800 + s * d} 340 V500 L${800 + s * (d - 50)} 555`, fill: 'none', stroke: ink, 'stroke-width': sw, 'stroke-dasharray': jag });

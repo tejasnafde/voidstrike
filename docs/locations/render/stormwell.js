@@ -8,10 +8,10 @@ const BOLT = hdr(0.72, 0.70, 1, 13);
 /** Light inside cloud, shared by the walls, the floor and the puffs. */
 const CLOUD = /* glsl */ `
 uniform vec3 uFlashAt[3]; uniform vec3 uFlash[3]; uniform vec3 uEye; uniform float uFloor;
-vec3 murk(vec3 d){ return mix(vec3(.060, .014, .010), vec3(.020, .013, .022), smoothstep(-.35, .30, d.y)); }
+vec3 murk(vec3 d){ return mix(vec3(.060, .012, .008), vec3(.012, .008, .014), smoothstep(-.35, .30, d.y)); }
 vec3 cloudLight(vec3 p, vec3 n, float cavity){
   float depth = exp(-max(0., p.y - uFloor) / 2300.);
-  vec3 c = vec3(.040, .024, .038) * (.35 + .65 * max(0., n.y)) * cavity;
+  vec3 c = vec3(.022, .013, .021) * (.35 + .65 * max(0., n.y)) * cavity;
   c += vec3(1.25, .20, .045) * depth * (.16 + .95 * max(0., -n.y * .75 + .25)) * cavity;
   for (int i = 0; i < 3; i++) {
     vec3 to = uFlashAt[i] - p; float q = dot(to, to) / 1e6;
@@ -26,9 +26,9 @@ uniform float uFloor; uniform float uKind; out vec3 vP; out vec3 vN;
 vec3 place(vec2 u){
   float a = u.x * 6.2831853;
   if (uKind < .5) {
-    float y = mix(-5200., 9500., u.y);
+    float y = mix(-5200., 15000., u.y);
     vec3 q = vec3(cos(a) * 3.1, y / 2600. - a * .55, sin(a) * 3.1);
-    float r = 8300. + 2600. * smoothstep(500., 9500., y) - 900. * smoothstep(-1500., -5000., y);
+    float r = 8600. + 1200. * smoothstep(500., 4500., y) - 5600. * smoothstep(5000., 15000., y) - 900. * smoothstep(-1500., -5000., y);
     r -= 2300. * (fbm(q, 4) + .25 * ridged(q * 1.7, 3));
     return vec3(cos(a) * r, y, sin(a) * r);
   }
@@ -50,7 +50,7 @@ void main(){
   float s = 1250., e = .05; vec3 q = w / s; float h = puff(q);
   vec3 g = vec3(puff(q + vec3(e, 0., 0.)), puff(q + vec3(0., e, 0.)), puff(q + vec3(0., 0., e))) - h;
   vec3 n = normalize(normalize(vN) - g / e * .42);
-  float cavity = .30 + .95 * smoothstep(.25, .85, h);
+  float cavity = .16 + 1.15 * smoothstep(.22, .85, h);
   vec3 c = cloudLight(p, n, cavity);
   if (uKind > .5) {
     // The deep layer burns through the gaps in the floor.
@@ -131,7 +131,7 @@ export function build(kit, shot) {
   const scene = new THREE.Scene();
   const wow = shot === 'wow';
   const camera = new THREE.PerspectiveCamera(wow ? 58 : 66, kit.width / kit.height, 2, 100000);
-  if (wow) { camera.position.set(-1750, -820, 5150); camera.lookAt(60, 330, 0); } else { camera.position.set(1560, -560, 560); camera.lookAt(260, 420, -160); camera.rotateZ(-0.2); }
+  if (wow) { camera.position.set(-1750, -820, 5150); camera.lookAt(60, 330, 0); } else { camera.position.set(2380, -760, 1420); camera.lookAt(-60, 900, 30); camera.rotateZ(-0.16); }
   camera.updateMatrixWorld(true);
 
   const hit = wow ? V(MAP.masts[1].x, MAP.masts[1].top, MAP.masts[1].z) : V(0, MAP.riser.top, 0);
@@ -140,7 +140,7 @@ export function build(kit, shot) {
     : [[V(-3600, 3300, -2200), hdr(0.62, 0.55, 1, 3.4)], [V(-900, 4200, -5200), hdr(0.6, 0.5, 1, 1.6)], [V(-5200, 300, 1500), hdr(0.7, 0.3, 0.5, 0.8)]];
   const uniforms = { uFlashAt: { value: flashes.map((f) => f[0]) }, uFlash: { value: flashes.map((f) => f[1]) }, uFloor: { value: MAP.floor } };
   K.createSky(kit, scene, camera, `${CLOUD.replace('uniform vec3 uEye;', '')}
-    vec3 sky(vec3 d){ return murk(d) * 1.6 + vec3(.9, .13, .03) * smoothstep(-.15, -.9, d.y) + uFlash[0] * .05 * pow(max(0., dot(d, normalize(uFlashAt[0]))), 4.) + vec3(.05, .034, .045) * smoothstep(.55, 1., d.y); }`, uniforms, 0.9);
+    vec3 sky(vec3 d){ return murk(d) * 1.6 + vec3(.9, .13, .03) * smoothstep(-.15, -.9, d.y) + uFlash[0] * .05 * pow(max(0., dot(d, normalize(uFlashAt[0]))), 4.) + vec3(.16, .15, .20) * smoothstep(.45, 1., d.y); }`, uniforms, 0.9);
   for (const [kind, seg] of [[0, [220, 80]], [1, [180, 90]]]) {
     const m = K.shader(WALL_VERT, WALL_FRAG, { ...uniforms, uEye: { value: camera.position.clone() }, uKind: { value: kind } }, { side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, ...seg), m);
@@ -150,7 +150,7 @@ export function build(kit, shot) {
   scene.fog = new THREE.FogExp2(new THREE.Color(0.036, 0.014, 0.014), 0.000085);
 
   const key = flashes[0][0].clone().add(V(0, 600, 0));
-  K.keyLight(scene, key, new THREE.Color(0.66, 0.66, 1), wow ? 3.6 : 7, V(0, 500, wow ? 1500 : 0), wow ? 4200 : 2600);
+  K.keyLight(scene, key, new THREE.Color(0.66, 0.66, 1), wow ? 3.6 : 5.5, V(0, 500, wow ? 1500 : 0), wow ? 4200 : 2600);
   K.fillLight(scene, V(0.15, -1, 0.35), new THREE.Color(1, 0.22, 0.06), wow ? 4.4 : 3.2);
   K.fillLight(scene, V(-0.6, 0.5, 1), new THREE.Color(0.5, 0.45, 0.62), 0.5);
 
@@ -194,19 +194,19 @@ export function build(kit, shot) {
   if (wow) {
     ribbons.lightning(V(3300, 4300, -3300), hit, BOLT, 15, r, { depth: 3 });
     ribbons.lightning(V(-5100, 3600, -4700), V(-4600, -900, -5300), BOLT.clone().multiplyScalar(0.35), 14, r, { depth: 2 });
-    air.add(hit, 800, hdr(0.6, 0.6, 1, 2.2));
+    air.add(hit, 560, hdr(0.5, 0.5, 1, 0.9));
     K.lamp(scene, hit, new THREE.Color(0.66, 0.68, 1), 14, 420);
     const at = (f, s, u) => V(f, u, -s).applyQuaternion(new THREE.Quaternion()).applyMatrix4(new THREE.Matrix4().makeBasis(V(0.33, 0.2, -0.93).normalize(), V(0, 1, 0), V(-0.93, 0, -0.33).normalize())).add(camera.position);
-    fly('fighter', 0, at(62, -17, -3), V(0.3, 0.2, -1), { roll: -0.35 });
-    fly('interceptor', 0, at(105, 8, 8), V(0.28, 0.22, -1), { roll: -0.2, boost: true });
-    fly('bomber', 0, at(150, -62, 20), V(0.3, 0.2, -1), { roll: -0.15 });
+    fly('fighter', 0, at(62, -19, -9), V(0.3, 0.2, -1), { roll: -0.35 });
+    fly('interceptor', 0, at(118, 14, -32), V(0.28, 0.22, -1), { roll: -0.2, boost: true });
+    fly('bomber', 0, at(150, -84, 24), V(0.3, 0.2, -1), { roll: -0.15 });
     for (let i = 0; i < 4; i++) fly('fighter', 1, V(900 + i * 110, 120 + 60 * i, -900 + i * 90), V(-0.3, -0.1, 1), { tail: 600 });
   } else playUpdraft(scene, camera, fly, ribbons, air, r, hit, dark);
   ribbons.addTo(scene);
   air.addTo(scene, V(0, -1, 0), 3);
 
   const overlay = wow ? null : { dead: true, warn: 'INSTRUMENTS OUT', marks: [] };
-  return { scene, camera, overlay, look: { exposure: wow ? 1.15 : 1.05, speed: wow ? 0 : 0.5 } };
+  return { scene, camera, overlay, look: { exposure: wow ? 1.15 : 1.05, speed: wow ? 0 : 0.14 } };
 }
 
 /** Thrown upward in a rising column while the riser takes the strike. */
@@ -218,16 +218,16 @@ function playUpdraft(scene, camera, fly, ribbons, air, r, hit, dark) {
   fly('fighter', 1, at(260, -44, 34), f.clone().add(V(0.2, 0.5, 0)), { roll: -0.9, tail: 180 });
   fly('interceptor', 0, at(330, 78, -22), f.clone().add(V(0, 0.3, 0)), { roll: 0.9, tail: 160 });
   ribbons.lightning(V(-2200, 6200, -1900), hit, BOLT, 17, r, { depth: 3 });
-  const deck = V(300, 900, 220);
+  const deck = V(330, 905, 200);
   ribbons.lightning(hit, deck, BOLT, 12, r, { depth: 1, jag: 0.09 });
   ribbons.lightning(deck, V(MAP.masts[5].x, MAP.masts[5].top, MAP.masts[5].z), BOLT, 9, r, { depth: 3, jag: 0.13 });
   ribbons.lightning(deck, V(560, 30, 260), BOLT, 8, r, { depth: 1 });
-  for (const [p, k] of [[hit, 1500], [deck, 620], [V(MAP.masts[5].x, MAP.masts[5].top, MAP.masts[5].z), 500]]) air.add(p, k, hdr(0.6, 0.6, 1, 1.9));
-  K.lamp(scene, deck.clone().add(V(160, 80, 120)), new THREE.Color(0.68, 0.7, 1), 20, 420);
+  for (const [p, k] of [[hit, 900], [deck, 420], [V(MAP.masts[5].x, MAP.masts[5].top, MAP.masts[5].z), 400]]) air.add(p, k, hdr(0.5, 0.5, 1, 0.8));
+  K.lamp(scene, deck.clone().add(V(160, 80, 120)), new THREE.Color(0.68, 0.7, 1), 7, 420);
   // Air streaming up past the ship.
   for (let i = 0; i < 230; i++) {
     const p = at(30 + r() * 700, (r() - 0.5) * 420, (r() - 0.5) * 300);
-    ribbons.add([p, p.clone().add(V(0, 12 + r() * 34, 0))], 0.16 + r() * 0.5, hdr(0.9, 0.5, 0.4, 0.9));
+    ribbons.add([p, p.clone().add(V(0, 12 + r() * 34, 0))], 0.10 + r() * 0.2, hdr(0.9, 0.5, 0.4, 0.9));
   }
   for (let i = 0; i < 11; i++) {
     const a = (i / 11) * 6.28;
