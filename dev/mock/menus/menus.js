@@ -33,6 +33,7 @@ const S = {
 };
 const root = document.createElement('div');
 root.id = 'vs';
+root.classList.toggle('notext', q.has('notext'));
 document.body.append(root);
 
 // ------------------------------------------------------------------ the parts

@@ -21,8 +21,8 @@ body { margin: 0; height: 100vh; overflow: hidden; background: #060507; }
 /* A still picture where the game draws its live hangar. */
 .bg { position: absolute; inset: 0; background: center/cover no-repeat; transform-origin: 50% 50%; }
 .bg.on-title { transform: translateX(16%); }
-.bg.on-solo { transform: translate(5%, 15%) scale(1.08); }
-.shade { position: absolute; inset: 0; background: linear-gradient(#060507c8, #06050700 28rem), linear-gradient(#06050700 52rem, #060507a0), #0605071c; }
+.bg.on-solo { transform: translate(10.5%, 10.5%) scale(.79); }
+.shade { position: absolute; inset: 0; background: linear-gradient(#060507c8, #06050700 28rem), linear-gradient(#06050700 52rem, #060507a0); }
 .on-end + .shade { background: #060507b0; }
 .scr { position: absolute; inset: 0; }
 
@@ -64,17 +64,17 @@ body { margin: 0; height: 100vh; overflow: hidden; background: #060507; }
 
 /* ---- title */
 .title { --reach: 47.6rem; }
-.title .slab::before { content: ""; position: absolute; inset: 0; background: linear-gradient(#0b090a00 24rem, #0b090ae6 36rem, #0b090a 44rem), url(../../../src/ui/art/launch.webp) -45rem -6rem / 128rem auto no-repeat; }
+.title .slab::before { content: ""; position: absolute; inset: 0; background: linear-gradient(#06050780, #06050740 19rem, #0b090a00 23rem, #0b090ae6 37rem, #0b090a 44rem), url(../../../src/ui/art/launch.webp) -41rem -3.6rem / 128rem auto no-repeat; }
 .title.more .slab::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0b090a00 21rem, #0b090ae0 31rem); }
 .title .list, .title .slab > * { z-index: 1; }
-.word { position: absolute; left: 4.4rem; top: 6.6rem; font: 15rem/1 var(--hull); text-transform: uppercase; white-space: nowrap; color: #fff5e9; text-shadow: 0 .3rem 2rem #0e0307c0; }
+.word { position: absolute; left: 4.4rem; top: 4.6rem; font: 18.4rem/1 var(--hull); text-transform: uppercase; white-space: nowrap; color: #fff5e9; text-shadow: 0 .3rem 2rem #0e0307c0; }
 .word span { position: absolute; top: 0; left: 0; }
 .word .b { left: 43.6rem; }
 .title .list { position: absolute; left: 0; right: 0; bottom: 7.2rem; }
 
 /* ---- fly solo */
 .solo { --reach: 59rem; --top: 28.6rem; }
-.solo .head { position: absolute; left: 0; right: 0; top: 0; height: 34rem; background: linear-gradient(#060507 60%, #06050700); }
+.solo .head { position: absolute; left: 0; right: 0; top: 0; height: 36rem; background: linear-gradient(#060507 80%, #06050700); }
 h1.small { position: absolute; left: 4.8rem; top: 1.9rem; font: 3.4rem/3.4rem var(--hull); text-transform: uppercase; }
 .cards { position: absolute; left: 0; right: 0; top: 6.6rem; height: 21.4rem; --cut: 5.33rem; }
 .card { position: absolute; top: 0; bottom: 0; left: calc(var(--i) * 25%); width: calc(25% + var(--cut) - .7rem); clip-path: var(--shape); --shape: polygon(var(--cut) 0, 100% 0, calc(100% - var(--cut)) 100%, 0 100%); background: #1b1415; cursor: pointer; }
@@ -127,9 +127,9 @@ h1.small { position: absolute; left: 4.8rem; top: 1.9rem; font: 3.4rem/3.4rem va
 .seat .lampbar { position: absolute; left: 0; right: 0; top: 0; height: .7rem; background: #5a2023; }
 .seat.lit .lampbar { background: var(--lamp); box-shadow: 0 .1rem 1.6rem .2rem var(--glow); }
 .seat .tag { position: absolute; right: 1.2rem; top: 1.5rem; font: 1.6rem/2rem var(--strong); color: var(--ink); }
-.seat .who { position: absolute; left: 0; right: 0; bottom: 0; height: 6.6rem; padding: .9rem 0 0 2rem; background: #151011; }
+.seat .who { position: absolute; left: 0; right: 0; bottom: 0; height: 6.6rem; padding: .9rem 0 0 1.7rem; background: #151011; }
 .seat .who b { display: block; font-size: 1.8rem; line-height: 2.4rem; white-space: nowrap; }
-.seat .who small { display: flex; justify-content: space-between; width: calc(100% - 7.6rem); font-size: 1.6rem; line-height: 2.2rem; color: var(--dim); }
+.seat .who small { display: flex; justify-content: space-between; width: calc(100% - 7.1rem); font-size: 1.6rem; line-height: 2.2rem; color: var(--dim); }
 .seat.wait .who em { color: #ffb27d; }
 .seat em { font-style: normal; color: var(--ink); }
 .seat.bot .who b { color: var(--dim); }
@@ -138,11 +138,11 @@ h1.small { position: absolute; left: 4.8rem; top: 1.9rem; font: 3.4rem/3.4rem va
 .seat.you .who { background: #f6eee8; }
 .seat.you.you .who * { color: #17100f; }
 
-.end .slab .sky { position: absolute; left: 0; right: 0; top: 0; height: 32rem; background: -104rem 0 / auto 40rem no-repeat; }
-.end .slab .sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0b090a40 50%, #0b090a); }
+.end .slab .sky { position: absolute; left: 0; right: 0; top: 7.4rem; height: 30rem; background: -68rem 0 / auto 30rem no-repeat; }
+.end .slab .sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0b090a, #0b090a00 22%, #0b090a00 55%, #0b090a 88%); }
 .end h1.verdict { position: absolute; left: 4.4rem; top: 5.2rem; font: 9.4rem/8rem var(--hull); text-transform: uppercase; color: #fff; white-space: nowrap; text-shadow: 0 .3rem 2rem #000; }
-.end .why { position: absolute; left: 4.8rem; top: 29rem; width: 30rem; font-size: 2rem; }
-.end .list { position: absolute; left: 0; right: 0; top: 39rem; }
+.end .why { position: absolute; left: 4.8rem; top: 32rem; width: 32.4rem; font-size: 2rem; }
+.end .list { position: absolute; left: 0; right: 0; top: 41rem; }
 .table { position: absolute; left: 0; right: 0; top: 3.7rem; bottom: 0; }
 .heads, .line { display: grid; grid-template-columns: 8.4rem 17rem 1fr 6.4rem 6.4rem 9rem; align-items: center; }
 .deck .heads { position: absolute; top: 0; right: 2.4rem; left: 7.9rem; height: 3rem; font-size: 1.6rem; color: var(--dim); text-align: right; }
@@ -172,4 +172,6 @@ h1.small { position: absolute; left: 4.8rem; top: 1.9rem; font: 3.4rem/3.4rem va
 @keyframes from-right { from { transform: translateX(104%); } }
 @keyframes from-top { from { transform: translate(7rem, -28.1rem); } }
 @keyframes fade { from { opacity: 0; } }
+/* For measuring what is behind the big words. */
+#vs.notext h1, #vs.notext h1 * { -webkit-text-fill-color: transparent; }
 @media (prefers-reduced-motion: reduce) { #vs, #vs * { animation: none !important; transition: none !important; } }
