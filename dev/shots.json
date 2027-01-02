@@ -11,8 +11,10 @@
   {"name": "05-transition-1", "path": "dev/mock/menus/transitions.html?t=50", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
   {"name": "05-transition-2", "path": "dev/mock/menus/transitions.html?t=120", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
   {"name": "05-transition-3", "path": "dev/mock/menus/transitions.html?t=200", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
-  {"name": "still-hangar-umbra-fighter", "path": "dev/mock/menus/still.html?ship=fighter&side=1&time=6", "width": 1600, "height": 900, "wait": "body[data-ok]"},
-  {"name": "still-flagship-breaks", "path": "dev/mock/menus/still.html?pos=-620,190,1500&at=0,20,2130&fov=46&do=capital.1&run=24", "width": 1280, "height": 720, "wait": "body[data-ok]"},
-  {"name": "still-helios-flagship", "path": "dev/mock/menus/still.html?pos=560,-120,-2560&at=-150,90,-1950&fov=58", "width": 1280, "height": 720, "wait": "body[data-ok]"},
-  {"name": "still-chase", "path": "dev/mock/menus/still.html?follow=0&do=explodeTarget&run=10", "width": 1280, "height": 720, "wait": "body[data-ok]"}
+  {"name": "still-hangar-umbra-fighter-a", "path": "dev/mock/menus/still.html?ship=fighter&side=1&time=8", "width": 1600, "height": 900, "wait": "body[data-ok]"},
+  {"name": "still-hangar-umbra-fighter-b", "path": "dev/mock/menus/still.html?ship=fighter&side=1&time=30", "width": 1600, "height": 900, "wait": "body[data-ok]"},
+  {"name": "still-fleet", "path": "dev/mock/menus/still.html?pos=-620,190,1500&at=0,20,2130&fov=46&do=capital.1&run=26&dt=0.1", "width": 1280, "height": 720, "wait": "body[data-ok]"},
+  {"name": "still-light", "path": "dev/mock/menus/still.html?pos=620,40,-2620&at=-60,20,-2000&fov=52&do=capitalHit.0,hardpoint.0&run=3", "width": 1280, "height": 720, "wait": "body[data-ok]"},
+  {"name": "still-dogfight", "path": "dev/mock/menus/still.html?follow=0&do=explodeTarget&run=8", "width": 1280, "height": 720, "wait": "body[data-ok]"},
+  {"name": "still-wing", "path": "dev/mock/menus/still.html?follow=2&run=6&dt=0.1", "width": 1280, "height": 720, "wait": "body[data-ok]"}
 ]

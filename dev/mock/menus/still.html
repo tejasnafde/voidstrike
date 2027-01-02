@@ -4,35 +4,47 @@
     <meta charset="utf-8" />
     <title>Voidstrike mock: stills</title>
     <link rel="icon" href="data:," />
-    <style>html, body, iframe { margin: 0; border: 0; width: 100%; height: 100%; display: block; overflow: hidden; background: #000; }</style>
+    <style>html, body { margin: 0; height: 100%; overflow: hidden; background: #000; } canvas { width: 100%; height: 100%; display: block; }</style>
   </head>
   <body>
-    <!-- Source of the pictures in art/: the game's own renderer (dev/render.html), held at a chosen moment.
-         ?ship=fighter&side=1&time=4       the hangar, after that many seconds of its slow orbit
-         ?pos=x,y,z&at=x,y,z&fov=50&do=capital.1,explodeTarget&run=60   a place outside; do: calls on FakeBattle before the last frames
-         ?follow=0&do=...&run=60            behind a ship -->
-    <iframe></iframe>
+    <!-- Source of the pictures in art/: the game's own renderer and models, held at a chosen moment.
+         ?ship=fighter&side=1&time=4      the hangar, that many seconds into its slow orbit
+         ?pos=x,y,z&at=x,y,z&fov=50       a place outside
+         ?follow=0                        behind a ship
+         &do=capital.1,explodeTarget      calls on FakeBattle, then &run=20 more steps of &dt=0.05 -->
+    <canvas></canvas>
     <script type="module">
+      import { createRenderer } from '../../../src/render/index.ts';
+      import { FakeBattle } from '../../../src/render/dev/battle.ts';
+      import { preloadShipModels } from '../../../src/render/ships/index.ts';
       const q = new URLSearchParams(location.search);
-      const view = document.querySelector('iframe');
-      view.src = '../../render.html?manual&fixed&quality=' + (q.get('quality') ?? 'high');
-      await new Promise((r) => { view.onload = r; });
-      const w = view.contentWindow;
-      const frame = () => new Promise((r) => setTimeout(r, 20));
-      while (!w.dev) await frame();
-      const { dev } = w;
       const numbers = (k) => q.get(k).split(',').map(Number);
+      const pause = () => new Promise((r) => setTimeout(r, 20));
+      await preloadShipModels();
+      const renderer = createRenderer(document.querySelector('canvas'), {
+        fixedResolution: true, immediate: true,
+        cameraOverride(camera) {
+          if (!q.has('pos')) return false;
+          camera.position.fromArray(numbers('pos'));
+          camera.up.set(0, 1, 0);
+          camera.lookAt(...numbers('at'));
+          camera.fov = Number(q.get('fov') ?? 55);
+          camera.updateProjectionMatrix();
+          return true;
+        },
+      });
+      renderer.resize(innerWidth, innerHeight, 1);
       if (q.has('ship')) {
-        const choice = { cls: q.get('ship'), team: Number(q.get('side') ?? 1), clearLeft: Number(q.get('clear') ?? 0) };
+        const choice = { cls: q.get('ship'), team: Number(q.get('side') ?? 1), clearLeft: 0 };
         // The bay is compiled in the background, and a plain backdrop stands in until then.
-        do { dev.renderer.renderMenu(choice, 0.001); await frame(); } while (dev.renderer.diagnostics().menu !== 'bay');
-        for (let i = 0; i < 4; i++) { dev.renderer.renderMenu(choice, Number(q.get('time') ?? 3) / 4); await frame(); }
+        do { renderer.renderMenu(choice, 0.001); await pause(); } while (renderer.diagnostics().menu !== 'bay');
+        for (let i = 0; i < 4; i++) { renderer.renderMenu(choice, Number(q.get('time') ?? 4) / 4); await pause(); }
       } else {
-        if (q.has('follow')) dev.follow(Number(q.get('follow')));
-        else dev.camera(numbers('pos'), numbers('at'), Number(q.get('fov') ?? 55));
-        for (let i = 0; i < Number(q.get('lead') ?? 4); i++) { dev.step(1 / 30); await frame(); }
-        for (const call of (q.get('do') ?? '').split(',').filter(Boolean)) { const [name, ...args] = call.split('.'); dev.battle()[name](...args.map(Number)); }
-        for (let i = 0; i < Number(q.get('run') ?? 0); i++) { dev.step(1 / 30); await frame(); }
+        const battle = new FakeBattle();
+        const step = async (dt) => { battle.step(dt); renderer.renderMatch(battle.frame(), Number(q.get('follow') ?? 0), dt); await pause(); };
+        for (let i = 0; i < 4; i++) await step(1 / 30);
+        for (const call of (q.get('do') ?? '').split(',').filter(Boolean)) { const [name, ...args] = call.split('.'); battle[name](...args.map(Number)); }
+        for (let i = 0; i < Number(q.get('run') ?? 0); i++) await step(Number(q.get('dt') ?? 0.05));
       }
       document.body.dataset.ok = '1';
     </script>

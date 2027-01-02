@@ -123,7 +123,7 @@ const screens = {
 };
 
 // Two decks that lean with the slab: the lower one starts and ends further left.
-const deck = (side, inner, n) => `<section class="deck" data-side="${side}" style="--y:${[2, 37][n]}rem;--x:${[38.6, 29.9][n]}rem;--r:${[0.8, 9.5][n]}rem">${inner}</section>`;
+const deck = (side, inner, n) => `<section class="deck" data-side="${side}" style="--y:${[2, 37][n]}rem;--x:${[39.4, 30.7][n]}rem;--r:${[0.8, 9.5][n]}rem">${inner}</section>`;
 
 function crew() {
   const me = { name: 'Tamsin', cls: S.ship, you: true, host: !S.guest, ready: S.ready };
