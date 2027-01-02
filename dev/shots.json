@@ -1,35 +1,5 @@
 [
  {
-  "name": "contest",
-  "path": "dev/ui.html?view=contest&bare=1",
-  "width": 1440,
-  "height": 900,
-  "wait": [
-   "body[data-ok]",
-   1500
-  ]
- },
- {
-  "name": "attack",
-  "path": "dev/ui.html?view=attack&bare=1",
-  "width": 1440,
-  "height": 900,
-  "wait": [
-   "body[data-ok]",
-   1500
-  ]
- },
- {
-  "name": "defend",
-  "path": "dev/ui.html?view=defend&bare=1",
-  "width": 1440,
-  "height": 900,
-  "wait": [
-   "body[data-ok]",
-   1500
-  ]
- },
- {
   "name": "finale",
   "path": "dev/ui.html?view=finale&bare=1",
   "width": 1440,
@@ -37,28 +7,6 @@
   "wait": [
    "body[data-ok]",
    1500
-  ]
- },
- {
-  "name": "end",
-  "path": "dev/ui.html?view=end&bare=1",
-  "width": 1440,
-  "height": 900,
-  "wait": [
-   "body[data-ok]",
-   1500
-  ]
- },
- {
-  "name": "reactor",
-  "path": "dev/render.html?view=photo&spot=9&fixed",
-  "width": 1280,
-  "height": 720,
-  "wait": 30000,
-  "keys": [
-   "h",
-   "t",
-   4000
   ]
  }
 ]
