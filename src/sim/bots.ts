@@ -259,7 +259,7 @@ const rel: Vec3 = [0, 0, 0];
 const relVel: Vec3 = [0, 0, 0];
 
 /** The bay run starts this far out from the reactor, on the line straight through the hangar. */
-const BAY_START = 700;
+const BAY_START = 600;
 
 /**
  * Steer for a run through the enemy hangar: to a point straight out from the nearer
@@ -275,7 +275,7 @@ function bayRun(ship: ShipState): boolean {
   const out = Math.abs(rel[0]);
   const wide = Math.sqrt(rel[1] * rel[1] + rel[2] * rel[2]);
   const inside = out < HANGAR.half[0] + 50 && wide < HANGAR.half[1];
-  const lined = wide < 10 + Math.max(0, out - HANGAR.half[0]) * 0.15 && out < 1100 && (out > 450 || rel[0] * relVel[0] < 0);
+  const lined = wide < 10 + Math.max(0, out - HANGAR.half[0]) * 0.25 && out < 1100 && (out > 450 || rel[0] * relVel[0] < 0);
   if (inside || lined) {
     // Inside, keep going the way it came; outside, head in.
     const way = inside ? Math.sign(relVel[0]) || 1 : -Math.sign(rel[0]);
@@ -567,8 +567,8 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
   const running = state.momentum?.finale === true && isStriker(ship) && hullOpen(ctx, ship, b.target);
   const onLine = running && bayRun(ship);
   dodgeMissile(ctx, ship, b, cmd);
-  // On the line through a hangar any swerve is a crash.
-  if (!(onLine && b.mode === 'strike')) react(ctx, ship, b);
+  // On the line through a hangar any swerve is a crash, and on the way there the one chance is to be quick.
+  if (!(running && b.mode === 'strike')) react(ctx, ship, b);
 
   if (b.modeLeft <= 0 && b.mode !== 'hunt' && b.mode !== 'strike') setMode(b, b.target >= 100 ? 'strike' : 'hunt', 0);
 
@@ -633,13 +633,14 @@ export function thinkBot(ctx: Ctx, ship: ShipState, b: BotBrain, out?: InputCmd)
       if (running) {
         bayRun(ship);
         if (!onLine) {
-          boost = dist(ship.pos, REACTOR_POS[enemyOf(ship.team)]) > 1800 && ship.energy > 0.4 && dot(dir, nose) > 0.9;
+          throttle = 1;
+          boost = dist(ship.pos, REACTOR_POS[enemyOf(ship.team)]) > 1200 && ship.energy > 0.3 && dot(dir, nose) > 0.9;
           break;
         }
         reach = 0;
-        throttle = 0.6;
         for (let i = 0; i < 3; i++) tmp[i] = REACTOR_POS[enemyOf(ship.team)][i]! - ship.pos[i]!;
         const left = len(tmp);
+        throttle = left > 350 ? 1 : 0.8;
         cmd.firePrimary = left < HANGAR.half[0] + 30 && dot(tmp, nose) > left * 0.98;
         break;
       }
