@@ -163,7 +163,7 @@ test('one step stays far under the 0.5 ms budget with 10 ships and 300 projectil
 // Recorded once more on 2026-12-29 when the sim got its own sin, cos and friends (src/shared/dmath.ts):
 // since then one baseline must hold on every machine. Then again for easier missile locks,
 // and for carriers that are solid where their drawn hull is. And on 2027-01-02 for the momentum rules of
-// Fleet Assault: in Dogfight only the hit points stored for the carriers changed.
+// Fleet Assault: in Dogfight and Last Wing only the hit points stored for the carriers changed.
 const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
   fleet: {
     state: '2c33710c7ad42003de1f023c736476c82ac2336efac351a90267e155ff21718d',
@@ -174,7 +174,7 @@ const BASELINE_HASH: Record<GameMode, { state: string; events: string }> = {
     events: 'ae3c4a74f596e7e60af7c370f7eb46faa7f6a7ee25deaa142d1ecd1160e5d63b',
   },
   lastwing: {
-    state: 'cdab7d6b0c318ce6c21f1db28975c6a353f88ffc6b1c09b7cbf89d9f0997481b',
+    state: '33aca1fab51bfddcbe0c6144d70433c586f0ba5b7c9f669d06d18dd67e83f992',
     events: '6ce62ca3e74117682b529ee6211c246b24cbeed7e5225030deaa3f2dfe64719b',
   },
 };
