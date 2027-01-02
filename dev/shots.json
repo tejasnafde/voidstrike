@@ -21,9 +21,5 @@
   {"name": "07-2100x900-title", "path": "dev/mock/menus/title.html", "width": 2100, "height": 900, "wait": ["body[data-ok]", 300]},
   {"name": "07-2100x900-solo", "path": "dev/mock/menus/solo.html", "width": 2100, "height": 900, "wait": ["body[data-ok]", 300]},
   {"name": "07-2100x900-lobby", "path": "dev/mock/menus/lobby.html?at=8", "width": 2100, "height": 900, "wait": ["body[data-ok]", 300]},
-  {"name": "07-2100x900-end", "path": "dev/mock/menus/end.html?side=0", "width": 2100, "height": 900, "wait": ["body[data-ok]", 300]},
-  {"name": "contrast-title", "path": "dev/mock/menus/title.html?notext", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
-  {"name": "contrast-title-more", "path": "dev/mock/menus/title.html?notext&rejoin", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
-  {"name": "contrast-victory", "path": "dev/mock/menus/end.html?side=0&notext", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]},
-  {"name": "contrast-defeat", "path": "dev/mock/menus/end.html?side=1&notext", "width": 1280, "height": 720, "wait": ["body[data-ok]", 300]}
+  {"name": "07-2100x900-end", "path": "dev/mock/menus/end.html?side=0", "width": 2100, "height": 900, "wait": ["body[data-ok]", 300]}
 ]
