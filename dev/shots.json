@@ -1,7 +1,17 @@
 [
  {
   "name": "finale",
-  "path": "dev/ui.html?view=finale&bare=1",
+  "path": "dev/ui.html?view=finale&bare=1&freeze=1",
+  "width": 1440,
+  "height": 900,
+  "wait": [
+   "body[data-ok]",
+   1500
+  ]
+ },
+ {
+  "name": "finale-2",
+  "path": "dev/ui.html?view=finale&bare=1&freeze=1&seed=17",
   "width": 1440,
   "height": 900,
   "wait": [
