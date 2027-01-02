@@ -32,7 +32,7 @@ jobs:
       # Outside the repo: Playwright is not one of its dependencies.
       - name: Install Playwright and its Chromium
         run: |
-          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" playwright@1.56.1
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" playwright@1.66.1
           "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
       - run: node dev/shots.mjs shots
         env:
