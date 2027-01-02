@@ -191,6 +191,37 @@ test('Last Wing: who comes back to a lost ship in a round waits, sees the round,
   expect(back.frame.state.ships[id]).toMatchObject({ alive: true, pilotId: guest.id });
 }, 60_000);
 
+test('an attack reaches clients, a player who comes back in the middle of it, and the next host', async () => {
+  const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
+  await w.start(2);
+  await w.run(6);
+  const guest = w.players[2]!;
+  expect(guest.frame.state.momentum!.attacker).toBeNull();
+  const { state } = w.sims[0]!;
+  Object.assign(state.momentum!, { bar: -1, attacker: 1, strength: 1 });
+  await w.run(1);
+  expect(guest.frame.state.momentum!.attacker).toBe(1);
+  expect(guest.frame.state.momentum!.strength).toBeGreaterThan(0.9);
+
+  w.kill(guest);
+  await w.run(1);
+  const back = await w.rejoin(w.saved.get(guest.id)!);
+  await w.run(5);
+  const before = state.momentum!.strength;
+  expect(back.frame.state.momentum!.attacker).toBe(1);
+  expect(Math.abs(back.frame.state.momentum!.strength - before)).toBeLessThan(0.1);
+
+  w.kill(w.players[0]!);
+  await w.run(12);
+  const next = w.players[1]!;
+  expect(next.session.role).toBe('host');
+  for (const p of [next, back]) {
+    expect(p.frame.state.momentum!.attacker).toBe(1);
+    expect(p.frame.state.momentum!.strength).toBeLessThan(before);
+    expect(p.frame.state.momentum!.strength).toBeGreaterThan(before - 0.5);
+  }
+}, 60_000);
+
 test('clients have the stats of the host when the match ends, and snapshots do not carry them', async () => {
   const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
   await w.start(1, 40);

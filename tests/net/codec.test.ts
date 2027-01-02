@@ -264,6 +264,15 @@ describe('snapshot codec', () => {
     expect(w2.ships[0]!.nextCls).toBeUndefined();
     expect(w2.ships[0]!.evadeTime).toBeUndefined();
   });
+
+  test('Smoother.world shows the momentum of the state it is given, not of the first one', () => {
+    const state = createFakeSim(config(1)).snapshot();
+    const smoother = new Smoother();
+    const show = (momentum: WorldState['momentum']): WorldState['momentum'] => smoother.world({ ...state, momentum }, 0.5).momentum;
+    show({ bar: 0.2, attacker: null, strength: 0, finale: false });
+    const attack = { bar: 1, attacker: 0, strength: 0.8, finale: true } as const;
+    expect(show(attack)).toEqual(attack);
+  });
 });
 
 test('events round trip, including kinds the codec has no table for', () => {
