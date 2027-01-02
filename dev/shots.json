@@ -1,0 +1,9 @@
+[
+  {"name": "lw-setup", "path": "dev/ui.html?view=lastwingsetup&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]},
+  {"name": "lw-round", "path": "dev/ui.html?view=lastwing&bare=1&freeze=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]},
+  {"name": "lw-watching", "path": "dev/ui.html?view=watching&bare=1&freeze=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]},
+  {"name": "lw-roundover", "path": "dev/ui.html?view=roundover&bare=1&freeze=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]},
+  {"name": "lw-end-online", "path": "dev/ui.html?view=endonline&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]},
+  {"name": "lw-end-fleet", "path": "dev/ui.html?view=end&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]},
+  {"name": "lw-loading", "path": "dev/ui.html?view=loadingroom&bare=1", "width": 1280, "height": 720, "wait": ["body[data-ok]", 2500]}
+]
