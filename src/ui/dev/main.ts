@@ -128,6 +128,7 @@ const SCREENS: Record<string, { text: string; go(): void | Promise<void> }> = {
   loading: { text: 'Loading, solo', go: () => ui.menus.showLoading(crew(['Tamsin']), true) },
   loadingroom: { text: 'Loading, one seat late', go: () => ui.menus.showLoading({ ...crew(['Tamsin', 'Marlow', 'Ines', 'Okonkwo'], ['Ines']), left: 14 }, false) },
   rejoining: { text: 'Rejoining', go: () => ui.menus.showLoading({ ...crew(['Tamsin', 'Marlow']), rejoin: true }, false) },
+  endonline: { text: 'End screen, online', go: () => { seek('lastwingend', side() * 5, 'host').backToLobby = () => null; ui.menus.lastSetup = null; } },
   lost: { text: 'Link lost', go: () => { seek('fight', side() * 5, 'client').notice = { text: 'The host left and no other pilot could take over. The match is over.', fatal: true }; } },
 };
 for (const [id, m] of Object.entries(MOMENTS)) SCREENS[id] = { text: m.text, go: () => void seek(id, side() * 5) };

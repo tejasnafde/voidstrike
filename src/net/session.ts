@@ -365,6 +365,7 @@ export class MatchSession implements GameSession, TransportListener {
       else this.ready.delete(this.transport.selfId);
     } else if (msg.t === 'minds' && stage.name === 'client' && peerId === stage.hostId) {
       this.bots = msg.bots;
+      stage.core.stats = msg.stats;
     } else if (msg.t === 'host-alive' && stage.name === 'moving' && peerId === stage.candidate) {
       stage.hostAlive = true;
     } else if (msg.t === 'resume' && stage.name === 'moving' && peerId === stage.candidate) {
@@ -590,7 +591,7 @@ export class MatchSession implements GameSession, TransportListener {
     const sim = this.deps.createSim(this.config);
     const bots = checkedBrains(this.bots);
     if (this.bots !== undefined && bots === undefined) this.log('bot brains from the old host are damaged, bots start afresh', true);
-    sim.restore({ ...core.latest, bots });
+    sim.restore({ ...core.latest, bots, stats: core.stats });
     const host = this.newHost(sim, core.latch);
     for (const s of sim.state.ships) if (s.pilotId !== null && !this.order.includes(s.pilotId)) host.removePlayer(s.pilotId);
     const missing = new Set(this.order.filter((id) => id !== this.transport.selfId));

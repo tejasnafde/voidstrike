@@ -4,6 +4,7 @@ import { CAPITALS, CAPITAL_HARDPOINTS, HANGAR } from '../shared/map';
 import { FEEL, LASER, MISSILE, SHIP_STATS } from '../shared/ships';
 import type { CapitalState, HardpointState, InputCmd, ProjectileKind, ShipState, Team, Vec3 } from '../shared/types';
 import { type Assist, NO_ASSIST } from './flight';
+import { countKill, statsOf } from './stats';
 import { capitalAt, clearSight, segmentHit } from './terrain';
 import { clamp, dist, dot, forward, normalize, rotate, lookAlong } from './vec';
 import { type Ctx, HARDPOINTS, enemyOf, hardpointOpen, hardpointState, isTarget, leadPoint, rand, shipById, targetPos, targetVel } from './world';
@@ -53,6 +54,8 @@ export function damageShip(ctx: Ctx, ship: ShipState, amount: number, byId: numb
   }
   ship.shieldDelay = SHIP_STATS[ship.cls].shieldDelay;
   const soaked = Math.min(ship.shield, amount);
+  const by = shipById(ctx.state, byId);
+  if (by && by.team !== ship.team) statsOf(ctx.state, byId)!.shipDamage += Math.min(amount, soaked + ship.hull);
   ship.shield -= soaked;
   ship.hull = Math.max(0, ship.hull - (amount - soaked));
   ctx.events.push({ type: 'hit', targetId: ship.id, byId, pos: [pos[0], pos[1], pos[2]], onShield, damage: amount });
@@ -68,7 +71,9 @@ export function damageShip(ctx: Ctx, ship: ShipState, amount: number, byId: numb
   ctx.events.push({ type: 'explode', what: 'ship', id: ship.id, pos: [...ship.pos], team: ship.team });
   ctx.events.push({ type: 'kill', killerId: credited, victimId: ship.id });
   const killer = shipById(ctx.state, credited);
-  if (killer && killer.id !== ship.id && killer.team !== ship.team) killer.kills++;
+  const earned = killer && killer.team !== ship.team ? killer : undefined;
+  if (earned) earned.kills++;
+  countKill(ctx.state, ship, earned);
   const side = teamOf(ctx, credited);
   if (side !== null && side !== ship.team) award(ctx, side, KILL_POINTS[ctx.mode]);
 }
@@ -77,9 +82,12 @@ function damageHardpoint(ctx: Ctx, cap: CapitalState, h: HardpointState, amount:
   const open = ctx.mode === 'fleet' && ctx.state.phase === 'battle' && hardpointOpen(cap, h);
   ctx.events.push({ type: 'hit', targetId: h.id, byId, pos: [...pos], onShield: !open, damage: open ? amount : 0 });
   if (!open) return;
+  const stats = statsOf(ctx.state, byId);
+  if (stats) stats.flagshipDamage += Math.min(h.hp, amount);
   h.hp = Math.max(0, h.hp - amount);
   if (h.hp > 0) return;
   h.alive = false;
+  if (stats && h.kind === 'shieldgen') stats.generators++;
   ctx.events.push({ type: 'explode', what: 'hardpoint', id: h.id, pos: [...HARDPOINTS.get(h.id)!.pos], team: cap.team });
   award(ctx, enemyOf(cap.team), POINTS[h.kind]);
   if (h.kind === 'shieldgen') cap.shielded = cap.hardpoints.some((o) => o.kind === 'shieldgen' && o.alive);
@@ -89,7 +97,10 @@ function damageHardpoint(ctx: Ctx, cap: CapitalState, h: HardpointState, amount:
 function damageCapital(ctx: Ctx, cap: CapitalState, amount: number, byId: number, pos: Vec3): void {
   const open = ctx.mode === 'fleet' && ctx.state.phase === 'battle' && cap.alive && !cap.shielded;
   ctx.events.push({ type: 'hit', targetId: cap.id, byId, pos: [...pos], onShield: !open, damage: open ? amount : 0 });
-  if (open) hurtHull(ctx, cap, amount);
+  if (!open) return;
+  const stats = statsOf(ctx.state, byId);
+  if (stats) stats.flagshipDamage += Math.min(cap.hull, amount);
+  hurtHull(ctx, cap, amount);
 }
 
 function hurtHull(ctx: Ctx, cap: CapitalState, amount: number): void {
@@ -572,12 +583,18 @@ export function stepProjectiles(ctx: Ctx): void {
           }
         }
       }
+      const was = hull?.hull;
       if (hull && hull.team !== p.team) damageCapital(ctx, hull, damage * (p.capitalDamage ?? 1), p.ownerId, at);
       else ctx.events.push({ type: 'impact', kind: p.kind, pos: [...at] });
+      if (p.kind === 'missile' && hull && hull.hull !== was) countMissile(ctx, p.ownerId);
       if (p.kind !== 'laser') burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, undefined);
     } else if (hard && cap) {
+      const was = hard.hp;
       damageHardpoint(ctx, cap, hard, damage * (p.capitalDamage ?? 1), p.ownerId, at);
-      if (p.kind === 'missile') burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, undefined);
+      if (p.kind === 'missile') {
+        if (hard.hp !== was) countMissile(ctx, p.ownerId);
+        burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, undefined);
+      }
     } else if (ship) {
       if (p.kind === 'laser') damageShip(ctx, ship, damage, p.ownerId, at);
       else burst(ctx, p.kind, p.id, p.team, at, p.ownerId, damage, ship);
@@ -586,11 +603,20 @@ export function stepProjectiles(ctx: Ctx): void {
   list.length = kept;
 }
 
+/** A missile took something off what it hit. */
+function countMissile(ctx: Ctx, ownerId: number): void {
+  const stats = statsOf(ctx.state, ownerId);
+  if (stats) stats.missileHits++;
+}
+
 /** A missile or flak shell goes off. Missiles hurt what they hit; flak hurts every enemy near it. */
 function burst(ctx: Ctx, kind: ProjectileKind, id: number, team: Team, pos: Vec3, ownerId: number, damage: number, direct: ShipState | undefined): void {
   if (kind === 'missile') {
     ctx.events.push({ type: 'explode', what: 'missile', id, pos: [...pos], team });
-    if (direct) damageShip(ctx, direct, damage, ownerId, pos);
+    if (!direct) return;
+    const was = direct.hull + direct.shield;
+    damageShip(ctx, direct, damage, ownerId, pos);
+    if (direct.hull + direct.shield !== was) countMissile(ctx, ownerId);
     return;
   }
   ctx.events.push({ type: 'flakburst', pos: [...pos], team });

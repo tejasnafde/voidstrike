@@ -65,6 +65,10 @@ when the renderer fails, or 15 seconds after the page opened.
   now answers with the whole match (`match`): config, order and seats. Snapshots
   bring the rest. A host that was only cut off is told by the new one (`moved`)
   and joins it, if it plays with bots alone.
+- **Stats:** `WorldState.stats` counts damage, generators, missile hits and
+  streaks for each ship. It is not in the snapshots. It goes with the bot brains
+  (`minds`), every 2 seconds and once when the match ends, so a new host goes on
+  counting. `src/shared/awards.ts` turns it into the awards of the end board.
 - **Rematch:** the room stays open after a match, and so do its links. Whoever
   leaves the end screen with "Back to lobby" gives the transport from the session
   to a new lobby (`GameSession.backToLobby`). The first player of the last order

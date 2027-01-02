@@ -190,7 +190,9 @@ test.each<GameMode>(['fleet', 'dogfight', 'lastwing'])('fixed-seed 3600-tick bot
     const evs = sim.step(NO_INPUT);
     if (evs.length) evParts.push(JSON.stringify(evs));
   }
-  const stateHash = await sha256Hex(JSON.stringify(sim.snapshot()));
+  // Stats only count what happened: they came later than the baselines and have tests of their own.
+  const { stats: _, ...state } = sim.snapshot();
+  const stateHash = await sha256Hex(JSON.stringify(state));
   const eventsHash = await sha256Hex(evParts.join(''));
   expect({ state: stateHash, events: eventsHash }).toEqual(BASELINE_HASH[mode]);
 });

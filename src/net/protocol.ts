@@ -1,5 +1,5 @@
 import { MAX_PLAYERS, TEAM_SIZE } from '../shared/constants';
-import type { GameMode, InputCmd, LobbyPlayer, MatchConfig } from '../shared/types';
+import type { GameMode, InputCmd, LobbyPlayer, MatchConfig, ShipStats } from '../shared/types';
 import type { Seat } from './snapshot';
 import { CLASSES, INPUT, Reader, Writer } from './wire';
 
@@ -29,8 +29,8 @@ export type Control =
   // Match, host to client
   | { t: 'roster'; order: string[]; seats: Seat[] }
   | { t: 'resume'; tick: number; order: string[]; seats: Seat[] }
-  /** Bot brains (WorldState.bots), so whoever takes over goes on with the same bots. */
-  | { t: 'minds'; bots: unknown }
+  /** Bot brains (WorldState.bots) and stats, so whoever takes over goes on with them. The last one comes with the end of the match. */
+  | { t: 'minds'; bots: unknown; stats?: ShipStats[] }
   /** Answer to a rejoin while the old host is still fine from here. */
   | { t: 'host-alive' }
   /** Answer to 'back': the whole match, for a peer that kept nothing but its seat. */
@@ -63,7 +63,8 @@ export const control = (msg: Control): Uint8Array<ArrayBuffer> => packet(KIND.co
 const rounded = (_: string, v: unknown): unknown => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
 
 /** Rounded: raw floats would make it two thirds bigger. */
-export const minds = (bots: unknown): Uint8Array<ArrayBuffer> => control({ t: 'minds', bots: JSON.parse(JSON.stringify(bots, rounded)) });
+export const minds = (bots: unknown, stats?: readonly ShipStats[]): Uint8Array<ArrayBuffer> =>
+  control(JSON.parse(JSON.stringify({ t: 'minds', bots, stats }, rounded)) as Control);
 
 type Fields = Readonly<Record<string, unknown>>;
 type Check = (v: unknown) => boolean;
@@ -100,8 +101,8 @@ const CONTROL: { readonly [T in Control['t']]: Check } = {
   start: shape({ config: matchConfig, order }),
   roster: shape({ order, seats }),
   resume: shape({ tick: (v) => Number.isInteger(v) && (v as number) >= 0, order, seats }),
-  // Checked in brains.ts when they are needed.
-  minds: () => true,
+  // The brains are checked in brains.ts when they are needed.
+  minds: shape({ stats: optional(list(shape({ shipDamage: finite, flagshipDamage: finite, generators: finite, missileHits: finite, bestStreak: finite, streak: finite }), SHIPS, SHIPS)) }),
   'host-alive': () => true,
   rejoin: () => true,
   match: shape({ config: matchConfig, order, seats }),

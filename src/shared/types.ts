@@ -17,6 +17,19 @@ export type ShipClassId = 'interceptor' | 'fighter' | 'bomber';
 /** 'roundover': Last Wing only, the seconds between a decided round and the next launch. Nothing can be hurt. */
 export type Phase = 'warmup' | 'battle' | 'ended' | 'roundover';
 
+/** What one ship did in a match. Only damage that took something off counts. */
+export interface ShipStats {
+  shipDamage: number;
+  /** To hardpoints and the hull of the enemy flagship. */
+  flagshipDamage: number;
+  generators: number;
+  /** On ships and flagships. */
+  missileHits: number;
+  /** Most kills without a loss, and how many it has now. */
+  bestStreak: number;
+  streak: number;
+}
+
 /** Last Wing only. state.score holds the rounds won. */
 export interface RoundState {
   /** Number of the round being fought, from 1. */
@@ -177,6 +190,8 @@ export interface WorldState {
   capitals: CapitalState[];
   /** Set in Last Wing. */
   round?: RoundState;
+  /** By ship id. Not in snapshots: a client hears them every 2 seconds and when the match ends. Missing until something happened. */
+  stats?: ShipStats[];
   /** Host only: random stream, id counter and bot brains. A snapshot without them still resumes; bots just think afresh. */
   rng?: number;
   nextProjectileId?: number;

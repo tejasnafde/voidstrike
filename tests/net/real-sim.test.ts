@@ -190,3 +190,16 @@ test('Last Wing: who comes back to a lost ship in a round waits, sees the round,
   expect(back.frame.state).toMatchObject({ phase: 'battle', round: { n: 2 } });
   expect(back.frame.state.ships[id]).toMatchObject({ alive: true, pilotId: guest.id });
 }, 60_000);
+
+test('clients have the stats of the host when the match ends, and snapshots do not carry them', async () => {
+  const w = new World({ latency: 40, jitter: 10 }, 3, createSim);
+  await w.start(1, 40);
+  await w.run(47);
+  const host = w.sims[0]!.state;
+  const { state } = w.players[1]!.frame;
+  expect(state.phase).toBe('ended');
+  expect(host.stats!.some((s) => s.shipDamage > 0)).toBe(true);
+  state.stats!.forEach((s, id) => expect(s.shipDamage).toBeCloseTo(host.stats![id]!.shipDamage, 2));
+  const size = (s: WorldState): number => new SnapshotEncoder(host).encode(s).length;
+  expect(size(host)).toBe(size({ ...host, stats: undefined }));
+}, 60_000);

@@ -1,5 +1,5 @@
 import { TICK_DT, TICK_RATE } from '../shared/constants';
-import type { FrameResult, InputCmd, ProjectileState, Quat, ShipState, Sim, SimEvent, Vec3, WorldState } from '../shared/types';
+import type { FrameResult, InputCmd, ProjectileState, Quat, ShipState, Sim, ShipStats, SimEvent, Vec3, WorldState } from '../shared/types';
 import { type TimedEvent, readEvents } from './events';
 import type { Send } from './host';
 import { along, conj, dist, lerp3, mul, nlerp } from './math';
@@ -53,6 +53,8 @@ export class ClientCore {
   /** Newest full state from the host: what a takeover resumes from. */
   latest: WorldState;
   readonly latch = new InputLatch();
+  /** As last heard from the host. */
+  stats: ShipStats[] | undefined;
 
   private readonly smoother = new Smoother();
   private readonly predInput = new Map<number, InputCmd>();
@@ -256,6 +258,7 @@ export class ClientCore {
     const seq = this.pending.at(-1)?.seq ?? 0;
     return {
       ...this.latest,
+      stats: this.stats,
       capitals: from.capitals,
       ships,
       projectiles: [
